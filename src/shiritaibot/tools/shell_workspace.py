@@ -32,6 +32,9 @@ def isolated_shell(command: list[str], workspace: Path, *, network: bool = True)
     if any(workspace.is_relative_to(path) for path in SYSTEM_PATHS):
         raise PublicError("tools.shell.systemFolder")
 
+    # Keep ~ in tmpfs so home-relative writes cannot silently land in the workspace.
+    sandbox_home = "/tmp/home"
+
     # Mount only system tooling and this workspace. In particular the host home,
     # other sessions, the bot's store and the parent's environment stay outside.
     args = [
@@ -48,6 +51,8 @@ def isolated_shell(command: list[str], workspace: Path, *, network: bool = True)
         "/dev",
         "--tmpfs",
         "/tmp",
+        "--dir",
+        sandbox_home,
     ]
     for path in SYSTEM_PATHS:
         if Path(path).exists():
@@ -62,7 +67,7 @@ def isolated_shell(command: list[str], workspace: Path, *, network: bool = True)
             workdir,
             "--setenv",
             "HOME",
-            workdir,
+            sandbox_home,
             "--setenv",
             "PATH",
             "/usr/local/bin:/usr/bin:/bin",
