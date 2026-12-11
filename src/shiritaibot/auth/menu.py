@@ -693,7 +693,7 @@ class _ChatMenu:
         if (
             req.assessment
             and req.assessment.destructive_guard
-            and self.permissions.tool_policy(req.ctx).guard_destructive
+            and self.permissions.tool_policy(req.ctx).guards_destructive()
         ):
             return False
         return not (
@@ -739,7 +739,7 @@ class _ChatMenu:
             if (
                 req.assessment
                 and req.assessment.destructive_guard
-                and self.permissions.tool_policy(req.ctx).guard_destructive
+                and self.permissions.tool_policy(req.ctx).guards_destructive()
                 and not req.assessment.sensitive_guard
             ):
                 # 解析失败只是无法归类，未必真的破坏性，提示措辞分开

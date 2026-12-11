@@ -869,8 +869,9 @@ class PolicyRule(Model):
 
 class ToolPolicy(Model):
     risks: RiskPolicy = Field(default_factory=RiskPolicy)
-    # 命中高危破坏性 shell 指令时是否强制单次人工确认（与预设解耦，所有预设默认开启）。
-    guard_destructive: bool = True
+    # 命中高危破坏性 shell 指令时是否强制单次人工确认。preset 跟随预设：完全放行默认关闭，
+    # 其余预设（含自定义矩阵）默认开启；on / off 是显式设置，以设置为准。
+    guard_destructive: Literal["preset", "on", "off"] = "preset"
     # 按工具分组（如 qq、watch、plugin:github、mcp:notion 或 mcp）覆写策略。
     categories: dict[str, ToolPermission] = Field(default_factory=dict)
     tools: dict[str, ToolPermission] = Field(default_factory=dict)
@@ -890,12 +891,26 @@ class ToolPolicy(Model):
                 data["risks"] = mapped
         return data
 
+    @field_validator("guard_destructive", mode="before")
+    @classmethod
+    def migrate_legacy_guard_destructive(cls, value):
+        if value in ("preset", "on", "off"):
+            return value
+        # 用旧布尔字段的解析规则读取配置，真值跟随预设，假值保留关闭。
+        return "preset" if TypeAdapter(bool).validate_python(value) else "off"
+
     def matched_preset(self) -> PermissionPreset | None:
         current = self.risks.model_dump()
         for name, matrix in PERMISSION_PRESETS.items():
             if current == matrix:
                 return name
         return None
+
+    def guards_destructive(self) -> bool:
+        """破坏性护栏是否生效。"""
+        if self.guard_destructive == "preset":
+            return self.matched_preset() != "full_access"
+        return self.guard_destructive == "on"
 
 
 class SessionPolicy(ToolPolicy):

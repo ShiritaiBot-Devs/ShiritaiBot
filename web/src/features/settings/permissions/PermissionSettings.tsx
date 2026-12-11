@@ -20,6 +20,7 @@ import {
   PERMISSION_PRESETS,
   RISK_META,
   RISK_ORDER,
+  guardDestructive,
   matchPreset,
   normalizeRisks,
 } from "../../../lib/permissions";
@@ -118,11 +119,11 @@ export function PermissionSettings(
           >
             <Switch
               label={t("guardDestructive.label")}
-              value={profile.guard_destructive ?? true}
+              value={guardDestructive(profile)}
               onChange={(v) =>
                 update({
                   ...profile,
-                  guard_destructive: v,
+                  guard_destructive: v ? "on" : "off",
                 })
               }
             />
@@ -244,11 +245,11 @@ export function PermissionSettings(
         >
           <Switch
             label={t("guardDestructive.label")}
-            value={profile.guard_destructive ?? true}
+            value={guardDestructive(profile)}
             onChange={(v) =>
               update({
                 ...profile,
-                guard_destructive: v,
+                guard_destructive: v ? "on" : "off",
               })
             }
           />

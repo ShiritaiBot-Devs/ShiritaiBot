@@ -944,7 +944,7 @@ def create_app(
                 "mode": ctx.mode,
                 "routes": {key: [selected["model"]] if selected.get("model") else routes.get(key, []) for key in keys},
                 "risks": policy_obj.risks,
-                "guard_destructive": policy_obj.guard_destructive,
+                "guard_destructive": policy_obj.guards_destructive(),
             },
         }
 

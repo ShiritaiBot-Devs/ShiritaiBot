@@ -80,7 +80,7 @@
   },
   "guardDestructive": {
     "label": "Guard destructive shell commands",
-    "help": "When on (default for all presets), common destructive shell commands (rm -rf, git push -f, sudo, curl|sh) still require manual confirmation even if shell is set to allow or auto."
+    "help": "When on (off by default under the Full access preset, on for every other preset), common destructive shell commands (rm -rf, git push -f, sudo, curl|sh) still require manual confirmation even if shell is set to allow or auto."
   },
   "sandbox": {
     "help": "When on, only this session's directory and temporary directories are writable. Requires Linux and bubblewrap.",

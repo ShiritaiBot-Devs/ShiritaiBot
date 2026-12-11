@@ -78,7 +78,7 @@
   },
   "guardDestructive": {
     "label": "拦截高危破坏性命令",
-    "help": "开启后（所有预设默认开启），即使 shell 设为自动或无需审批，命中 rm -rf、git push -f、sudo、curl|sh 等常见高危破坏命令时仍会要求人工确认。"
+    "help": "开启后（「完全放行」预设默认关闭，其余预设默认开启），即使 shell 设为自动或无需审批，命中 rm -rf、git push -f、sudo、curl|sh 等常见高危破坏命令时仍会要求人工确认。"
   },
   "sandbox": {
     "help": "开启后仅可写入本会话目录和临时目录。需要 Linux 和 bubblewrap。",
