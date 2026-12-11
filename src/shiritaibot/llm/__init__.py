@@ -36,7 +36,7 @@ from shiritaibot.llm.subscription import (
     SubscriptionAccounts,
     SubscriptionError,
 )
-from shiritaibot.store.statistics import tokens
+from shiritaibot.store.statistics import cache_reported, tokens
 from shiritaibot.tokens import (
     IMAGE_TOKENS as IMAGE_TOKENS,
 )
@@ -994,12 +994,13 @@ class ProviderManager:
                     route=route,
                     scope=scope,
                 )
-                used = tokens(reply.usage or {}, protocol)["input_tokens"]
+                counted = tokens(reply.usage or {}, protocol)
+                used = counted["input_tokens"]
                 if used and raw_estimate:
                     await self._observe_calibration(model_key, raw_estimate, used)
                 if context_session:
                     mode = "work" if route == "agent" else "chat"
-                    await self.store.record_context_usage(context_session, mode, {
+                    snapshot = {
                         "model": model.display_name or model.model,
                         "used": used or estimate,
                         "limit": model.max_context or None,
@@ -1007,7 +1008,14 @@ class ProviderManager:
                         "estimated": not used,
                         "breakdown": input_breakdown(body, used or estimate, skill_prompt or turn_skills),
                         "reserved_output": reserved_output if model.max_context else 0,
-                    })
+                    }
+                    # Cache accounting for this very call; omitted when the provider is silent.
+                    if used and cache_reported(reply.usage or {}):
+                        snapshot["cache"] = {
+                            "cached": counted["cached_tokens"],
+                            "input": used,
+                        }
+                    await self.store.record_context_usage(context_session, mode, snapshot)
                 log.debug(
                     t("llm.replied", display_name=model.display_name, value=time.monotonic() - started)
                     + (t("llm.toolCalls", count=len(reply.calls)) if reply.calls else ""),

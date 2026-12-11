@@ -27,7 +27,9 @@
     "estimateHint": "Category counts are estimated from the last request structure.",
     "budgetHint": "Uses the global context token budget; breakdown percentages are shares of input tokens.",
     "tokenHint": "Top bar reflects model window usage; breakdown percentages are shares of input tokens.",
-    "empty": "No usage yet"
+    "empty": "No usage yet",
+    "cacheHit": "Last-call cache hit {percent} ({cached} / {input})",
+    "cacheHint": "Share of the previous request's input tokens served from the provider's prompt cache."
   },
   "workspace": "Workspace",
   "changeWorkspace": "Change workspace",

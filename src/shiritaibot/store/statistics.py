@@ -97,6 +97,25 @@ def tokens(usage: dict, protocol: str = "") -> dict:
     }
 
 
+def cache_reported(usage: dict) -> bool:
+    """True when the provider actually reports prompt cache accounting.
+
+    Providers that never populate these fields must not read as a 0% hit rate.
+    """
+    if not usage:
+        return False
+    details = usage.get("input_tokens_details") or usage.get("prompt_tokens_details") or {}
+    return any(
+        key in usage or key in details
+        for key in (
+            "cache_read_input_tokens",
+            "cache_creation_input_tokens",
+            "cachedContentTokenCount",
+            "cached_tokens",
+        )
+    )
+
+
 def cost(counts: dict, model) -> float | None:
     """Estimated spend from per-million prices; None when the model has no prices set."""
     if model is None or not (model.price_input or model.price_cached or model.price_output):

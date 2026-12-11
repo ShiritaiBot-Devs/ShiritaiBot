@@ -54,7 +54,8 @@
     "mcpTools": "MCP 工具",
     "memory": "记忆与摘要",
     "messages": "对话消息",
-    "toolResults": "工具结果"
+    "toolResults": "工具结果",
+    "cacheHit": "上一轮缓存命中  {rate}（{cached} / {input}）"
   },
   "goal": {
     "description": "启动长程目标，或用 status、pause、resume、clear 管理目标。",

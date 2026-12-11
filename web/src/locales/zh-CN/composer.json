@@ -27,7 +27,9 @@
     "estimateHint": "分项按本次请求上下文结构估算。",
     "budgetHint": "使用全局上下文 token 上限；下方分项占比按本次输入 token 计算。",
     "tokenHint": "顶部为模型窗口占用；下方分项占比按本次输入 token 计算。",
-    "empty": "暂无用量"
+    "empty": "暂无用量",
+    "cacheHit": "上一轮缓存命中 {percent}（{cached} / {input}）",
+    "cacheHint": "上一个请求的输入 token 中，由提供商缓存直接返回的比例。"
   },
   "workspace": "工作目录",
   "changeWorkspace": "切换工作区",

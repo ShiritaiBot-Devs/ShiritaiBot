@@ -43,6 +43,8 @@ def usage_units(row: dict, token_limit: int) -> dict:
     has_window = bool(row.get("limit"))
     limit_source = row.get("limit_source") or ("window" if has_window else "budget")
     used = row["used"]
+    cache = row.get("cache") or {}
+    cache_input = cache.get("input") or 0
     return {
         **row,
         "unit": "tokens",
@@ -51,6 +53,8 @@ def usage_units(row: dict, token_limit: int) -> dict:
         "limit_source": limit_source,
         "input_tokens": used,
         "input_estimated": row["estimated"],
+        # Share of the previous call's input that the provider served from cache.
+        "cache_hit_rate": cache.get("cached", 0) / cache_input if cache_input else None,
     }
 
 

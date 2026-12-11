@@ -959,6 +959,9 @@ export interface ContextUsageSnapshot {
   input_estimated?: boolean;
   reserved_output?: number;
   breakdown?: Partial<Record<ContextBreakdownKey, number>>;
+  /** Prompt-cache accounting for the previous call; absent when the provider is silent. */
+  cache?: { cached: number; input: number };
+  cache_hit_rate?: number | null;
 }
 
 export interface TurnRecord {

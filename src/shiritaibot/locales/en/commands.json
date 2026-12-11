@@ -55,7 +55,8 @@
     "mcpTools": "MCP tools",
     "memory": "Memory & summary",
     "messages": "Dialogue",
-    "toolResults": "Tool results"
+    "toolResults": "Tool results",
+    "cacheHit": "Last-call cache hit  {rate} ({cached} / {input})"
   },
   "goal": {
     "description": "Set a long-running goal or manage it with status, pause, resume, or clear.",

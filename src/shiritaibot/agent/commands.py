@@ -168,6 +168,17 @@ def format_context_usage(usage: dict | None) -> str:
     label = t("commands.context.window" if is_window else "commands.context.tokenBudget")
     approx = "≈" if usage.get("estimated") else ""
     lines = [usage["model"], f"{label}  {approx}{used:,} / {limit:,} ({used / limit:.1%})"]
+    rate = usage.get("cache_hit_rate")
+    if rate is not None:
+        cache = usage.get("cache") or {}
+        lines.append(
+            t(
+                "commands.context.cacheHit",
+                rate=f"{rate:.1%}",
+                cached=f"{cache.get('cached', 0):,}",
+                input=f"{cache.get('input', 0):,}",
+            )
+        )
     breakdown = usage.get("breakdown") or {}
     for key in BREAKDOWN_ORDER:
         count = breakdown.get(key)

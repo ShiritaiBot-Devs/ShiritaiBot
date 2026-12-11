@@ -153,6 +153,15 @@ function UsageColumn({
       <div className="usage-caption">
         {t(isWindow ? "usage.window" : "usage.tokenBudget")}
       </div>
+      {usage.cache_hit_rate != null && usage.cache && (
+        <div className="usage-caption" title={t("usage.cacheHint")}>
+          {t("usage.cacheHit", {
+            percent: percent.format(usage.cache_hit_rate),
+            cached: number.format(usage.cache.cached),
+            input: number.format(usage.cache.input),
+          })}
+        </div>
+      )}
       {allParts.length > 0 && (
         <div className="usage-structure">
           <div className="usage-structure-head">
