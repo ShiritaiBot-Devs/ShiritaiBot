@@ -179,10 +179,11 @@
   "permissions": {
     "description": "查看当前工具的权限与审批要求"
   },
-  "ownerOnlyReset": "只有主人可以重置会话、切换模型或人格。",
+  "ownerOnlyModelPersona": "只有主人可以切换模型或人格。",
   "ownerPrivateOnly": "此命令仅限主人私聊或 WebUI 使用。",
   "new": {
-    "description": "开始新上下文，保留历史与长期记忆（仅主人）",
+    "description": "开始新上下文，保留历史与长期记忆（群聊仅限主人）",
+    "unavailable": "请在自己的私聊中发送 /new。群聊中只有主人可以重置上下文。",
     "done": "已开始新上下文。历史记录和长期记忆已保留。"
   },
   "deny": {

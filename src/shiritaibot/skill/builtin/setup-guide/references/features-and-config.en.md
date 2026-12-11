@@ -86,7 +86,8 @@ Introduce only the 3–4 most relevant commands:
 - `/tasks`: View running subagent tasks (owner DM)
 - `/permissions` / `/tools`: Check current session permissions and available tools
 - `/lang`: Override language for the current session
-- `/new` / `/clear` / `/stop`: Start fresh / clear history / stop the current run
+- `/new` (aliases `/clear` and `/reset`): Start a new context in your own private chat and keep chat history and long-term memory. Only the owner can reset a group chat.
+- `/stop`: Stop the current run.
 
 ## 4. Configuration Boundaries
 

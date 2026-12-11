@@ -181,10 +181,11 @@
   "permissions": {
     "description": "Show the current tools' permissions and approval requirements"
   },
-  "ownerOnlyReset": "Only the owner can reset the session or switch models or personas.",
+  "ownerOnlyModelPersona": "Only the owner can switch models or personas.",
   "ownerPrivateOnly": "This command is only available in the owner's private chat or the WebUI.",
   "new": {
-    "description": "Start a new context, keeping history and long-term memory (owner only)",
+    "description": "Start a new context, keeping history and long-term memory (owner only in group chats)",
+    "unavailable": "Send /new in your own private chat. Only the owner can reset a group chat.",
     "done": "Started a new context. History and long-term memory are kept."
   },
   "deny": {

@@ -50,7 +50,7 @@ COMMANDS = {
 
 BUILTIN_COMMANDS = frozenset({*COMMANDS, "cancel", "reset"})
 PRIVATE_COMMANDS = {"tasks", "memory", "approve", "deny", "grants"}
-OWNER_COMMANDS = {"new", "clear"}
+CONTEXT_COMMANDS = {"new", "clear", "compact"}
 COMMAND_TOOLS = {"memory": "memory_search", "tasks": "subagent_list"}
 COMMAND_GROUPS = {
     "builtin:session": ("commands.sections.session", ("help", "id", "status", "context", "compact", "new", "clear", "stop", "mode", "lang", "goal")),
@@ -73,7 +73,7 @@ def identity_text(actor: str, session: str) -> str:
     return t("commands.id.value", actor=actor, target=target, session=session)
 
 
-def can_compact(ctx: Context) -> bool:
+def can_manage_context(ctx: Context) -> bool:
     return not ctx.background and (ctx.owner or (not ctx.group and ctx.session.startswith("private:")))
 
 
@@ -83,9 +83,7 @@ def visible_builtin_commands(ctx, registry) -> dict[str, str]:
     for name, description in COMMANDS.items():
         if name in PRIVATE_COMMANDS and not private:
             continue
-        if name == "compact" and not can_compact(ctx):
-            continue
-        if name in OWNER_COMMANDS and (not ctx.owner or ctx.background):
+        if name in CONTEXT_COMMANDS and not can_manage_context(ctx):
             continue
         if tool_name := COMMAND_TOOLS.get(name):
             tool = registry.tools.get(tool_name)
@@ -170,9 +168,11 @@ async def command(runtime, ctx, text):
             await runtime.registry.permissions.check(ctx, runtime.registry.tools[capability], {})
         if name == "lang" and argument and (not ctx.owner or ctx.background):
             raise PublicError("commands.lang.owner_only")
-        if name in OWNER_COMMANDS or (name in {"model", "persona"} and argument):
+        if name in CONTEXT_COMMANDS and not can_manage_context(ctx):
+            raise PublicError("commands.compact.unavailable" if name == "compact" else "commands.new.unavailable")
+        if name in {"model", "persona"} and argument:
             if not ctx.owner or ctx.background:
-                raise PublicError("commands.ownerOnlyReset")
+                raise PublicError("commands.ownerOnlyModelPersona")
         if name == "help":
             sections = help_sections(runtime, ctx)
             body = "\n\n".join(
@@ -195,13 +195,11 @@ async def command(runtime, ctx, text):
         elif name == "context":
             answer = format_context_usage(await context_usage(runtime.store, ctx.session, cfg.policy.max_context_tokens))
         elif name == "compact":
-            if not can_compact(ctx):
-                raise PublicError("commands.compact.unavailable")
             count = await runtime.compact_context(ctx)
             answer = t("commands.compact.done", count=count) if count else t("commands.compact.empty")
         elif name in {"new", "clear"}:
             if goals := getattr(runtime, "goals", None):
-                await goals.cancel(ctx, owner=True)
+                await goals.cancel(ctx, owner=ctx.owner)
             if actor:
                 actor.task.cancel()
                 await asyncio.gather(actor.task, return_exceptions=True)
