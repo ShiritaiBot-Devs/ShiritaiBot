@@ -81,7 +81,7 @@ Introduce only the 3–4 most relevant commands:
 - `/model` / `/models`: List and switch model for the current session
 - `/goal <objective>`: Start an autonomous multi-turn goal run
 - `/context`: Inspect current context token usage and breakdown
-- `/compact`: Summarize completed turns in the current session immediately (owner only)
+- `/compact`: Summarize completed turns in the current session immediately. Users can compact their own private chats. Only the owner can compact a group chat.
 - `/memory`: View long-term memory status (owner DM)
 - `/tasks`: View running subagent tasks (owner DM)
 - `/permissions` / `/tools`: Check current session permissions and available tools

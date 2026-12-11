@@ -1,6 +1,7 @@
 {
   "compact": {
-    "description": "立即将当前会话中已完成的对话压缩为摘要（仅主人）",
+    "description": "将当前会话中已完成的对话压缩为摘要（群聊仅限主人）",
+    "unavailable": "请在自己的私聊中发送 /compact。群聊中只有主人可以压缩上下文。",
     "done": "已将 {count} 轮对话压缩为上下文摘要。",
     "empty": "当前没有新完成的对话可供压缩。"
   },
@@ -178,7 +179,7 @@
   "permissions": {
     "description": "查看当前工具的权限与审批要求"
   },
-  "ownerOnlyReset": "只有主人可以重置会话、压缩上下文、切换模型或人格。",
+  "ownerOnlyReset": "只有主人可以重置会话、切换模型或人格。",
   "ownerPrivateOnly": "此命令仅限主人私聊或 WebUI 使用。",
   "new": {
     "description": "开始新上下文，保留历史与长期记忆（仅主人）",

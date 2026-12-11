@@ -11,7 +11,7 @@ from shiritaibot.agent.context import context_usage
 from shiritaibot.agent.help_menu import HelpSection, render_help_menu
 from shiritaibot.auth.menu import RISK_LABELS
 from shiritaibot.config import SessionPolicy, preset_risks
-from shiritaibot.core import PublicError, uid
+from shiritaibot.core import Context, PublicError, uid
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import LOCALE_NAMES, LOCALES, Text, normalize, t, use_locale
@@ -50,7 +50,7 @@ COMMANDS = {
 
 BUILTIN_COMMANDS = frozenset({*COMMANDS, "cancel", "reset"})
 PRIVATE_COMMANDS = {"tasks", "memory", "approve", "deny", "grants"}
-OWNER_COMMANDS = {"new", "clear", "compact"}
+OWNER_COMMANDS = {"new", "clear"}
 COMMAND_TOOLS = {"memory": "memory_search", "tasks": "subagent_list"}
 COMMAND_GROUPS = {
     "builtin:session": ("commands.sections.session", ("help", "id", "status", "context", "compact", "new", "clear", "stop", "mode", "lang", "goal")),
@@ -73,11 +73,17 @@ def identity_text(actor: str, session: str) -> str:
     return t("commands.id.value", actor=actor, target=target, session=session)
 
 
+def can_compact(ctx: Context) -> bool:
+    return not ctx.background and (ctx.owner or (not ctx.group and ctx.session.startswith("private:")))
+
+
 def visible_builtin_commands(ctx, registry) -> dict[str, str]:
     private = ctx.owner and not ctx.group and not ctx.background
     visible = {}
     for name, description in COMMANDS.items():
         if name in PRIVATE_COMMANDS and not private:
+            continue
+        if name == "compact" and not can_compact(ctx):
             continue
         if name in OWNER_COMMANDS and (not ctx.owner or ctx.background):
             continue
@@ -189,6 +195,8 @@ async def command(runtime, ctx, text):
         elif name == "context":
             answer = format_context_usage(await context_usage(runtime.store, ctx.session, cfg.policy.max_context_tokens))
         elif name == "compact":
+            if not can_compact(ctx):
+                raise PublicError("commands.compact.unavailable")
             count = await runtime.compact_context(ctx)
             answer = t("commands.compact.done", count=count) if count else t("commands.compact.empty")
         elif name in {"new", "clear"}:

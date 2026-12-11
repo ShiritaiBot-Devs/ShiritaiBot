@@ -1,6 +1,7 @@
 {
   "compact": {
-    "description": "Summarize completed turns in this session now (owner only).",
+    "description": "Summarize completed turns in this session (owner only in group chats).",
+    "unavailable": "Send /compact in your own private chat. Only the owner can compact a group chat.",
     "done": "Context compacted. Turns summarized: {count}.",
     "empty": "There are no new completed turns to summarize."
   },
@@ -180,7 +181,7 @@
   "permissions": {
     "description": "Show the current tools' permissions and approval requirements"
   },
-  "ownerOnlyReset": "Only the owner can reset or compact the session or switch models or personas.",
+  "ownerOnlyReset": "Only the owner can reset the session or switch models or personas.",
   "ownerPrivateOnly": "This command is only available in the owner's private chat or the WebUI.",
   "new": {
     "description": "Start a new context, keeping history and long-term memory (owner only)",
