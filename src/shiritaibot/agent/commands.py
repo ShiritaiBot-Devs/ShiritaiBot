@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from shiritaibot.agent.context import context_usage
 from shiritaibot.agent.help_menu import HelpSection, render_help_menu
 from shiritaibot.auth.menu import RISK_LABELS
-from shiritaibot.config import SessionPolicy, preset_risks
+from shiritaibot.config import SessionPolicy, Settings, preset_risks
 from shiritaibot.core import Context, PublicError, uid
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
@@ -34,6 +34,11 @@ COMMANDS = {
     # Values may be catalog keys; visible_builtin_commands renders them (docs/I18N.md).
     "lang": "commands.lang.description",
     "new": "commands.new.description",
+    "sessions": "commands.dm.list",
+    "switch": "commands.dm.switch",
+    "rename": "commands.dm.rename",
+    "archive": "commands.dm.archive",
+    "delete": "commands.dm.delete",
     "clear": "commands.clear.description",
     "stop": "commands.stop.description",
     "goal": "commands.goal.description",
@@ -48,12 +53,14 @@ COMMANDS = {
 }
 
 
-BUILTIN_COMMANDS = frozenset({*COMMANDS, "cancel", "reset"})
-PRIVATE_COMMANDS = {"tasks", "memory", "approve", "deny", "grants"}
+ALIASES = {"cancel": "stop", "reset": "clear", "s": "sessions", "sw": "switch"}
+BUILTIN_COMMANDS = frozenset({*COMMANDS, *ALIASES})
+DM_COMMANDS = {"sessions", "switch", "rename", "archive", "delete"}
+PRIVATE_COMMANDS = {"tasks", "memory", "grants"}
 CONTEXT_COMMANDS = {"new", "clear", "compact"}
 COMMAND_TOOLS = {"memory": "memory_search", "tasks": "subagent_list"}
 COMMAND_GROUPS = {
-    "builtin:session": ("commands.sections.session", ("help", "id", "status", "context", "compact", "new", "clear", "stop", "mode", "lang", "goal")),
+    "builtin:session": ("commands.sections.session", ("help", "id", "status", "context", "compact", "new", "sessions", "switch", "rename", "clear", "archive", "delete", "stop", "mode", "lang", "goal")),
     "builtin:models": ("commands.sections.models", ("models", "model", "personas", "persona")),
     "builtin:tools": ("commands.sections.tools", ("tools", "permissions", "approve", "deny", "grants")),
     "builtin:memory": ("commands.sections.memory", ("memory", "tasks")),
@@ -74,14 +81,37 @@ def identity_text(actor: str, session: str) -> str:
 
 
 def can_manage_context(ctx: Context) -> bool:
-    return not ctx.background and (ctx.owner or (not ctx.group and ctx.session.startswith("private:")))
+    return not ctx.background and (ctx.owner or (not ctx.group and ctx.channel.startswith("private:")))
+
+
+def can_manage_dm(ctx: Context) -> bool:
+    return bool(ctx.user_id and not ctx.group and not ctx.background and ctx.channel.startswith("private:"))
+
+
+def permitted_command(ctx: Context, name: str, settings) -> bool:
+    owner_private = ctx.owner and not ctx.group and not ctx.background
+    if name in PRIVATE_COMMANDS | {"mode", "permissions"}:
+        return owner_private
+    if name in {"approve", "deny"}:
+        return owner_private or can_manage_dm(ctx)
+    if name in DM_COMMANDS:
+        return can_manage_dm(ctx)
+    tier = settings.tier_for(ctx.user_tier)
+    if name in {"model", "models"}:
+        return ctx.owner and not ctx.background or can_manage_dm(ctx) and bool(tier.allowed_models)
+    if name in {"persona", "personas"}:
+        return ctx.owner and not ctx.background or can_manage_dm(ctx) and bool(settings.public_personas)
+    if name == "goal":
+        return ctx.mode == "agent" and (owner_private or can_manage_dm(ctx) and tier.allow_goal)
+    return True
 
 
 def visible_builtin_commands(ctx, registry) -> dict[str, str]:
-    private = ctx.owner and not ctx.group and not ctx.background
+    config = getattr(registry.permissions, "config", None)
+    settings = config.value if config is not None else Settings()
     visible = {}
     for name, description in COMMANDS.items():
-        if name in PRIVATE_COMMANDS and not private:
+        if not permitted_command(ctx, name, settings):
             continue
         if name in CONTEXT_COMMANDS and not can_manage_context(ctx):
             continue
@@ -155,24 +185,23 @@ async def command(runtime, ctx, text):
     parts = text.strip()[1:].split(maxsplit=1)
     name, argument = parts[0] if parts else "help", parts[1] if len(parts) > 1 else ""
     name, argument = name.lower(), argument.strip()
-    name = {"cancel": "stop", "reset": "clear"}.get(name, name)
+    name = ALIASES.get(name, name)
     cfg = runtime.config.value
     private = ctx.owner and not ctx.group and not ctx.background
     actor = runtime.actors.get(ctx.session)
     image = None
     try:
-        if name in PRIVATE_COMMANDS and not private:
-            raise PublicError("commands.ownerPrivateOnly")
+        if not permitted_command(ctx, name, cfg):
+            raise PublicError("commands.dm.unavailable" if name in DM_COMMANDS else "commands.ownerPrivateOnly")
         capability = COMMAND_TOOLS.get(name)
         if capability:
             await runtime.registry.permissions.check(ctx, runtime.registry.tools[capability], {})
-        if name == "lang" and argument and (not ctx.owner or ctx.background):
+        if name == "lang" and argument and not can_manage_context(ctx):
             raise PublicError("commands.lang.owner_only")
         if name in CONTEXT_COMMANDS and not can_manage_context(ctx):
             raise PublicError("commands.compact.unavailable" if name == "compact" else "commands.new.unavailable")
-        if name in {"model", "persona"} and argument:
-            if not ctx.owner or ctx.background:
-                raise PublicError("commands.ownerOnlyModelPersona")
+        allowed_models = None if ctx.owner else cfg.tier_for(ctx.user_tier).allowed_models
+        allowed_personas = None if ctx.owner else cfg.public_personas
         if name == "help":
             sections = help_sections(runtime, ctx)
             body = "\n\n".join(
@@ -191,12 +220,31 @@ async def command(runtime, ctx, text):
                 except (OSError, ValueError) as exc:
                     log.warning(Text("commands.log.helpImageFailed", exc=describe_error(exc)))
         elif name == "id":
-            answer = identity_text(ctx.actor, ctx.session)
+            answer = identity_text(ctx.actor, ctx.channel)
         elif name == "context":
             answer = format_context_usage(await context_usage(runtime.store, ctx.session, cfg.policy.max_context_tokens))
         elif name == "compact":
             count = await runtime.compact_context(ctx)
             answer = t("commands.compact.done", count=count) if count else t("commands.compact.empty")
+        elif name in DM_COMMANDS or name == "new" and can_manage_dm(ctx):
+            if name == "sessions":
+                rows = await runtime.store.dm.sessions(ctx)
+                answer = t("commands.dm.heading") + "\n" + "\n".join(
+                    t("commands.dm.entry", active="*" if row["id"] == ctx.session else " ",
+                      number=row["number"], title=row["title"] or t("commands.dm.untitled"),
+                      count=row["messages"], at=(
+                          datetime.fromtimestamp(row["last_message_at"]).strftime("%m-%d %H:%M")
+                          if row["last_message_at"] else "—"
+                      ))
+                    for row in rows
+                )
+            else:
+                tier = cfg.tier_for(ctx.user_tier)
+                row = await runtime.store.dm.change(
+                    ctx, name, argument, max_sessions=0 if ctx.owner else tier.quota.max_sessions,
+                )
+                answer = t(f"commands.dm.changed.{name}", number=row["number"],
+                           title=row["title"] or t("commands.dm.untitled"))
         elif name in {"new", "clear"}:
             if goals := getattr(runtime, "goals", None):
                 await goals.cancel(ctx, owner=ctx.owner)
@@ -224,19 +272,20 @@ async def command(runtime, ctx, text):
                 "\n".join(
                     t("commands.models.item", display_name=m.display_name, id=m.id)
                     for m in cfg.models
-                    if m.enabled and m.provider in providers
+                    if m.enabled and m.provider in providers and (allowed_models is None or m.id in allowed_models)
                 )
                 or t("commands.models.none")
             )
         elif name == "personas":
             answer = t("commands.personas.title") + (
-                "\n".join(f"{p.id} · {p.name}" for p in cfg.personas if p.enabled)
+                "\n".join(f"{p.id} · {p.name}" for p in cfg.personas if p.enabled and (allowed_personas is None or p.id in allowed_personas))
                 or t("commands.personas.none")
             )
         elif name == "persona":
             if argument:
                 if argument != "default" and not any(
-                    p.id == argument and p.enabled for p in cfg.personas
+                    p.id == argument and p.enabled and (allowed_personas is None or p.id in allowed_personas)
+                    for p in cfg.personas
                 ):
                     raise PublicError("commands.persona.missing")
                 await runtime.store.put(
@@ -256,7 +305,8 @@ async def command(runtime, ctx, text):
             if name == "model" and argument:
                 providers = {p.id for p in cfg.providers if p.enabled}
                 if argument != "default" and not any(
-                    m.id == argument and m.enabled and m.provider in providers for m in cfg.models
+                    m.id == argument and m.enabled and m.provider in providers
+                    and (allowed_models is None or m.id in allowed_models) for m in cfg.models
                 ):
                     raise PublicError("commands.model.missing")
                 await runtime.store.put(
@@ -284,7 +334,10 @@ async def command(runtime, ctx, text):
                         work=models,
                         chat=" → ".join(map(display, routes["agent_chat"])),
                     ) + t("commands.status.autoSplit")
-            answer = t("commands.status.summary", session=ctx.session, mode=ctx.mode, models=models)
+            answer = (
+                t("commands.status.summary", session=ctx.session, mode=ctx.mode, models=models)
+                if ctx.owner else t("commands.dm.status", mode=ctx.mode)
+            )
             if argument:
                 answer += t("commands.model.nextTurn")
             if name == "status":
@@ -302,7 +355,7 @@ async def command(runtime, ctx, text):
             if argument:
                 # Stored apart from SessionPolicy: a policy entry replaces the session's
                 # defaults wholesale, and /lang must not touch mode or tool permissions.
-                if argument.casefold() == "default":
+                if argument.casefold() in {"default", "auto"}:
                     await runtime.store.delete("session_locale", ctx.session)
                 elif chosen := normalize(argument):
                     await runtime.store.put("session_locale", ctx.session, {"locale": chosen})
@@ -318,6 +371,14 @@ async def command(runtime, ctx, text):
                 if argument:
                     answer += "\n" + t("commands.lang.saved")
                 answer += "\n" + t("commands.lang.usage", options=options)
+        elif name == "tools" and not private:
+            registry = runtime.registry
+            visible = [
+                f"{tool.name} · {t(tool.description)}"
+                for tool in registry.tools.values()
+                if not tool.plugin.startswith("mcp:") and registry.permissions.decision(ctx, tool) != "deny"
+            ]
+            answer = "\n".join(visible) or t("commands.dm.noTools")
         elif name in {"tools", "permissions", "mode"}:
             permissions = runtime.registry.permissions
             profile = permissions.session_policy(ctx).model_copy(deep=True)

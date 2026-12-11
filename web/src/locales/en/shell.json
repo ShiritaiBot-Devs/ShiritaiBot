@@ -121,6 +121,10 @@
       "label": "Knowledge Base",
       "subtitle": "Reference material that doesn't change, searchable by keyword and meaning."
     },
+    "users": {
+      "label": "Users",
+      "subtitle": "Manage private chat access, user tiers and conversations."
+    },
     "adapters": {
       "label": "Connections",
       "subtitle": "Manage QQ and Feishu connections."
@@ -138,6 +142,7 @@
     "monitor": "Monitor",
     "general": "General",
     "models": "Models and routing",
+    "users": "Users",
     "channels": "Channels",
     "persona": "Persona and interaction",
     "capabilities": "Tools and permissions",
@@ -176,6 +181,7 @@
       "appearance": "Choose a color scheme.",
       "persona": "Adjust identity, conversations and proactive behavior.",
       "models": "Configure providers, models and task routing.",
+      "users": "Manage private chat access, user tiers and conversations.",
       "channels": "Connect QQ, Feishu and other messaging platforms.",
       "capabilities": "Manage tool access, MCP servers and skills.",
       "agents": "Configure external coding agents and built-in agents.",

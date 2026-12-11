@@ -10,6 +10,7 @@ import aiosqlite
 from shiritaibot.core import EventBus, PublicError, canonical, now, session_dir, uid
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import Locale, Text, normalize, t
+from shiritaibot.store.dm import DirectChats
 
 # Call sites log a readable line themselves; this keeps the raw activity kind for debugging.
 log = get_logger("chats.log.source")
@@ -93,6 +94,7 @@ class Store:
     def __init__(self, home: Path, bus: EventBus):
         self.home, self.bus = home, bus
         self.lock = asyncio.Lock()
+        self.dm = DirectChats(self)
         self.db: aiosqlite.Connection
 
     async def open(self, *, recover: bool = True) -> None:
@@ -225,6 +227,10 @@ class Store:
         async with self.lock:
             try:
                 cur = await self.db.execute(sql, args)
+                if cur.rowcount and session.startswith(("private:", "sess:")) and message.get("role") == "user":
+                    await self.db.execute(
+                        "UPDATE chat_sessions SET last_message_at=? WHERE id=?", (int(stamp), session)
+                    )
                 if cur.rowcount and group_cursor:
                     seq, epoch_seq = group_cursor
                     key = memory_context_key(session, memory_profile or "default")

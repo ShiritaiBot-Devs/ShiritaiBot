@@ -386,7 +386,7 @@ class ProbeRegistry:
                 await asyncio.to_thread(cwd.mkdir, parents=True, exist_ok=True)
             argv = p.get("argv") or [
                 *self.app.config.value.policy.shell_command,
-                self.app.plugins.filter_shell(p["command"]),
+                self.app.plugins.filter_shell(p["command"], ctx),
             ]
             if self.app.permissions.session_policy(ctx).shell_workspace_isolation:
                 if not cwd.is_relative_to(workspace):
@@ -396,7 +396,7 @@ class ProbeRegistry:
                 argv,
                 cwd,
                 timeout=p.get("timeout", 30),
-                env=self.app.plugins.child_env(),
+                env=self.app.plugins.child_env(ctx),
                 limit=COMMAND_JSON_LIMIT + 1 if p.get("parse") == "json" else 16384,
             )
             if p.get("parse") == "json":

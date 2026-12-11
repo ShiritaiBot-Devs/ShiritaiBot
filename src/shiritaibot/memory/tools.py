@@ -26,23 +26,20 @@ def private_agent(ctx: Context) -> bool:
 
 def memory_tools(app) -> list[Tool]:
     def writable(ctx: Context) -> bool:
+        if ctx.personal_memory and not (ctx.group or ctx.background):
+            return app.config.value.context_memory(ctx) == ctx.memory_profile
         return private_agent(ctx) and (
             ctx.background
             or (
-                app.config.value.session_memory(ctx.session) == ctx.memory_profile
+                app.config.value.context_memory(ctx) == ctx.memory_profile
                 and app.permissions.session_policy(ctx).mode == "agent"
             )
         )
 
     def readable(ctx: Context) -> bool:
-        if ctx.group:
-            cfg = app.config.value
-            return (
-                ctx.session.startswith("group:")
-                and not ctx.interject
-                and cfg.shared_memory(ctx.memory_profile)
-                and cfg.session_memory(ctx.session) == ctx.memory_profile
-            )
+        cfg = app.config.value
+        if (ctx.group or ctx.user_id) and not ctx.interject and cfg.shared_memory(ctx.memory_profile):
+            return cfg.context_memory(ctx) == ctx.memory_profile
         return writable(ctx)
 
     def selected(ctx: Context, *, write: bool = False):
@@ -184,7 +181,6 @@ def memory_tools(app) -> list[Tool]:
             save,
             risk="normal",
             category="memory",
-            visibility="owner_private",
             available=writable,
         ),
         Tool(
@@ -197,7 +193,7 @@ def memory_tools(app) -> list[Tool]:
             forget,
             risk="normal",
             category="memory",
-            visibility="owner_private",
+            boundary="workspace",
             available=writable,
         ),
         Tool(

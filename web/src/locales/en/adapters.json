@@ -1,4 +1,37 @@
 {
+  "dm": {
+    "title": "Users",
+    "intro": "Manage private chat access, user tiers and conversations.",
+    "access": "Private chat access",
+    "mode": "Access policy",
+    "modeHelp": "Friends uses the OneBot friend list and the QQ Official friendship events. Feishu uses its allowlist in this mode.",
+    "defaultTier": "Default tier",
+    "autoFriends": "Automatically enable new friends",
+    "welcome_message": "Welcome message",
+    "reject_reply": "Access denied message",
+    "modes": {
+      "legacy": "Existing adapter rules",
+      "owner_only": "Owner only",
+      "allowlist": "Allowlist",
+      "friends": "Friends",
+      "open": "Open"
+    },
+    "tiers": {
+      "owner": "Owner",
+      "standard": "Standard",
+      "trusted": "Trusted",
+      "guest": "Guest",
+      "blocked": "Blocked"
+    },
+    "tier": "Tier",
+    "identities": "Accounts",
+    "usage": "Token usage",
+    "tokens": "{{today}} today · {{month}} this month",
+    "sessions": "Conversations ({{count}})",
+    "untitled": "Conversation {{number}}",
+    "active": "Active",
+    "empty": "No private chat users yet"
+  },
   "callbackPath": "Callback path",
   "loadingConnections": "Loading connection status",
   "status": {

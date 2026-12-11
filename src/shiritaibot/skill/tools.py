@@ -90,6 +90,7 @@ def skill_tools(app) -> list[Tool]:
             skill_list,
             risk="safe",
             category="skills",
+            visibility="owner_private",
         ),
         Tool(
             "skill_read",
@@ -100,6 +101,7 @@ def skill_tools(app) -> list[Tool]:
             skill_read,
             risk="safe",
             category="skills",
+            visibility="owner_private",
         ),
         Tool(
             "skill_write",
@@ -120,6 +122,7 @@ def skill_tools(app) -> list[Tool]:
             skill_write,
             risk="normal",
             category="skills",
+            visibility="owner_private",
         ),
         Tool(
             "skill_update",
@@ -138,6 +141,7 @@ def skill_tools(app) -> list[Tool]:
             skill_update,
             risk="normal",
             category="skills",
+            visibility="owner_private",
         ),
         Tool(
             "skill_install",
@@ -146,6 +150,7 @@ def skill_tools(app) -> list[Tool]:
             skill_install,
             risk="sensitive",
             category="skills",
+            visibility="owner_private",
         ),
         Tool(
             "skill_remove",
@@ -154,6 +159,7 @@ def skill_tools(app) -> list[Tool]:
             skill_remove,
             risk="dangerous",
             category="skills",
+            visibility="owner_private",
         ),
         Tool(
             "skill_pack",
@@ -162,5 +168,6 @@ def skill_tools(app) -> list[Tool]:
             skill_pack,
             risk="normal",
             category="skills",
+            visibility="owner_private",
         ),
     ]

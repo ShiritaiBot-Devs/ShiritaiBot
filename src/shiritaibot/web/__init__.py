@@ -77,6 +77,10 @@ from shiritaibot.web.feishu_qr import FeishuQrApply, FeishuQrRegistration, Feish
 from shiritaibot.web.inbox import WebInbox
 
 
+class UserTierInput(Model):
+    tier: Literal["trusted", "standard", "guest", "blocked"]
+
+
 class SecretInput(Model):
     value: str = Field(min_length=1, max_length=10000)
 
@@ -612,37 +616,32 @@ def create_app(
 
     async def main_session_context(session: str):
         row = await runtime.store.get("session", session) or {}
+        thread = await runtime.store.dm.session(session) if session.startswith(("private:", "sess:")) else {}
         settings = runtime.config.value
-        group = session.startswith("group:")
-        feishu = is_feishu_session(session)
+        channel = thread.get("channel_ref", session)
+        group = channel.startswith("group:")
+        feishu = is_feishu_session(channel)
         actor = row.get("actor", "")
-        memory_profile = settings.session_memory(session)
-        official = is_qq_official_session(session)
+        memory_profile = settings.session_memory(session, channel)
+        official = is_qq_official_session(channel)
         active = True
-        if feishu:
-            adapter = settings.active_feishu_session(session)
-            active = adapter is not None
-            owner = active and not group
-            if adapter is not None:
-                if group:
-                    actor = actor or "ou_preview"
-                else:
-                    actor = adapter.owner_id
-        elif official:
-            adapter = settings.active_qq_official_session(session)
-            active = adapter is not None
-            owner = adapter is not None and session == adapter.owner_session()
-            actor = actor if group else session.rpartition("/")[2]
+        if thread:
+            ctx = await runtime.permissions.stored_target_context(session)
+            active = thread["bound_user"] == thread["user_id"] and settings.adapter_context_valid(ctx)
+            ctx = Context(session, ctx.actor, owner=ctx.owner, memory_profile=memory_profile,
+                          channel_ref=channel, user_id=ctx.user_id, user_tier=ctx.user_tier)
         else:
-            owner = row.get("owner", session.startswith("web:"))
-            if session.startswith("private:"):
-                owner = owner or any(session == a.owner_session() for a in settings.adapters)
-        ctx = Context(session, actor, owner=owner, group=group, memory_profile=memory_profile)
+            if feishu or official:
+                adapter = settings.active_feishu_session(channel) if feishu else settings.active_qq_official_session(channel)
+                active = adapter is not None
+                actor = (actor or "ou_preview") if group and feishu else actor if group else channel.rpartition("/")[2]
+            owner = settings.is_owner_session(channel) or (group and bool(row.get("owner")))
+            ctx = Context(session, actor, owner=owner, group=group, memory_profile=memory_profile)
         return runtime.permissions.context(ctx), active
 
     @api.get("/api/tools", dependencies=protected)
     async def tools(response: Response, session: str = "web:owner"):
-        if not session.startswith(("web:", "private:", "group:")):
+        if not MAIN_SESSION.fullmatch(session):
             raise HTTPException(422, t("web.mainOnly"))
         ctx, active = await main_session_context(session)
         # Keep the application revision independent of proxy ETag transformations.
@@ -670,9 +669,9 @@ def create_app(
         return {
             "session": session,
             "platform": "feishu"
-            if is_feishu_session(session)
+            if is_feishu_session(ctx.channel)
             else "qq_official"
-            if is_qq_official_session(session)
+            if is_qq_official_session(ctx.channel)
             else "web"
             if session.startswith("web:")
             else "qq",
@@ -749,13 +748,21 @@ def create_app(
             web_log.log(Text("web.log.level", old=before.upper(), new=level.upper()))
         return {"level": level}
 
+    async def stored_memory_profile(session: str) -> str:
+        settings = runtime.config.value
+        thread = await runtime.store.dm.session(session) if session.startswith(("private:", "sess:")) else {}
+        if not thread:
+            return settings.session_memory(session)
+        ctx = await runtime.permissions.stored_target_context(session)
+        return settings.context_memory(ctx)
+
     @api.get("/api/history", dependencies=protected)
     async def history(
         session: str = "web:owner", profile: str | None = None, timeline: bool = False
     ):
         rows = await runtime.store.history(
             session,
-            memory_profile=profile or runtime.config.value.session_memory(session),
+            memory_profile=profile or await stored_memory_profile(session),
             timeline=timeline,
             hide_settings_commands=session.startswith("web:"),
         )
@@ -764,8 +771,42 @@ def create_app(
     @api.get("/api/task-plan", dependencies=protected)
     async def task_plan(session: str):
         return await read_plan(
-            runtime.store, session, runtime.config.value.session_memory(session)
+            runtime.store, session, await stored_memory_profile(session)
         )
+
+    @api.get("/api/users", dependencies=protected)
+    async def users():
+        rows = await runtime.store.dm.list_users()
+        identities = await runtime.store.query("SELECT * FROM user_identities ORDER BY adapter_id, platform_user_id")
+        sessions = await runtime.store.query(
+            "SELECT s.*, s.id=i.active_session AS active FROM chat_sessions s JOIN user_identities i USING(channel_ref) "
+            "WHERE s.deleted=0 AND s.archived=0 AND s.user_id=i.user_id ORDER BY s.number"
+        )
+        usage = await runtime.store.query(
+            "SELECT COALESCE(NULLIF(json_extract(r.data,'$.user_id'),''),s.user_id) AS user_id, "
+            "SUM(CASE WHEN r.created>=unixepoch('now','start of day') THEN count ELSE 0 END) AS tokens_today, "
+            "SUM(count) AS tokens_month FROM (SELECT scope,created,data,COALESCE("
+            "json_extract(data,'$.total_tokens'),json_extract(data,'$.usage.total_tokens'),"
+            "json_extract(data,'$.usage.totalTokenCount'),"
+            "COALESCE(json_extract(data,'$.usage.input_tokens'),0)+COALESCE(json_extract(data,'$.usage.output_tokens'),0)) "
+            "AS count FROM records WHERE kind='usage' AND created>=unixepoch('now','start of month')) r "
+            "LEFT JOIN chat_sessions s ON r.scope=s.id GROUP BY 1"
+        )
+        by_user = {row["user_id"]: row for row in usage}
+        for row in rows:
+            user = row["id"]
+            row["identities"] = [item for item in identities if item["user_id"] == user]
+            row["sessions"] = [item for item in sessions if item["user_id"] == user]
+            row["tokens_today"] = by_user.get(user, {}).get("tokens_today", 0)
+            row["tokens_month"] = by_user.get(user, {}).get("tokens_month", 0)
+        return rows
+
+    @api.put("/api/users/{user_id}", dependencies=protected)
+    async def update_user(user_id: str, body: UserTierInput):
+        if not await runtime.store.dm.set_tier(user_id, body.tier):
+            raise HTTPException(404, t("commands.dm.missing"))
+        await runtime.runtime.cancel_user_turns(user_id)
+        return {"tier": body.tier}
 
     @api.get("/api/web-chats", dependencies=protected)
     async def web_chats():

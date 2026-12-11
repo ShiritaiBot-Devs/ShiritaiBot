@@ -18,7 +18,7 @@ from shiritaibot.config import (
     is_qq_official_session,
 )
 from shiritaibot.config.transfer import export_settings, parse_settings, restore_secrets
-from shiritaibot.core import EventBus, PublicError
+from shiritaibot.core import Context, EventBus, PublicError
 from shiritaibot.core.logs import describe_session, get_logger
 from shiritaibot.emotion import EmotionManager
 from shiritaibot.heartflow import Heartflow
@@ -85,6 +85,7 @@ class Application:
         if protected != self.config.value:
             await self.config.save(protected)
         self.permissions = Permissions(self.config, self.store)
+        await self.permissions.load_dm_policies()
         self.registry = ToolRegistry(self.permissions, self.store)
         await self.refresh_secret_list()
         self.llm = ProviderManager(self.config, self.vault, self.store)
@@ -93,6 +94,7 @@ class Application:
         self.permissions.memory_for = self.memory_for
         await self.memory.open()
         self.memories["default"] = self.memory
+        self.user_memory_lock = asyncio.Lock()
         await self.open_memory_profiles(self.config.value)
         self.short_term = ShortTermMemory(self.store, self.llm, config=self.config)
         await self.short_term.recover()
@@ -159,6 +161,7 @@ class Application:
             skills=self.skills,
         )
         self.runtime.hooks = self.plugins.hooks
+        self.runtime.ensure_user_memory = self.ensure_user_memory
         self.runtime.history_index = self.history
         self.subagents.goals = self.runtime.goals
         await self.runtime.goals.recover()
@@ -176,6 +179,7 @@ class Application:
         self.plugins.get_event = self.proactive.get_event
         await self.plugins.start()
         await self.mcp.start()
+        await self.adapters.sync_dm_directory()
         await self.adapters.start()
         self.tasks += [
             asyncio.create_task(self.runtime.goals.watch()),
@@ -202,6 +206,30 @@ class Application:
                 mcp=Text("app.log.mcpServers", count=len(self.mcp.servers)),
             )
         )
+
+    async def ensure_user_memory(self, ctx: Context) -> None:
+        profile = ctx.memory_profile
+        if not ctx.personal_memory or profile in self.memories:
+            return
+        lock = self.user_memory_lock
+        async with lock:
+            if profile in self.memories:
+                return
+            store = Store(self.home / "memory-profiles" / "users" / ctx.user_id, self.bus)
+            try:
+                await store.open()
+                memory = MemoryManager(
+                    store, self.config, self.llm, history_store=self.store,
+                    subject_name=ctx.actor_name or ctx.actor,
+                )
+                await memory.open()
+            except BaseException:
+                if hasattr(store, "db"):
+                    await store.close()
+                raise
+            self.memories[profile] = memory
+            extractor = MemoryExtractor(memory, self.store, self.config, self.llm, profile=profile)
+            self.tasks.extend([asyncio.create_task(memory.run()), asyncio.create_task(extractor.run())])
 
     def memory_for(self, profile: str) -> MemoryManager:
         memory = self.memories.get(profile)
@@ -289,18 +317,22 @@ class Application:
             await self.adapters.enqueue(session, text, image=image)
 
     async def notify_session(self, session: str, text: str) -> None:
+        thread = await self.store.dm.session(session) if session.startswith(("private:", "sess:")) else {}
+        channel = thread.get("channel_ref", session)
         if (
-            is_qq_official_session(session) and not self.config.value.active_qq_official_session(session)
-            or is_feishu_session(session) and not self.config.value.active_feishu_session(session)
+            thread and (thread["tier"] == "blocked" or thread["user_id"] != thread["bound_user"])
+            or is_qq_official_session(channel) and not self.config.value.active_qq_official_session(channel, friend=await self.adapters.qq_dm_friend(channel))
+            or is_feishu_session(channel) and not self.config.value.active_feishu_session(channel)
         ):
             raise PublicError("app.routineUnbound")
         await self.runtime.handoff(session, text, self.adapters.enqueue)
 
     async def notify_approval(
-        self, text: str, *, session: str | None = None, batch_id: str = ""
+        self, text: str, *, session: str | None = None, batch_id: str = "",
+        user_delivery: bool = False,
     ) -> None:
         target = session or self.permissions.approval_target()
-        if self.permissions.approval_target_current(target):
+        if user_delivery or self.permissions.approval_target_current(target):
             # Prompts are immediate and skip plugin text decorators.
             await self.adapters.enqueue(target, text, decorate=False, approval_batch=batch_id)
 
@@ -499,6 +531,8 @@ class Application:
             )
         for library in settings.knowledge.libraries:
             self.knowledge_bases[library].wake.set()
+        if settings.adapters != previous.adapters or settings.dm_access != previous.dm_access:
+            await self.adapters.sync_dm_directory()
         await self.runtime.cancel_reconfigured_sessions(previous)
         await self.permissions.menu.reconfigured()
         await self.refresh_secret_list()

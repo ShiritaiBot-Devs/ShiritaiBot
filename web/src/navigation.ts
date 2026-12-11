@@ -14,6 +14,7 @@ import {
   Smile,
   Terminal,
   Workflow,
+  Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -32,6 +33,7 @@ export type PageId =
   | "mcp"
   | "models"
   | "adapters"
+  | "users"
   | "approvals"
   | "logs"
   | "settings";
@@ -76,6 +78,7 @@ export const NAV_GROUPS: { id: "features" | "config"; pages: PageMeta[] }[] = [
       { id: "memory", icon: Database },
       { id: "knowledge", icon: BookOpen },
       { id: "adapters", icon: Network },
+      { id: "users", icon: Users },
       { id: "settings", icon: Settings },
     ],
   },

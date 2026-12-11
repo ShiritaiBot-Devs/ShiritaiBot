@@ -23,6 +23,11 @@ export function useThreadDirectory(
     queryFn: () => client.webChats(),
     refetchInterval: 10000,
   });
+  const users = useQuery({
+    queryKey: ["dm-users"],
+    queryFn: () => client.directUsers(),
+    refetchInterval: 10000,
+  });
   const sessions = useQuery({
     queryKey: ["records", "session"],
     queryFn: () => client.records("session"),
@@ -55,13 +60,40 @@ export function useThreadDirectory(
       : sessionTitle(id);
     titles.set(id, { id, title });
   }
+  const activity = sessionActivity(turns.data ?? []);
+  for (const user of users.data ?? []) {
+    const label =
+      user.display_name || user.identities[0]?.platform_user_id || user.id;
+    for (const session of user.sessions) {
+      const title =
+        session.title ||
+        i18n.t("adapters:dm.untitled", { number: session.number });
+      titles.set(session.id, {
+        id: session.id,
+        title: session.active
+          ? `${title} · ${i18n.t("adapters:dm.active")}`
+          : title,
+        user: { id: user.id, label },
+        channel: session.channel_ref,
+      });
+      activity[session.id] = Math.max(
+        activity[session.id] ?? 0,
+        session.last_message_at * 1000,
+      );
+    }
+  }
   const ids = new Set([
     ...(selected ? [selected] : []),
     ...drafts,
     ...titles.keys(),
     ...(sessions.data ?? [])
       .map((row) => row.id)
-      .filter((id) => !id.startsWith("web:")),
+      .filter(
+        (id) =>
+          !id.startsWith("web:") &&
+          (!users.data ||
+            (!id.startsWith("sess:") && !id.startsWith("private:"))),
+      ),
   ]);
   async function update(
     id: string,
@@ -86,7 +118,7 @@ export function useThreadDirectory(
     chats,
     titles,
     groupEnabled: roster.data?.find((group) => group.id === selected)?.enabled,
-    groups: sessionGroups([...ids], sessionActivity(turns.data ?? []), titles),
+    groups: sessionGroups([...ids], activity, titles),
     running: runningSessions(turns.data ?? []),
     pending,
     update,

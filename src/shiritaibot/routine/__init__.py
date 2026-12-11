@@ -67,7 +67,9 @@ class RoutineManager:
         self.pruned = 0.0
         self.retries: dict[tuple[str, float], tuple[float, float]] = {}
 
-    async def create(self, item: RoutineItem, *, session: str, actor: str = "") -> dict:
+    async def create(
+        self, item: RoutineItem, *, session: str, actor: str = "", user_id: str = "", max_items: int = 0,
+    ) -> dict:
         key = uid()
         next_fire = schedule(item)
         body = {
@@ -77,7 +79,12 @@ class RoutineManager:
         }
         if actor and session.startswith("group:"):
             body["actor"] = actor
-        result = await self.store.put("routine", key, body, session)
+        async with self.lock:
+            if user_id and max_items:
+                items = await self.store.dm.user_routines(user_id, ("open", "scheduled"))
+                if len(items) >= max_items:
+                    raise PublicError("commands.dm.routineLimit", limit=max_items)
+            result = await self.store.put("routine", key, body, session)
         log.log(
             t("routine.created", kind=Text(KINDS[item.kind]), brief=brief(item.title, 60))
             + (t("routine.createdCron", cron=item.cron) if item.cron else "")

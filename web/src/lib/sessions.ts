@@ -3,7 +3,7 @@ import i18n from "../i18n";
 import { dateFormat } from "./utils";
 
 export function isMainSession(value: string): boolean {
-  return /^(?:web:[^:\s]{1,128}|(?:group|private):[A-Za-z0-9_-]{1,64}:[^:\s]{1,256})$/.test(
+  return /^(?:web:[^:\s]{1,128}|sess:[0-9A-HJKMNP-TV-Z]{26}|(?:group|private):[A-Za-z0-9_-]{1,64}:[^:\s]{1,256})$/.test(
     value,
   );
 }
@@ -22,6 +22,8 @@ export interface SessionItem {
   title: string;
   pinned?: boolean;
   workspace?: string | null;
+  user?: { id: string; label: string };
+  channel?: string;
 }
 
 export interface SessionGroup {
@@ -217,7 +219,7 @@ export function sessionGroups(
   const buckets = new Map<SessionGroupKey, SessionItem[]>();
   for (const id of ids) {
     const chat = directory?.get(id);
-    const key = chat?.pinned ? "pinned" : sessionRole(id);
+    const key = chat?.pinned ? "pinned" : sessionRole(chat?.channel ?? id);
     const items = buckets.get(key) ?? [];
     items.push(
       chat ?? {

@@ -1,4 +1,38 @@
 {
+  "dm": {
+    "attachment": "收到附件：{path}",
+    "attachmentUnavailable": "无法下载此附件。",
+    "routineLimit": "已达到 {limit} 项待处理日程的上限。",
+    "limit": "此账号最多可保留 {limit} 个活跃会话。",
+    "rateMinute": "消息过于频繁，请稍等一分钟。",
+    "rateDay": "今日额度已用完，将于 UTC 零点重置。",
+    "concurrent": "另一个会话正在运行，请等待它结束后重试。",
+    "list": "列出当前私聊窗口的会话。",
+    "switch": "按编号或标题切换会话。",
+    "rename": "重命名当前会话。",
+    "archive": "归档会话。",
+    "delete": "从列表中删除会话。",
+    "heading": "会话列表",
+    "untitled": "未命名会话",
+    "entry": "{active} {number}. {title} · {count} 条消息 · {at}",
+    "unavailable": "请在私聊中使用此命令。",
+    "argument": "请为 /{command} 提供参数。",
+    "ambiguous": "有多个会话符合条件，请使用编号。",
+    "missing": "找不到该会话。",
+    "last": "请至少保留一个可用会话。",
+    "status": "模式：{mode}",
+    "noTools": "当前会话没有可用工具。",
+    "rejected": "当前私聊仅对授权用户开放。",
+    "source": "来源：{name} · {channel} · {title}",
+    "waiting": "该操作需要管理员确认，请稍候。",
+    "changed": {
+      "new": "已创建并切换到 {number}. {title}",
+      "switch": "已切换到 {number}. {title}",
+      "rename": "已重命名 {number}. {title}",
+      "archive": "已归档 {number}. {title}",
+      "delete": "已删除 {number}. {title}"
+    }
+  },
   "compact": {
     "description": "将当前会话中已完成的对话压缩为摘要（群聊仅限主人）",
     "unavailable": "请在自己的私聊中发送 /compact。群聊中只有主人可以压缩上下文。",

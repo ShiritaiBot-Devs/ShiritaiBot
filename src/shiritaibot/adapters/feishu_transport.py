@@ -75,6 +75,8 @@ class FeishuInbound:
     text: str
     mentions: tuple[str, ...]
     raw: dict
+    attachment_key: str = ""
+    attachment_name: str = ""
 
 
 class FeishuSendError(RuntimeError):
@@ -150,10 +152,17 @@ def _parse_message(payload: dict, app_id: str, bot_open_id: str) -> FeishuInboun
                 mention_text[key] = f"@{name}"
 
     message_type = _string(message.get("message_type"))
-    content = ""
-    if message_type == "text":
+    content = key = name = ""
+    if message_type in {"text", "file", "image"}:
         try:
-            content = _string(_object(json.loads(_string(message.get("content")))).get("text"))
+            body = _object(json.loads(_string(message.get("content"))))
+            if message_type == "text":
+                content = _string(body.get("text"))
+            else:
+                key = _string(body.get("image_key" if message_type == "image" else "file_key"))
+                name = _string(body.get("file_name"))
+                if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", key):
+                    return None
         except (ValueError, RecursionError):
             return None
     text = MENTION.sub(lambda match: mention_text.get(match[0], match[0]), content).strip()
@@ -175,6 +184,7 @@ def _parse_message(payload: dict, app_id: str, bot_open_id: str) -> FeishuInboun
         text=text,
         mentions=tuple(mentions),
         raw={"header": event_header, "event": event},
+        attachment_key=key, attachment_name=name,
     )
 
 
@@ -312,6 +322,14 @@ class FeishuTransport:
             await _close_sdk_loop(ws_loop)
             if ws_loop.is_closed():
                 sdk_ws.loop = previous_ws_loop
+
+    async def read_attachment(self, message: FeishuInbound) -> bytes | None:
+        if self._channel is None or not message.attachment_key:
+            return None
+        async with asyncio.timeout(25):
+            return await self._channel.download_resource(
+                message.attachment_key, message.message_type, message.message_id,
+            )
 
     async def read_forward(self, message_id: str) -> str:
         label = t("markers.forward", id=message_id)

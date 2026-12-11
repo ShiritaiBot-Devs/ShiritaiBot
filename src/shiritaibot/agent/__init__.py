@@ -212,6 +212,9 @@ def _report(arguments: str | dict) -> tuple[LoopResult | None, str]:
         return None, canonical({"error": t("agent.reportArgsInvalid")})
 
 
+STOP_MESSAGES = {"/stop", "/cancel", "停", "取消", "stop", "cancel"}  # i18n: ok
+
+
 class SessionActor:
     def __init__(self, runtime, session: str):
         self.runtime, self.session = runtime, session
@@ -230,7 +233,7 @@ class SessionActor:
 
     async def submit(self, ctx: Context, text: str) -> str:
         # Only a whole message counts, so "stop" inside a sentence never cancels.
-        if text.strip().casefold() in {"/stop", "/cancel", "停", "取消", "stop", "cancel"}:  # i18n: ok
+        if text.strip().casefold() in STOP_MESSAGES:
             if self.current and self.context and (ctx.owner or ctx.actor == self.context.actor):
                 loop_logger(ctx).log(Text("agent.log.cancelled", actor=ctx.actor))
                 perms = self.runtime.registry.permissions
@@ -436,6 +439,8 @@ class AgentRuntime:
         self.submit_locks: dict[str, asyncio.Lock] = {}
         self.context_locks: dict[str, asyncio.Lock] = {}
         self.history_locks: dict[str, asyncio.Lock] = {}
+        self.dm_turns: dict[str, int] = {}
+        self.ensure_user_memory: Callable[[Context], Awaitable[None]] | None = None
         self.goals = Goals(self)
         self.deliver_group_reply: Callable[[str, str, str], Awaitable[None]] | None = None
         self.open_qq_stream: Callable[[Context], Awaitable[QQReplyStream | None]] | None = None
@@ -477,8 +482,10 @@ class AgentRuntime:
             return "ignored"
 
         if not ctx.background:
-            ctx = replace(ctx, memory_profile=self.config.value.session_memory(ctx.session))
+            ctx = replace(ctx, memory_profile=self.config.value.context_memory(ctx))
         ctx = self.registry.permissions.context(ctx)
+        if ctx.personal_memory and self.ensure_user_memory:
+            await self.ensure_user_memory(ctx)
         if not ctx.interject and not ctx.routine_event:
             # Observation and scheduled runs leave the active session registration alone.
             await self.store.put(
@@ -492,6 +499,9 @@ class AgentRuntime:
                     "background": ctx.background,
                     "tool_policy": ctx.tool_policy,
                     "memory_profile": ctx.memory_profile,
+                    "user_id": ctx.user_id,
+                    "user_tier": ctx.user_tier,
+                    "channel_ref": ctx.channel,
                 },
             )
             if not self.config.value.adapter_context_valid(ctx):
@@ -499,8 +509,15 @@ class AgentRuntime:
         if not ctx.routine_event and text.strip().startswith("/"):
             loop_logger(ctx).log(Text("agent.log.command", value=prompt_text("ROLE_OWNER") if ctx.owner else ctx.actor, brief=brief(text, 80)))
             locale, _ = await self.session_locale(ctx.session)
-            with record_usage_for(ctx.session), use_locale(locale):
+            with record_usage_for(ctx.session, ctx.user_id), use_locale(locale):
                 return await command(self, ctx, text)
+        if ctx.user_id and not ctx.owner and not ctx.routine_event and text.strip().casefold() not in STOP_MESSAGES:
+            quota = self.config.value.tier_for(ctx.user_tier).quota
+            try:
+                await self.store.dm.reserve_request(ctx.user_id, quota)
+            except PublicError as exc:
+                await self.deliver(ctx.session, str(exc))
+                return "ignored"
         return await self.actor_for(actor_session).submit(ctx, text)
 
     def actor_for(self, actor_session: str) -> SessionActor:
@@ -534,6 +551,13 @@ class AgentRuntime:
             return True
         return bool(actor.goal_wake or actor.steering or actor.buffered or actor.ready or not actor.queue.empty())
 
+    async def cancel_user_turns(self, user_id: str) -> None:
+        rows = await self.store.query("SELECT id FROM chat_sessions WHERE user_id=?", (user_id,))
+        tasks = [actor.task for row in rows if (actor := self.actors.get(row["id"]))]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
     async def cancel_reconfigured_sessions(self, previous) -> None:
         cfg = self.config.value
         for session, actor in list(self.actors.items()):
@@ -542,7 +566,8 @@ class AgentRuntime:
                 not session.startswith(("background:", PREPARE_SESSION))
                 and (
                     cfg.session_memory(session) != previous.session_memory(session)
-                    or cfg.knowledge.library_for(session) != previous.knowledge.library_for(session)
+                    or cfg.knowledge.library_for(session, owner=cfg.is_owner_session(session))
+                    != previous.knowledge.library_for(session, owner=previous.is_owner_session(session))
                     or (session in cfg.knowledge.sessions)
                     != (session in previous.knowledge.sessions)
                 )
@@ -583,10 +608,11 @@ class AgentRuntime:
                 recall=recall,
                 judge=judge,
                 zone=ZoneInfo(cfg.proactive.timezone),
-                names={"user": cfg.owner_name, "assistant": cfg.assistant_name},
+                names={"user": cfg.owner_name if ctx.owner else ctx.actor_name or ctx.actor, "assistant": cfg.assistant_name},
                 shown={int(seq) for seq, turn in shown.items() if turn in visible},
                 cutoff=cutoff,
                 verdicts=verdicts,
+                user_id="" if ctx.owner else ctx.user_id,
             )
         except Exception as exc:  # A missing hint must never cost the turn.
             loop_logger(ctx).warning(Text("agent.log.historyHintFailed", name=describe_error(exc)))
@@ -675,18 +701,39 @@ class AgentRuntime:
             token = current_reply.set(ctx.reply_anchor)
             locale, _ = await self.session_locale(ctx.session)
             try:
-                workspace = await self.store.get("web_workspace", ctx.session) if ctx.session.startswith("web:") else None
-                with record_usage_for(ctx.session), use_locale(locale):
-                    if workspace:
-                        workspace_token = delegated_workspace.set((ctx.session, Path(workspace["path"])))
-                        try:
-                            await self.run_actor_turn(actor, ctx, text)
-                        finally:
+                workspace = None
+                if ctx.session.startswith("web:"):
+                    row = await self.store.get("web_workspace", ctx.session)
+                    workspace = Path(row["path"]) if row else None
+                elif ctx.user_id and ctx.channel_ref:
+                    workspace = self.store.dm.workspace(ctx)
+                with record_usage_for(ctx.session, ctx.user_id), use_locale(locale):
+                    workspace_token = delegated_workspace.set((ctx.session, workspace)) if workspace else None
+                    try:
+                        await self.run_dm_turn(actor, ctx, text)
+                    finally:
+                        if workspace_token is not None:
                             delegated_workspace.reset(workspace_token)
-                    else:
-                        await self.run_actor_turn(actor, ctx, text)
             finally:
                 current_reply.reset(token)
+
+    async def run_dm_turn(self, actor, ctx: Context, text: str) -> None:
+        if not ctx.user_id or ctx.owner:
+            await self.run_actor_turn(actor, ctx, text)
+            return
+        quota = self.config.value.tier_for(ctx.user_tier).quota
+        active = self.dm_turns.get(ctx.user_id, 0)
+        if quota.max_concurrent_turns and active >= quota.max_concurrent_turns:
+            await self.deliver(ctx.session, t("commands.dm.concurrent"))
+            return
+        self.dm_turns[ctx.user_id] = active + 1
+        try:
+            await self.run_actor_turn(actor, ctx, text)
+        finally:
+            if self.dm_turns[ctx.user_id] == 1:
+                del self.dm_turns[ctx.user_id]
+            else:
+                self.dm_turns[ctx.user_id] -= 1
 
     async def run_actor_turn(self, actor, ctx, text):
         intent = ctx.goal_id
@@ -713,14 +760,18 @@ class AgentRuntime:
         """Generate without acquiring the passive actor, writing chat history or delivering."""
         assert ctx.interject and ctx.group and not ctx.owner
         locale, _ = await self.session_locale(ctx.session)
-        with record_usage_for(ctx.session), use_locale(locale):
+        with record_usage_for(ctx.session, ctx.user_id), use_locale(locale):
             return await self._turn(None, ctx, text)
 
     async def _turn(self, actor: SessionActor | None, ctx: Context, text: str, *, attempt=None) -> str | None:
         turn_started = now()
         settings = self.config.value
+        if ctx.user_id and ctx.channel_ref:
+            identity = await self.store.dm.for_channel(ctx.channel)
+            if identity.get("user_id") != ctx.user_id or identity.get("tier") != ctx.user_tier:
+                return
         if not settings.adapter_context_valid(ctx) or (
-            not ctx.background and ctx.memory_profile != settings.session_memory(ctx.session)
+            not ctx.background and ctx.memory_profile != settings.context_memory(ctx)
         ):
             return
         ctx = replace(
@@ -775,8 +826,8 @@ class AgentRuntime:
         )
         chat_system = system
         session_hints = ""
-        if not ctx.background and ctx.session.startswith(("private:", "group:")):
-            if not is_feishu_session(ctx.session):
+        if not ctx.background and ctx.channel.startswith(("private:", "group:")):
+            if not is_feishu_session(ctx.channel):
                 session_hints = meme_prompt(cfg)
             else:
                 session_hints = prompt_text("FEISHU_SESSION")
@@ -791,13 +842,15 @@ class AgentRuntime:
                 prompt_text("INTERJECT")
             )
         emotion_block = emotion_key = ""
-        if self.emotion and ctx.memory_profile == "default":
+        if self.emotion and (ctx.memory_profile == "default" or ctx.personal_memory):
             emotion_block, emotion_key = await self.emotion.context_entry(ctx, cfg)
             if not ctx.interject and not ctx.routine_event:
                 await self.emotion.observe(ctx, text)
         route = "agent" if attempt else await self.route(ctx, cfg, text)
         selected = await self.store.get("session_model", ctx.session)
         selected_model = selected.get("model") if selected else None
+        if not ctx.owner and selected_model not in cfg.tier_for(ctx.user_tier).allowed_models:
+            selected_model = None
         if selected_model:
             cfg.routes[route] = [selected_model]
         log = loop_logger(ctx)
@@ -822,19 +875,21 @@ class AgentRuntime:
         body = {
             "status": "running",
             "actor": ctx.actor,
+            "user_id": ctx.user_id,
+            "channel_ref": ctx.channel,
             "started": turn_started.isoformat(),
             "steps": 0,
             "summary_eligible": ctx.summary_eligible and not ctx.routine_event,
             "memory_profile": ctx.memory_profile,
             "memory_scope": owner_memory_scope(ctx.memory_profile)
-            if ctx.owner and ctx.mode == "agent" and not ctx.group
+            if (ctx.owner and ctx.mode == "agent" or ctx.personal_memory) and not ctx.group
             else f"shared:{ctx.memory_profile}"
             if cfg.shared_memory(ctx.memory_profile)
             else ctx.session,
             "loop": "proactive" if proactive or ctx.background else "main",
             "route": route,
             "assistant_name": cfg.assistant_name,
-            "owner_name": cfg.owner_name,
+            "owner_name": cfg.owner_name if ctx.owner else ctx.actor_name or ctx.actor,
         }
         await self.store.put("turn", ctx.turn, body, execution_session)
         hooks = self.hooks
@@ -948,7 +1003,7 @@ class AgentRuntime:
         try:
             async with asyncio.timeout_at(execution.deadline):
                 zone = ZoneInfo(cfg.proactive.timezone)
-                private_memory = ctx.owner and ctx.mode == "agent" and not ctx.group
+                private_memory = (ctx.owner and ctx.mode == "agent" or ctx.personal_memory) and not ctx.group
                 recent = []
                 if private_memory and self.short_term:
                     recent = await self.short_term.recent(
@@ -964,12 +1019,12 @@ class AgentRuntime:
                     injected = await self.store.get("context_injected", injected_key) or {}
                 dialogue = (
                     cfg.agent_chat_handoff and route == "agent_chat" and actor is not None
-                    and ctx.session.startswith(("private:", "web:"))
+                    and ctx.channel.startswith(("private:", "web:"))
                 )
                 context = ContextManager(self.store, self.llm)
                 cutoff = None
                 if dialogue:
-                    if ctx.session.startswith("private:") and not is_feishu_session(ctx.session):
+                    if ctx.channel.startswith("private:") and not is_feishu_session(ctx.channel):
                         chat_system += meme_prompt(cfg, tool_guidance=False)
                     chat_system += prompt_text("WORK_HANDOFF", marker=WORK_HANDOFF)
                     chat_window = await execution.history_budget(route, chat_system, [], tool_free=True)
@@ -1214,6 +1269,10 @@ class AgentRuntime:
                                     context.prepare, ctx.session, cfg, user,
                                     owner=ctx.owner, current_turn=ctx.turn, memory_profile=ctx.memory_profile,
                                     history_budget=work_window,
+                                    history_query=(
+                                        any(spec["function"]["name"] == "history_query" for spec in tools)
+                                        if ctx.user_id or ctx.owner or ctx.group else None
+                                    ),
                                 )
                         except PublicError as exc:
                             if exc.args == ("agent.context.limit",):

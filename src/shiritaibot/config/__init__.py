@@ -63,7 +63,7 @@ def is_feishu_session(session: str) -> bool:
 
 ProfileId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
 MAIN_SESSION = re.compile(
-    r"(?:web:[^:\s]{1,128}|(?:private|group):[A-Za-z0-9_-]{1,64}:[^:\s]{1,256})"
+    r"(?:web:[^:\s]{1,128}|sess:[0-9A-HJKMNP-TV-Z]{26}|(?:private|group):[A-Za-z0-9_-]{1,64}:[^:\s]{1,256})"
 )
 QQ_OFFICIAL_SESSION = re.compile(
     r"(private|group):([A-Za-z0-9_-]{1,64}):qqofficial\.([0-9]+)/([A-Za-z0-9_-]{1,128})"
@@ -531,6 +531,18 @@ class McpServerConfig(Instance):
     tool_risks: dict[str, ToolRisk] = Field(default_factory=dict)
     # Tools hidden from the model, by their original MCP name.
     disabled_tools: list[str] = Field(default_factory=list)
+    audience: Literal["owner_only", "all_agent"] = "owner_only"
+    stateless: bool = False
+
+    @property
+    def public_tools(self) -> bool:
+        return (
+            self.audience == "all_agent"
+            and self.stateless
+            and self.transport == "http"
+            and not self.headers
+            and not (urlsplit(self.url).query or urlsplit(self.url).fragment)
+        )
 
     @field_validator("env", "headers", "tool_risks", mode="before")
     @classmethod
@@ -610,6 +622,7 @@ BUILTIN_MEMORY_PROFILES = {
 
 
 class MemoryConfig(Model):
+    auto_provision_user_bank: bool = False
     profiles: dict[ProfileId, MemoryProfile] = Field(default_factory=dict)
     sessions: dict[str, ProfileId] = Field(default_factory=dict)
 
@@ -723,8 +736,8 @@ class KnowledgeConfig(Model):
                 raise ValueError(t("config.libraryUnknown", session=session, library=library))
         return self
 
-    def library_for(self, session: str) -> str | None:
-        library = self.sessions.get(session, "default")
+    def library_for(self, session: str, *, owner: bool = False) -> str | None:
+        library = self.sessions.get(session, "default" if owner else None)
         return library if self.enabled and library != "disabled" else None
 
 
@@ -1076,6 +1089,32 @@ class HelpMenuSection(Model):
     visible: bool = True
 
 
+class DmQuota(Model):
+    max_sessions: int = Field(default=5, ge=0, le=1000)
+    max_requests_per_minute: int = Field(default=10, ge=0)
+    max_requests_per_day: int = Field(default=200, ge=0)
+    max_tokens_per_day: int = Field(default=500_000, ge=0)
+    max_concurrent_turns: int = Field(default=1, ge=0, le=32)
+    max_routines: int = Field(default=10, ge=0, le=1000)
+
+
+class UserTierConfig(Model):
+    policy: SessionPolicy | None = None
+    allowed_models: list[str] = Field(default_factory=list)
+    allow_goal: bool = False
+    personal_memory: bool = True
+    quota: DmQuota = Field(default_factory=DmQuota)
+
+
+class DmAccessConfig(Model):
+    # Absent in older configs, retain each adapter's existing admission rules.
+    mode: Literal["legacy", "owner_only", "allowlist", "friends", "open"] = "legacy"
+    default_tier: Literal["trusted", "standard", "guest"] = "standard"
+    auto_enable_new_friends: bool = True
+    reject_reply: str = Field(default="", max_length=1000)
+    welcome_message: str = Field(default="", max_length=2000)
+
+
 class Settings(Model):
     providers: list[ProviderConfig] = Field(default_factory=list)
     models: list[ModelConfig] = Field(default_factory=list)
@@ -1090,6 +1129,9 @@ class Settings(Model):
     agent_split: bool = False
     agent_chat_handoff: bool = False
     adapters: list[AdapterConfig] = Field(default_factory=list)
+    dm_access: DmAccessConfig = Field(default_factory=DmAccessConfig)
+    tiers: dict[Literal["owner", "trusted", "standard", "guest"], UserTierConfig] = Field(default_factory=dict)
+    public_personas: list[str] = Field(default_factory=list)
     subagents: list[SubagentConfig] = Field(default_factory=list)
     plugins: list[PluginConfig] = Field(default_factory=list)
     skills: SkillsConfig = Field(default_factory=SkillsConfig)
@@ -1309,20 +1351,54 @@ class Settings(Model):
         )
         return target.owner_session() if target else "web:owner"
 
-    def session_memory(self, session: str) -> str:
-        assigned = self.memory.sessions.get(session)
+    def tier_for(self, tier: str) -> UserTierConfig:
+        return self.tiers.get(tier, UserTierConfig())
+
+    def dm_allowed(self, adapter: AdapterConfig, actor: str, *, friend: bool = False) -> bool:
+        if not actor or actor in adapter.ignore_users:
+            return False
+        if actor == adapter.owner_id:
+            return True
+        mode = self.dm_access.mode
+        if mode == "owner_only" or (mode == "legacy" and adapter.type == "feishu"):
+            return False
+        return (
+            mode == "open"
+            or actor in adapter.friends
+            or (friend and (mode == "friends" or mode == "legacy" and adapter.type == "onebot11"))
+        )
+
+    def context_memory(self, ctx: Context) -> str:
+        profile = self.session_memory(ctx.session, ctx.channel)
+        return self.user_memory(profile, ctx.user_id, ctx.user_tier) if not ctx.owner and not ctx.group else profile
+
+    def user_memory(self, profile: str, user_id: str, tier: str) -> str:
+        if (
+            profile == "default" and self.memory.auto_provision_user_bank
+            and tier != "blocked" and self.tier_for(tier).personal_memory
+            and re.fullmatch(r"u_[0-9A-HJKMNP-TV-Z]{26}", user_id)
+        ):
+            return f"user:{user_id}"
+        return profile
+
+    def session_memory(self, session: str, channel_ref: str = "") -> str:
+        assigned = self.memory.sessions.get(session) or self.memory.sessions.get(channel_ref)
         if assigned:
             profile = self.memory.profile(assigned)
             if profile and (profile.audience == "personal") == self.personal_memory_session(
-                session
+                channel_ref or session
             ):
                 return assigned
-        adapter = self.feishu_session(session)
-        if adapter and not session.startswith("group:"):
+        channel = channel_ref or session
+        adapter = self.feishu_session(channel)
+        if adapter and channel == adapter.owner_session():
             return adapter.memory_profile
         return "default"
 
     def personal_memory_session(self, session: str) -> bool:
+        return self.is_owner_session(session)
+
+    def is_owner_session(self, session: str) -> bool:
         return session.startswith("web:") or any(
             adapter.owner_id and session == adapter.owner_session() for adapter in self.adapters
         )
@@ -1331,7 +1407,7 @@ class Settings(Model):
         profile = self.memory.profile(profile_id)
         return profile is not None and profile.audience == "shared"
 
-    def active_qq_official_session(self, session: str) -> AdapterConfig | None:
+    def active_qq_official_session(self, session: str, *, friend: bool = False) -> AdapterConfig | None:
         match = QQ_OFFICIAL_SESSION.fullmatch(session)
         if match is None:
             return None
@@ -1347,21 +1423,32 @@ class Settings(Model):
                 and (
                     recipient in a.groups
                     if kind == "group"
-                    else recipient == a.owner_id or recipient in a.friends
+                    else self.dm_allowed(a, recipient, friend=friend)
                 )
             ),
             None,
         )
 
     def adapter_context_valid(self, ctx: Context) -> bool:
-        if is_qq_official_session(ctx.session):
-            adapter = self.active_qq_official_session(ctx.session)
+        channel = ctx.channel
+        if ctx.user_tier == "blocked":
+            return False
+        if is_qq_official_session(channel):
+            adapter = self.active_qq_official_session(channel, friend=ctx.dm_friend)
             return (
                 adapter is not None
                 and not ctx.background
-                and ctx.group == ctx.session.startswith("group:")
-                and (ctx.group or ctx.actor == ctx.session.rpartition("/")[2])
+                and ctx.group == channel.startswith("group:")
+                and (ctx.group or ctx.actor == channel.rpartition("/")[2])
                 and ctx.owner == (not ctx.group and ctx.actor == adapter.owner_id)
+            )
+        if ctx.channel_ref and channel.startswith("private:") and not is_feishu_session(channel):
+            _, adapter_id, actor = channel.split(":", 2)
+            return any(
+                a.enabled and a.type == "onebot11" and a.id == adapter_id
+                and not ctx.group and ctx.actor == actor and ctx.owner == (actor == a.owner_id)
+                and self.dm_allowed(a, actor, friend=ctx.dm_friend)
+                for a in self.adapters
             )
         return self.feishu_context_valid(ctx)
 
@@ -1380,19 +1467,19 @@ class Settings(Model):
         )
 
     def active_feishu_session(self, session: str) -> AdapterConfig | None:
-        """Return the enabled binding only for its current owner or an allowed group."""
+        """Return the enabled binding for an admitted private chat or group."""
         adapter = self.feishu_session(session)
         if adapter is None or not adapter.enabled:
             return None
         recipient = session.rpartition("/")[2]
         if session.startswith("private:"):
-            return adapter if recipient == adapter.owner_id else None
+            return adapter if self.dm_allowed(adapter, recipient) else None
         return adapter if recipient in adapter.groups else None
 
     def feishu_context_valid(self, ctx: Context) -> bool:
-        if not is_feishu_session(ctx.session):
+        if not is_feishu_session(ctx.channel):
             return True
-        adapter = self.active_feishu_session(ctx.session)
+        adapter = self.active_feishu_session(ctx.channel)
         if adapter is None or ctx.background:
             return False
         if ctx.session.startswith("group:"):
@@ -1401,7 +1488,8 @@ class Settings(Model):
                 and not ctx.owner
                 and re.fullmatch(r"ou_[A-Za-z0-9]+", ctx.actor) is not None
             )
-        return not ctx.group and ctx.owner and ctx.actor == adapter.owner_id
+        recipient = ctx.channel.rpartition("/")[2]
+        return not ctx.group and ctx.actor == recipient and ctx.owner == (recipient == adapter.owner_id)
 
     def group_context_enabled(self, session: str) -> bool:
         if not is_feishu_session(session):
@@ -1429,6 +1517,7 @@ class Settings(Model):
         if is_feishu_session(target):
             return (
                 target.startswith("private:")
+                and self.is_owner_session(target)
                 and self.active_feishu_session(target) is not None
             )
         if is_qq_official_session(target):
@@ -1437,36 +1526,29 @@ class Settings(Model):
         return False
 
     def isolated_approval_target(self, ctx: Context) -> str:
-        """解析隔离渠道（飞书、QQ 官方）请求对应的审批路由目标会话。"""
-        if is_qq_official_session(ctx.session):
-            adapter = self.active_qq_official_session(ctx.session)
-            return adapter.owner_session() if adapter and adapter.owner_id else ""
-        if is_feishu_session(ctx.session):
-            if (
-                ctx.owner
-                and not ctx.group
-                and not ctx.background
-                and self.adapter_context_valid(ctx)
-            ):
-                return ctx.session
-            # 飞书非主人私聊的审批请求不弹 IM 菜单，留给 WebUI 处理。
-            return ""
+        adapter = self.active_qq_official_session(ctx.channel) or self.active_feishu_session(ctx.channel)
+        if adapter and adapter.owner_id and not ctx.background:
+            return adapter.owner_session()
         return ""
 
     def can_isolated_approver_review(self, scope: str, approver: Context) -> bool:
         """判断隔离渠道（飞书、QQ 官方）的主人是否有权审批目标 scope 的请求。"""
-        if is_qq_official_session(approver.session):
+        if is_qq_official_session(approver.channel):
             if not self.adapter_context_valid(approver):
                 return False
             if is_qq_official_session(scope):
                 adapter = self.active_qq_official_session(scope)
-                return bool(adapter and adapter.owner_session() == approver.session)
+                return bool(adapter and adapter.owner_session() == approver.channel)
             return (
                 not is_feishu_session(scope)
                 and approver.session == self.owner_notification_session()
             )
-        if is_feishu_session(approver.session):
-            return scope == approver.session and self.adapter_context_valid(approver)
+        if is_feishu_session(approver.channel):
+            adapter = self.active_feishu_session(scope)
+            return bool(
+                adapter and self.adapter_context_valid(approver)
+                and adapter.owner_session() == approver.channel
+            )
         return False
 
     def text_generation_models(self) -> list[str]:

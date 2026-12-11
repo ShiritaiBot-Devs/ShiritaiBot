@@ -249,9 +249,10 @@ async def tokenize(text: str) -> list[str]:
 
 
 class MemoryManager:
-    def __init__(self, store, config, llm=None, *, history_store=None):
+    def __init__(self, store, config, llm=None, *, history_store=None, subject_name: str = ""):
         self.store, self.config, self.llm = store, config, llm
         self.history_store = history_store if history_store is not None else store
+        self.subject_name = " ".join(subject_name.split())[:80]
         self.tokenizer = jieba.dt if history_store is None else jieba.Tokenizer()
         self.vectors = VectorIndex(store, llm)
         self.judge = MemoryJudge(llm, config, store)
@@ -294,7 +295,7 @@ class MemoryManager:
                 await self.cleanup_snapshot()
             await self.store.put("memory_migration", "cleanup_v2", {"ready": True})
         stamp = now().timestamp()
-        name = self.config.value.owner_name
+        name = self.subject_name or self.config.value.owner_name
         owner = await self.rows("SELECT id,name FROM mem_entity WHERE role='owner'")
         if not owner:
             await self.store.execute(
@@ -409,7 +410,7 @@ class MemoryManager:
                     return row["merged_into"]
                 raise PublicError("memory.longterm.entityForgotten", key=key)
             return key
-        if value.casefold() in {self.config.value.owner_name.casefold(), t("memory.longterm.owner"), "owner"}:
+        if value.casefold() in {(self.subject_name or self.config.value.owner_name).casefold(), t("memory.longterm.owner"), "owner"}:
             return await self.owner_id()
         found = sorted(self.aliases.get(value.casefold(), set()))
         if len(found) == 1:

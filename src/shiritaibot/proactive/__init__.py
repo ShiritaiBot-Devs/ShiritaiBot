@@ -348,18 +348,22 @@ class ProactiveEngine:
         cfg = self.config.value
         if not MAIN_SESSION.fullmatch(session):
             return None
-        group = session.startswith("group:")
-        owner = session.startswith("web:") or any(
-            adapter.enabled and session == adapter.owner_session() for adapter in cfg.adapters
-        )
+        thread = await self.store.dm.session(session) if session.startswith(("private:", "sess:")) else {}
+        if thread and (thread["tier"] == "blocked" or thread["bound_user"] != thread["user_id"]):
+            return None
+        channel = thread.get("channel_ref", session)
+        group = channel.startswith("group:")
+        owner = cfg.is_owner_session(channel)
         if group and not actor:
             saved = await self.store.get("session", session) or {}
             actor = saved.get("actor", "")
         elif not group:
-            actor = (
-                "owner" if session.startswith("web:") else session.split(":", 2)[2].split("/")[-1]
-            )
-        ctx = Context(session, actor, "agent", owner, group, routine_event=key)
+            actor = "owner" if session.startswith("web:") else channel.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
+        ctx = Context(
+            session, actor, "agent", owner, group, routine_event=key,
+            actor_name=thread.get("nickname_cache", ""), channel_ref=thread.get("channel_ref", ""),
+            user_id=thread.get("user_id", ""), user_tier=thread.get("tier", ""),
+        )
         return ctx if cfg.adapter_context_valid(ctx) else None
 
     async def judge(self, event: ExternalEvent) -> Decision:
@@ -636,10 +640,9 @@ class ProactiveEngine:
         if not origin or not MAIN_SESSION.fullmatch(origin):
             return ""
         cfg = self.config.value
-        owner = origin.startswith("web:") or any(
-            adapter.enabled and origin == adapter.owner_session() for adapter in cfg.adapters
-        )
-        return "" if owner else origin
+        thread = await self.store.dm.session(origin) if origin.startswith("sess:") else {}
+        owner = cfg.is_owner_session(thread.get("channel_ref", origin))
+        return "" if owner and not thread else origin
 
     async def queue(
         self, key: str, source: str, decision: Decision, message: str, *, session: str = ""
@@ -804,7 +807,16 @@ class ProactiveEngine:
         await self.short_term.record(
             row["id"], "queued" if should_notify else "silent", result.reason
         )
-        if self.memory_sink is not None and (not scheduled or session == "owner"):
+        thread = await self.store.dm.session(session) if session.startswith("sess:") else {}
+        owner_event = (
+            session == "owner"
+            or (bool(session) and self.config.value.is_owner_session(thread.get("channel_ref", session)))
+            or (not session and not scheduled and (
+                row["event"]["source"] != "subagent"
+                or self.config.value.is_owner_session(row["event"].get("payload", {}).get("session", ""))
+            ))
+        )
+        if self.memory_sink is not None and owner_event:
             try:
                 await self.memory_sink(row)
             except Exception as exc:

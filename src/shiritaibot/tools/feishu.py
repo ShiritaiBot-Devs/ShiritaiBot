@@ -19,6 +19,8 @@ MAX_FILE_SIZE = 30 * 1024 * 1024
 def read_workspace_file(workspace: Path, value: str) -> tuple[str, bytes]:
     try:
         root = workspace.resolve()
+        if workspace.absolute() != root:
+            raise PublicError("tools.workspaceRedirected")
         raw = root / value
         if not raw.is_relative_to(root) or is_sensitive_relative(raw.relative_to(root)):
             raise PublicError("tools.feishu.sendPathDenied")
@@ -29,7 +31,7 @@ def read_workspace_file(workspace: Path, value: str) -> tuple[str, bytes]:
         fd = os.open(path, flags)
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode):
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not os.path.samestat(info, path.stat()):
                 raise PublicError("tools.feishu.notAFile")
             if info.st_size > MAX_FILE_SIZE:
                 raise PublicError("tools.feishu.fileTooLarge30")
@@ -45,18 +47,13 @@ def read_workspace_file(workspace: Path, value: str) -> tuple[str, bytes]:
 
 def feishu_file_tool(app) -> Tool:
     def adapter_for(ctx: Context) -> Feishu | None:
-        if not ctx.owner or ctx.mode != "agent" or ctx.group or ctx.background:
+        if ctx.mode != "agent" or ctx.group or ctx.background or not ctx.channel.startswith("private:"):
             return None
-        adapter = app.config.value.active_feishu_session(ctx.session)
-        if adapter is None or adapter.owner_id != ctx.actor:
+        adapter = app.config.value.active_feishu_session(ctx.channel)
+        if adapter is None or adapter.session(ctx.actor) != ctx.channel:
             return None
         bot = app.adapters.instances.get(adapter.id)
-        if (
-            isinstance(bot, Feishu)
-            and bot.status == "connected"
-            and bot.config.owner_id == ctx.actor
-            and bot.config.owner_session() == ctx.session
-        ):
+        if isinstance(bot, Feishu) and bot.status == "connected" and bot.can_deliver("private", ctx.channel.split(":", 2)[2]):
             return bot
         return None
 
@@ -67,7 +64,7 @@ def feishu_file_tool(app) -> Tool:
         if bot is None:
             raise PublicError("tools.feishu.unavailable")
         try:
-            result = await bot.send_owner_file(name, data)
+            result = await bot.send_file(ctx.actor, name, data)
         except FeishuSendError as exc:
             if exc.code in {99991672, 99991679}:
                 raise PublicError(
@@ -101,7 +98,7 @@ def feishu_file_tool(app) -> Tool:
         risk="sensitive",
         timeout=120,
         category="feishu",
-        visibility="owner_private",
+        boundary="workspace",
         assess=assess_send,
         available=lambda ctx: adapter_for(ctx) is not None,
     )

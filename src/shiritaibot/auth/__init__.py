@@ -189,6 +189,7 @@ class Permissions:
         self.config, self.store = config, store
         self.pending: dict[str, asyncio.Future] = {}
         self._pending_scope: dict[str, str] = {}
+        self._pending_review: dict[str, tuple[Context, str]] = {}
         self.resolve_lock = asyncio.Lock()
         self.notify: Callable[..., Awaitable[None]] | None = None
         self.llm: ProviderManager | None = None
@@ -199,6 +200,7 @@ class Permissions:
         self.quick: dict[tuple[str, str], float] = {}
         self.leases: dict[str, GrantLease] = {}
         self.policy_lock = asyncio.Lock()
+        self.dm_policies: dict[str, SessionPolicy] = {}
         # Identical auto-approved calls within a minute reuse the verdict instead of
         # paying for a second full review round-trip.
         self.review_cache: dict[str, tuple[float, str]] = {}
@@ -207,16 +209,37 @@ class Permissions:
         """返回指定会话所属渠道的审批与模式能力画像。"""
         return self.config.value.approval_caps(session)
 
+    async def stored_target_context(self, session: str) -> Context:
+        row = await self.store.dm.session(session) if session.startswith(("sess:", "private:")) else {}
+        if row:
+            channel = row["channel_ref"]
+            owner = row["user_id"] == "owner" and row["bound_user"] == "owner" and self.config.value.is_owner_session(channel)
+            return Context(session, row["platform_user_id"], owner=owner, channel_ref=channel,
+                           user_id=row["user_id"], user_tier=row["tier"])
+        return self.target_context(session)
+
+    def target_context(self, session: str) -> Context:
+        settings = self.config.value
+        owner = settings.is_owner_session(session)
+        actor = session.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
+        return Context(session, actor, owner=owner, group=session.startswith("group:"))
+
+    async def load_dm_policies(self) -> None:
+        for row in await self.store.query("SELECT session,data FROM dm_policy_overrides"):
+            self.dm_policies[row["session"]] = SessionPolicy.model_validate_json(row["data"])
+
     def session_policy(self, ctx: Context) -> SessionPolicy:
         policy = self.config.value.policy
-        result = policy.sessions.get(ctx.session) or (
+        tier = self.config.value.tier_for(ctx.user_tier)
+        result = self.dm_policies.get(ctx.session) or policy.sessions.get(ctx.session) or policy.sessions.get(ctx.channel) or (
+            tier.policy if tier.policy is not None and not ctx.group else
             policy.group_default
             if ctx.group or ctx.session.startswith("group:")
             else policy.owner_default
             if ctx.owner or ctx.session.startswith("web:")
             else policy.private_default
         )
-        if ctx.session.startswith("group:") and self.caps(ctx.session).force_chat_in_group:
+        if ctx.session.startswith("group:") and self.caps(ctx.channel).force_chat_in_group:
             return result.model_copy(update={"mode": "chat"})
         return result
 
@@ -236,6 +259,21 @@ class Permissions:
         if ctx.background:
             raise PublicError("approvals.proactiveDefaultsOnly")
         async with self.policy_lock:
+            if ctx.session.startswith(("sess:", "private:")) and await self.store.dm.session(ctx.session):
+                async with self.config.lock:
+                    if not self.config.value.adapter_context_valid(approver or ctx):
+                        raise PublicError("approvals.bindingChanged")
+                    update = value(self.session_policy(ctx)) if callable(value) else value
+                    if update is None:
+                        await self.store.execute("DELETE FROM dm_policy_overrides WHERE session=?", (ctx.session,))
+                        self.dm_policies.pop(ctx.session, None)
+                    else:
+                        await self.store.execute(
+                            "INSERT INTO dm_policy_overrides VALUES(?,?) ON CONFLICT(session) DO UPDATE SET data=excluded.data",
+                            (ctx.session, update.model_dump_json()),
+                        )
+                        self.dm_policies[ctx.session] = update
+                    return self.session_policy(ctx)
             while True:
                 version = self.config.version
                 settings = self.config.value.model_copy(deep=True)
@@ -417,6 +455,10 @@ class Permissions:
     ) -> tuple[PermissionDecision, PermissionTrace]:
         """0-token 确定性权限求值，返回 (decision, PermissionTrace)。"""
         # L1：前置硬底线（不可被任何策略覆写）
+        if tool.name == "shell" and not ctx.owner and (
+            ctx.group or ctx.background or not self.session_policy(ctx).shell_workspace_isolation
+        ):
+            return "deny", PermissionTrace("deny", "visibility", effective_risk=tool.risk, reason="unavailable")
         if not self.config.value.adapter_context_valid(ctx):
             return "deny", PermissionTrace(
                 "deny", "adapter", effective_risk=tool.risk, reason="adapter_invalid"
@@ -424,7 +466,7 @@ class Permissions:
         if (
             ctx.subagent_run
             and not ctx.background
-            and (self.config.value.session_memory(ctx.session) != ctx.memory_profile)
+            and (self.config.value.context_memory(ctx) != ctx.memory_profile)
         ):
             return "deny", PermissionTrace(
                 "deny", "adapter", effective_risk=tool.risk, reason="memory_profile_mismatch"
@@ -755,13 +797,26 @@ class Permissions:
         future = asyncio.get_running_loop().create_future()
         self.pending[key] = future
         self._pending_scope[key] = ctx.session
+        boundary = (
+            "workspace" if tool.boundary == "workspace" and ctx.user_id and not ctx.owner
+            and not ctx.group and not ctx.background and not trace.sensitive_guard else "system"
+        )
+        self._pending_review[key] = (ctx, boundary)
+        target = ctx.channel if boundary == "workspace" else self.approval_target(ctx)
+        thread = await self.store.dm.session(ctx.session) if ctx.user_id else {}
+        if ctx.user_id and (not thread or thread["bound_user"] != ctx.user_id or thread["tier"] == "blocked"):
+            self.pending.pop(key, None)
+            self._pending_scope.pop(key, None)
+            self._pending_review.pop(key, None)
+            raise PublicError("approvals.bindingChanged")
         grant_prefix, grant_label = self.rule_grant_target(tool.name, assessment)
         can_grant = bool(
-            not ctx.background
+            boundary == "system"
+            and not ctx.background
             and not ctx.require_manual_approval
             and not trace.sensitive_guard
             and not trace.destructive_guard
-            and self.caps(ctx.session).can_grant_permanent
+            and self.caps(ctx.channel).can_grant_permanent
             and (tool.name != "shell" or bool(grant_prefix))
         )
         body = {
@@ -772,6 +827,11 @@ class Permissions:
             "expires": now().timestamp() + self.config.value.policy.approval_timeout,
             "turn": ctx.turn,
             "reviewer": "human",
+            "boundary": boundary,
+            "user_id": ctx.user_id,
+            "channel_ref": ctx.channel,
+            "actor_name": ctx.actor_name,
+            "session_title": thread.get("title", ""),
             "risk": trace.effective_risk or tool.risk,
             "reason": "",
             "batch": "",
@@ -794,7 +854,10 @@ class Permissions:
         try:
             await self.store.put("approval", key, body, ctx.session)
             log.log(Text("approvals.log.waiting", key=key, name=tool.name, brief=brief(args, 80)), where)
-            await self.menu.submit(ctx, tool, args, key, assessment=assessment)
+            if ctx.user_id and not ctx.owner and boundary == "system" and self.notify:
+                await self.notify(t("commands.dm.waiting"), session=ctx.channel, user_delivery=True)
+            await self.menu.submit(ctx, tool, args, key, assessment=assessment, target=target,
+                                   title=thread.get("title", ""), boundary=boundary)
             async with asyncio.timeout(self.config.value.policy.approval_timeout):
                 outcome = await future
             approved, feedback = outcome if isinstance(outcome, tuple) else (bool(outcome), "")
@@ -814,6 +877,7 @@ class Permissions:
         finally:
             self.pending.pop(key, None)
             self._pending_scope.pop(key, None)
+            self._pending_review.pop(key, None)
 
     def _prune_leases(self) -> None:
         now_mono = time.monotonic()
@@ -1009,7 +1073,7 @@ class Permissions:
         args = row.get("args") or {}
         tool_obj = self.tool_lookup(tool_name) if self.tool_lookup else None
         probe_tool = tool_obj or Tool(tool_name, tool_name, {}, _noop_handler, risk="dangerous")
-        info = self.assess_call(Context(row.get("scope", ""), "owner", "agent", owner=True), probe_tool, args)
+        info = self.assess_call(self.target_context(row.get("scope", "")), probe_tool, args)
         if info.sensitive_guard or info.destructive_guard:
             return False
         if tool_name == "shell" and not info.safe_for_rule_grant:
@@ -1044,7 +1108,7 @@ class Permissions:
             )
             if scope_kind == "session" and not action_prefix:
                 self.quick[(session, tool)] = lease.expires_at
-        guard_dest = self.session_policy(Context(session, "owner", "agent", owner=True)).guard_destructive
+        guard_dest = self.session_policy(await self.stored_target_context(session)).guard_destructive
         for row in await self.store.list("approval", scope=session):
             if row.get("status") != "pending" or row.get("tool") != tool:
                 continue
@@ -1090,7 +1154,7 @@ class Permissions:
             approver = Context(menu_target, owner_id, "agent", owner=True)
         else:
             approver = Context("web:owner", "owner", "agent", owner=True)
-        ctx = Context(session, "owner", "agent", owner=True)
+        ctx = await self.stored_target_context(session)
         rule_id = self._rule_id_for(tool, action_prefix) if action_prefix else ""
         display = label or action_prefix or tool
 
@@ -1180,7 +1244,7 @@ class Permissions:
     ) -> str:
         """从 WebUI 审批卡片授予 5 分钟/Goal 临时租约或同类永久免问，并放行当前待审请求。"""
         row = await self.store.get("approval", key)
-        if row is None or not self.is_waiting(row) or not self.can_review(row["scope"], approver):
+        if row is None or not self.is_waiting(row) or not self.can_review_request(key, approver) or not approver.owner:
             raise PublicError("approvals.notFound")
         scope = str(row["scope"])
         tool_name = str(row["tool"])
@@ -1189,7 +1253,7 @@ class Permissions:
             row.get("require_manual_approval")
             or row.get("sensitive_guard")
             or scope.startswith("background:")
-            or not self.caps(scope).can_grant_permanent
+            or not self.caps(row.get("channel_ref") or scope).can_grant_permanent
         ):
             raise PublicError("approvals.policyDenied")
         tool_obj = self.tool_lookup(tool_name) if self.tool_lookup else None
@@ -1200,7 +1264,7 @@ class Permissions:
             _noop_handler,
             risk=str(row.get("risk") or "dangerous"),
         )
-        scope_ctx = Context(scope, "owner", "agent", owner=True)
+        scope_ctx = await self.stored_target_context(scope)
         assessment = self.assess_call(scope_ctx, probe_tool, args)
         if assessment.sensitive_guard or (
             tool_name == "shell" and command_touches_sensitive(str(args.get("command", "")))
@@ -1261,7 +1325,7 @@ class Permissions:
             if rule_id:
                 rule_ids = rule_ids_by_scope.get(row_scope)
                 if rule_ids is None:
-                    policy = self.session_policy(Context(row_scope, "owner", "agent", owner=True))
+                    policy = self.session_policy(await self.stored_target_context(row_scope))
                     rule_ids = {r.id for r in policy.rules}
                     rule_ids_by_scope[row_scope] = rule_ids
                 if rule_id not in rule_ids:
@@ -1294,7 +1358,7 @@ class Permissions:
                     break
         if row is None:
             raise PublicError("approvals.noGrant", target=target, tool=tool)
-        target_ctx = ctx if target == ctx.session else Context(target, "owner", "agent", owner=True)
+        target_ctx = ctx if target == ctx.session else await self.stored_target_context(target)
         rule_id = str(row.get("rule_id") or "")
         action_prefix = str(row.get("action_prefix") or "")
         tool_name = str(row.get("tool") or tool)
@@ -1354,7 +1418,7 @@ class Permissions:
 
     def approval_target(self, ctx: Context | None = None) -> str:
         settings = self.config.value
-        if ctx is not None and not self.caps(ctx.session).cross_session_review:
+        if ctx is not None and not self.caps(ctx.channel).cross_session_review:
             return settings.isolated_approval_target(ctx)
         return settings.owner_notification_session()
 
@@ -1372,6 +1436,17 @@ class Permissions:
         if not approver_caps.cross_session_review:
             return self.config.value.can_isolated_approver_review(scope, approver)
         return approver_caps.can_review_isolated or self.caps(scope).cross_session_review
+
+    def can_review_request(self, key: str, approver: Context | None) -> bool:
+        origin, boundary = self._pending_review.get(key, (None, "system"))
+        if approver is not None and not approver.owner:
+            return bool(
+                origin and boundary == "workspace" and approver.user_id
+                and approver.user_id == origin.user_id and approver.channel == origin.channel
+                and not approver.group and not approver.background
+                and self.config.value.adapter_context_valid(approver)
+            )
+        return self.can_review(origin.channel if origin else self._pending_scope.get(key, ""), approver)
 
     def is_waiting(self, row: dict | None) -> bool:
         return bool(
@@ -1398,7 +1473,7 @@ class Permissions:
     def has_pending(self, approver: Context | None = None) -> bool:
         return any(
             not future.done()
-            and (approver is None or self.can_review(self._pending_scope.get(key, ""), approver))
+            and (approver is None or self.can_review_request(key, approver))
             for key, future in self.pending.items()
         )
 
@@ -1409,7 +1484,7 @@ class Permissions:
             rows = [
                 row
                 for row in await self.store.list("approval")
-                if self.is_waiting(row) and self.can_review(row["scope"], approver)
+                if self.is_waiting(row) and self.can_review_request(row["id"], approver)
             ]
             if not rows:
                 raise PublicError("approvals.noPending")
@@ -1441,10 +1516,15 @@ class Permissions:
         row = await self.store.get("approval", key)
         if (
             not self.is_waiting(row)
-            or not self.can_review(row["scope"], approver)
-            or (menu_target is not None and not self.approval_target_current(menu_target))
+            or not self.can_review_request(row["id"], approver)
+            or (menu_target is not None and row.get("boundary") != "workspace"
+                and not self.approval_target_current(menu_target))
         ):
             raise PublicError("approvals.notFound")
+        if row.get("user_id"):
+            identity = await self.store.dm.for_channel(row["channel_ref"])
+            if identity.get("user_id") != row["user_id"] or identity.get("tier") == "blocked":
+                raise PublicError("approvals.bindingChanged")
         future = self.pending[key]
         note = "" if allow else self._clean_feedback(feedback)
         row["status"] = "approved" if allow else "denied"

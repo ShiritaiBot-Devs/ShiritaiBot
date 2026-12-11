@@ -31,7 +31,7 @@ def scope_keys(ctx: Context) -> list[str]:
         return [ctx.session, "owner"] if ctx.owner else [ctx.session]
     if ctx.owner:
         return ["owner"]
-    return ["user:" + ctx.session.removeprefix("private:")]
+    return ["user:" + (ctx.user_id or ctx.session.removeprefix("private:"))]
 
 
 def read_key(ctx: Context) -> str:

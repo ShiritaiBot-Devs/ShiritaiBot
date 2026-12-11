@@ -59,20 +59,27 @@ async def register_builtin(app) -> None:
             not ctx.background
             and registry.permissions.session_policy(ctx).shell_workspace_isolation
         )
+        if not ctx.owner and (ctx.group or not isolate):
+            raise PublicError("commands.ownerPrivateOnly")
         command = [
             *app.config.value.policy.shell_command,
-            app.plugins.filter_shell(args["command"]),
+            app.plugins.filter_shell(args["command"], ctx),
         ]
         if isolate:
             selected = delegated_workspace.get()
             expected = (
                 selected[1]
-                if selected and selected[0] == ctx.session and ctx.session.startswith("web:")
+                if selected and selected[0] == ctx.session and (ctx.session.startswith("web:") or ctx.user_id)
                 else app.home.resolve() / "workspaces" / workspace.name
             )
-            if workspace.resolve() != expected:
+            if workspace.resolve() != expected.absolute():
                 raise PublicError("tools.workspaceRedirected")
-            command = await asyncio.to_thread(isolated_shell, command, expected)
+            if not ctx.owner:
+                from shiritaibot.tools.shell_workspace import SYSTEM_PATHS
+
+                if any(app.home.resolve().is_relative_to(path) for path in SYSTEM_PATHS):
+                    raise PublicError("tools.shell.systemFolder")
+            command = await asyncio.to_thread(isolated_shell, command, expected.absolute(), network=ctx.owner)
         await asyncio.to_thread(workspace.mkdir, parents=True, exist_ok=True)
         before = (
             await asyncio.to_thread(snapshot, workspace)
@@ -84,7 +91,7 @@ async def register_builtin(app) -> None:
                 command,
                 workspace,
                 timeout=args.get("timeout", 60),
-                env=app.plugins.child_env(),
+                env=app.plugins.child_env(ctx),
             )
         finally:
             if before is not None:
@@ -109,20 +116,30 @@ async def register_builtin(app) -> None:
     READ_CHARS = 3000
     NEIGHBORS = 3
 
-    def history_names(role):
+    def history_names(ctx, role):
         cfg = app.config.value
-        return {"assistant": cfg.assistant_name, "user": cfg.owner_name}.get(role, role)
+        return {"assistant": cfg.assistant_name, "user": cfg.owner_name if ctx.owner else ctx.actor_name or ctx.actor}.get(role, role)
+
+    def can_query_history(ctx):
+        return ctx.mode == "agent" and not ctx.group and (ctx.owner or ctx.personal_memory)
 
     def history_time(stamp):
         return minute(stamp, ZoneInfo(app.config.value.proactive.timezone))
 
     async def history_read(ctx, seq, offset):
+        if ctx.owner:
+            scope = (
+                "(session=? OR ((session GLOB 'private:*' OR session GLOB 'web:*' OR session GLOB 'sess:*') "
+                "AND EXISTS (SELECT 1 FROM records t WHERE t.kind='turn' AND t.id=messages.turn "
+                "AND json_extract(t.data,'$.memory_scope')=?)))"
+            )
+            args = (ctx.session, owner_memory_scope(ctx.memory_profile))
+        else:
+            scope = "EXISTS (SELECT 1 FROM chat_sessions s WHERE s.id=messages.session AND s.user_id=? AND s.deleted=0)"
+            args = (ctx.user_id,)
         rows = await app.store.query(
-            f"SELECT seq,session,turn,data,created FROM messages WHERE seq=? AND {MEMORY_PROFILE_FILTER} "
-            "AND (session=? OR ((session GLOB 'private:*' OR session GLOB 'web:*') AND EXISTS ("
-            "SELECT 1 FROM records t WHERE t.kind='turn' AND t.id=messages.turn "
-            "AND json_extract(t.data,'$.memory_scope')=?)))",
-            (seq, ctx.memory_profile, ctx.session, owner_memory_scope(ctx.memory_profile)),
+            f"SELECT seq,session,turn,data,created FROM messages WHERE seq=? AND {MEMORY_PROFILE_FILTER} AND {scope}",
+            (seq, ctx.memory_profile, *args),
         )
         if not rows:
             raise PublicError("tools.historyMissing")
@@ -152,7 +169,7 @@ async def register_builtin(app) -> None:
                     {
                         "seq": item["seq"],
                         "time": history_time(item["created"]),
-                        "speaker": data.get("_speaker") or history_names(data["role"]),
+                        "speaker": data.get("_speaker") or history_names(ctx, data["role"]),
                         "text": snippet(text, [], 300),
                     }
                 )
@@ -161,7 +178,7 @@ async def register_builtin(app) -> None:
             "session": row["session"],
             "time": history_time(row["created"]),
             "role": message["role"],
-            "speaker": message.get("_speaker") or history_names(message["role"]),
+            "speaker": message.get("_speaker") or history_names(ctx, message["role"]),
             "content": content[offset:end],
             "total_chars": len(content),
             "next_offset": end if len(content) > end else None,
@@ -172,7 +189,7 @@ async def register_builtin(app) -> None:
     async def history_query(ctx, args):
         # Original records, ignoring context epochs and compression. Sessions are derived
         # from the caller: the current chat and the owner's other chats on the same profile.
-        if not ctx.owner or ctx.mode != "agent" or ctx.group:
+        if not can_query_history(ctx):
             raise PublicError("tools.historyOwnerOnly")
         if args.get("message_seq"):
             return await history_read(ctx, args["message_seq"], args.get("offset", 0))
@@ -228,6 +245,7 @@ async def register_builtin(app) -> None:
                     before_seq=before,
                     phrase=query if need == needs[-1] else "",
                     newest_first=True,
+                    user_id="" if ctx.owner else ctx.user_id,
                 )
                 if hits:
                     break
@@ -240,7 +258,7 @@ async def register_builtin(app) -> None:
                     "seq": hit["seq"],
                     **({"session": hit["session"]} if hit["session"] != ctx.session else {}),
                     "time": history_time(hit["created"]),
-                    "speaker": hit["speaker"] or history_names(hit["role"]),
+                    "speaker": hit["speaker"] or history_names(ctx, hit["role"]),
                     "text": snippet(hit["text"], words, 200),
                     "total_chars": len(hit["text"]),
                 }
@@ -294,23 +312,42 @@ async def register_builtin(app) -> None:
             args.get("query", ""), args.get("limit", 10), memory_profile=ctx.memory_profile
         )
 
+    def dm_routine(ctx):
+        return ctx.user_id and not ctx.owner and not ctx.group and not ctx.background
+
     async def routine_list(ctx, args):
         statuses = ("open", "scheduled") + (FINISHED if args.get("include_finished") else ())
+        if dm_routine(ctx):
+            return await app.store.dm.user_routines(ctx.user_id, statuses)
         return await app.store.with_status("routine", statuses, scope=ctx.session)
 
     async def routine_create(ctx, args):
+        item = RoutineItem.model_validate(args)
+        if dm_routine(ctx) and item.kind == "job":
+            raise PublicError("commands.ownerPrivateOnly")
         return await app.routine.create(
-            RoutineItem.model_validate(args), session=ctx.session, actor=ctx.actor
+            item, session=ctx.session, actor=ctx.actor,
+            user_id=ctx.user_id if dm_routine(ctx) else "",
+            max_items=app.config.value.tier_for(ctx.user_tier).quota.max_routines if dm_routine(ctx) else 0,
         )
+
+    async def routine_scope(ctx, key):
+        if not dm_routine(ctx):
+            return ctx.session
+        row = await app.store.get("routine", key)
+        session = await app.store.dm.session(row["scope"]) if row else {}
+        if session.get("user_id") != ctx.user_id or session.get("bound_user") != ctx.user_id:
+            raise PublicError("routine.missing")
+        return row["scope"]
 
     async def routine_update(ctx, args):
         changes = {k: v for k, v in args.items() if k not in {"id", "status"}}
         return await app.routine.update(
-            args["id"], changes, session=ctx.session, status=args.get("status")
+            args["id"], changes, session=await routine_scope(ctx, args["id"]), status=args.get("status")
         )
 
     async def routine_delete(ctx, args):
-        return await app.routine.delete(args["id"], session=ctx.session)
+        return await app.routine.delete(args["id"], session=await routine_scope(ctx, args["id"]))
 
     async def subagent_instances(ctx, args):
         return app.subagents.instances()
@@ -432,7 +469,7 @@ async def register_builtin(app) -> None:
             risk="safe",
             read_only=True,
             category="core",
-            visibility="owner_private",
+            available=can_query_history,
         ),
         Tool(
             "group_context_query",
@@ -472,6 +509,7 @@ async def register_builtin(app) -> None:
             timeout=130,
             category="shell",
             assess=assess_shell,
+            boundary="workspace",
         ),
         Tool(
             "proactive_recall",
@@ -504,6 +542,7 @@ async def register_builtin(app) -> None:
             risk="normal",
             category="routine",
             assess=assess_routine,
+            boundary="workspace",
         ),
         Tool(
             "routine_update",
@@ -524,6 +563,7 @@ async def register_builtin(app) -> None:
             risk="normal",
             category="routine",
             assess=assess_routine,
+            boundary="workspace",
         ),
         Tool(
             "routine_delete",
@@ -533,6 +573,7 @@ async def register_builtin(app) -> None:
             risk="dangerous",
             category="routine",
             assess=assess_routine,
+            boundary="workspace",
         ),
         Tool(
             "subagent_instances",
@@ -541,6 +582,7 @@ async def register_builtin(app) -> None:
             subagent_instances,
             risk="safe",
             category="subagent",
+            visibility="owner_private",
             available=has_instances,
         ),
         Tool(
@@ -550,6 +592,7 @@ async def register_builtin(app) -> None:
             subagent_start,
             risk="dangerous",
             category="subagent",
+            visibility="owner_private",
             available=has_instances,
             timeout=None,
         ),
@@ -579,6 +622,7 @@ async def register_builtin(app) -> None:
             subagent_spawn,
             risk="normal",
             category="subagent",
+            visibility="owner_private",
             timeout=None,
             available=lambda _ctx: app.config.value.policy.dynamic_subagent,
         ),
@@ -589,6 +633,7 @@ async def register_builtin(app) -> None:
             subagent_send,
             risk="dangerous",
             category="subagent",
+            visibility="owner_private",
             timeout=None,
         ),
         Tool(
@@ -599,6 +644,7 @@ async def register_builtin(app) -> None:
             risk="safe",
             read_only=True,
             category="subagent",
+            visibility="owner_private",
         ),
         Tool(
             "subagent_cancel",
@@ -607,6 +653,7 @@ async def register_builtin(app) -> None:
             subagent_cancel,
             risk="normal",
             category="subagent",
+            visibility="owner_private",
         ),
         Tool(
             "artifact_read",

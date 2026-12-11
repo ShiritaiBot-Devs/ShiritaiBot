@@ -89,16 +89,19 @@ class ReplyAnchor:
 
 current_reply: ContextVar[ReplyAnchor | None] = ContextVar("current_reply", default=None)
 model_usage_session: ContextVar[str] = ContextVar("model_usage_session", default="")
+model_usage_user: ContextVar[str] = ContextVar("model_usage_user", default="")
 turn_context_usage: ContextVar[tuple[str, str]] = ContextVar("turn_context_usage", default=("", ""))
 
 
 @contextmanager
-def record_usage_for(session: str):
+def record_usage_for(session: str, user_id: str = ""):
     token = model_usage_session.set(session)
+    user_token = model_usage_user.set(user_id or model_usage_user.get())
     try:
         yield
     finally:
         model_usage_session.reset(token)
+        model_usage_user.reset(user_token)
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,10 +134,23 @@ class Context:
     # Group log entries that make up this input, including debounced wake-ups.
     group_input_seqs: tuple[int, ...] = ()
 
+    user_id: str = ""
+    user_tier: str = ""
+    channel_ref: str = ""
+    dm_friend: bool = False
+
+    @property
+    def channel(self) -> str:
+        return self.channel_ref or self.session
+
+    @property
+    def personal_memory(self) -> bool:
+        return bool(self.user_id and self.memory_profile == f"user:{self.user_id}")
+
     @property
     def summary_eligible(self) -> bool:
         return (
-            self.owner and not self.group and not self.interject
+            (self.owner or self.personal_memory) and not self.group and not self.interject
             and not self.session.startswith("group:")
         )
 
@@ -275,6 +291,7 @@ class Tool:
     read_only: bool = False
     # 声明式会话可见性约束，由权限层 L1 统一裁决。
     visibility: Visibility = "any"
+    boundary: Literal["workspace", "system"] = "system"
     # 可选参数级评估钩子（纯函数、无 I/O），产出风险、委托目标与 0-token 摘要。
     assess: Callable[[Context, dict[str, Any]], ActionAssessment] | None = None
 

@@ -257,6 +257,7 @@ def read_v2(directory: Path) -> dict:
     result.update(
         {
             "api": 2,
+            "multi_user": meta.get("multi_user") is True,
             "name": localized(result, "name", meta.get("display_name") or meta.get("name") or directory.name),
             "description": localized(result, "description", meta.get("desc") or meta.get("short_desc") or ""),
             "short_description": localized(result, "short_description", meta.get("short_desc") or ""),

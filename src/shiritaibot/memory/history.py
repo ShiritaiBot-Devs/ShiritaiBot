@@ -152,6 +152,7 @@ class HistoryIndex:
         hidden_only: bool = False,
         cutoff: int | None = None,
         newest_first: bool = False,
+        user_id: str = "",
     ) -> list[dict]:
         """Owner messages matching at least ``need`` of ``words``.
 
@@ -168,17 +169,18 @@ class HistoryIndex:
         scope = (
             "COALESCE(json_extract(m.data,'$._memory_profile'),'default')=? "
             "AND NOT (m.session=? AND m.seq>?) "
-            "AND (m.session=? OR ((m.session GLOB 'private:*' OR m.session GLOB 'web:*') "
-            "AND EXISTS (SELECT 1 FROM records t WHERE t.kind='turn' AND t.id=m.turn "
-            "AND json_extract(t.data,'$.memory_scope')=?)))"
         )
-        args = (
-            memory_profile,
-            session,
-            cutoff,
-            session,
-            owner_memory_scope(memory_profile),
-        )
+        args = (memory_profile, session, cutoff)
+        if user_id:
+            scope += "AND EXISTS (SELECT 1 FROM chat_sessions s WHERE s.id=m.session AND s.user_id=? AND s.deleted=0)"
+            args += (user_id,)
+        else:
+            scope += (
+                "AND (m.session=? OR ((m.session GLOB 'private:*' OR m.session GLOB 'web:*' OR m.session GLOB 'sess:*') "
+                "AND EXISTS (SELECT 1 FROM records t WHERE t.kind='turn' AND t.id=m.turn "
+                "AND json_extract(t.data,'$.memory_scope')=?)))"
+            )
+            args += (session, owner_memory_scope(memory_profile))
         hits = []
         if words:
             match = " OR ".join('"' + word.replace('"', '""') + '"' for word in words)
@@ -255,6 +257,7 @@ class HistoryIndex:
         shown: set[int],
         cutoff: int | None = None,
         verdicts: list[float | None] | None = None,
+        user_id: str = "",
     ) -> tuple[str, list[int]]:
         """Excerpts of earlier chats this message seems to refer to, for the <context> block.
 
@@ -281,6 +284,7 @@ class HistoryIndex:
                 limit=HINT_HITS + len(shown),
                 hidden_only=True,
                 cutoff=cutoff,
+                user_id=user_id,
             )
             if hit["seq"] not in shown
         ][:HINT_HITS]

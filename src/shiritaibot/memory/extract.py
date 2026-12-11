@@ -117,7 +117,7 @@ class Entry:
 
 @dataclass
 class Window:
-    owner: int
+    owner: int | None
     lines: list[Line]
     catalog: dict[str, Entry]
     known: list[str]  # current facts about catalog entities, for comparison only
@@ -349,7 +349,7 @@ class MemoryExtractor:
                 chars += len(line.text)
             end = seq
         if any(line.role in {"owner", "participant"} for line in segment):
-            with record_usage_for(session):
+            with record_usage_for(session, self.profile.removeprefix("user:") if self.profile.startswith("user:") else ""):
                 await self.process(await self.window(segment, [], describe_session(session)))
         await self.memory.store.execute(
             "INSERT INTO mem_cursor VALUES(?,?,?) ON CONFLICT(session) DO UPDATE "
@@ -440,11 +440,13 @@ class MemoryExtractor:
         self, lines: list[Line], actors: list[tuple[str, Entry]], label: str
     ) -> Window:
         memory = self.memory
-        owner = await memory.owner_id()
-        catalog: dict[str, Entry] = {ref("E", owner): Entry(owner, self.config.value.owner_name)}
+        owner = None if self.shared else await memory.owner_id()
+        name = memory.subject_name or self.config.value.owner_name
+        catalog: dict[str, Entry] = {ref("E", owner): Entry(owner, name)} if owner is not None else {}
         catalog.update(actors)
         text = "\n".join(line.text for line in lines if line.role != "assistant")
-        linked = [e for e in memory.link(text) if ref("E", e) not in catalog][:30]
+        hidden = await memory.owner_id() if self.shared else None
+        linked = [e for e in memory.link(text) if e != hidden and ref("E", e) not in catalog][:30]
         cards = await memory.load([ref("e", e) for e in linked])
         for entity in linked:
             card = cards[ref("e", entity)]
@@ -465,7 +467,7 @@ class MemoryExtractor:
         zone = self.memory.zone
         catalog = []
         for key, entry in window.catalog.items():
-            if entry.entity == window.owner:
+            if entry.entity is not None and entry.entity == window.owner and not self.memory.subject_name:
                 catalog.append(prompt_text("MEMORY_OWNER_ENTRY", key=key, name=entry.name))
             elif entry.entity is None:
                 role = {"sender": prompt_text("MEMORY_SENDER"), "recipient": prompt_text("MEMORY_RECIPIENT")}.get(entry.role, entry.role)

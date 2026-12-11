@@ -26,7 +26,7 @@ SYSTEM_PATHS = (
 )
 
 
-def isolated_shell(command: list[str], workspace: Path) -> list[str]:
+def isolated_shell(command: list[str], workspace: Path, *, network: bool = True) -> list[str]:
     if sys.platform != "linux" or not (bwrap := shutil.which("bwrap")):
         raise PublicError("tools.shell.needsBwrap")
     if any(workspace.is_relative_to(path) for path in SYSTEM_PATHS):
@@ -37,7 +37,7 @@ def isolated_shell(command: list[str], workspace: Path) -> list[str]:
     args = [
         bwrap,
         "--unshare-all",
-        "--share-net",
+        *(["--share-net"] if network else []),
         "--die-with-parent",
         "--cap-drop",
         "ALL",

@@ -229,13 +229,13 @@ class HookBus:
         platform = "qq"
         if ctx.session.startswith("web:"):
             platform = "web"
-        elif is_feishu_session(ctx.session):
+        elif is_feishu_session(ctx.channel):
             platform = "feishu"
-        elif is_qq_official_session(ctx.session):
+        elif is_qq_official_session(ctx.channel):
             platform = "qq_official"
         elif ctx.background:
             return []
-        return self.available_commands(platform, group=ctx.group, owner=ctx.owner)
+        return self.available_commands(platform, group=ctx.group, owner=ctx.owner, tier=ctx.user_tier)
 
     def describe(self, plugin: str) -> tuple[list[dict], list[dict]]:
         """(commands, hooks) of a plugin for the WebUI listing."""
@@ -307,12 +307,20 @@ class HookBus:
     def matches(self, handler: Handler, event: MessageEvent) -> bool:
         return self.matches_channel(handler, event.platform, group=event.is_group)
 
-    def available_commands(self, platform: str, *, group: bool, owner: bool) -> list[Handler]:
+    @staticmethod
+    def permitted(permission: Permission, *, group: bool, owner: bool, tier: str) -> bool:
+        return (
+            owner or permission is Permission.EVERYONE
+            or not group and permission is Permission.DM_USER
+            or not group and permission is Permission.TRUSTED and tier == "trusted"
+        )
+
+    def available_commands(self, platform: str, *, group: bool, owner: bool, tier: str = "") -> list[Handler]:
         return [
             h
             for h in self.of("command")
             if self.matches_channel(h, platform, group=group)
-            and (owner or h.permission is not Permission.OWNER)
+            and self.permitted(h.permission, group=group, owner=owner, tier=tier)
         ]
 
     def match_command(self, text: str) -> tuple[Handler, str] | None:
@@ -332,7 +340,7 @@ class HookBus:
         tokens = text[1:].split()
         lines = [
             f"{usage(h)} — {t(h.description)}" if h.description else usage(h)
-            for h in self.available_commands(event.platform, group=event.is_group, owner=event.is_owner)
+            for h in self.available_commands(event.platform, group=event.is_group, owner=event.is_owner, tier=event.user_tier)
             if tokens
             and len(h.path) > 1
             and tokens[0] in h.path[0]
@@ -409,7 +417,7 @@ class HookBus:
                 log.log(
                     Text("plugins.log.command", value=t("plugins.hooks.owner") if event.is_owner else event.sender_id, brief=brief(event.text, 80), plugin=handler.plugin)
                 )
-                if handler.permission is Permission.OWNER and not event.is_owner:
+                if not self.permitted(handler.permission, group=event.is_group, owner=event.is_owner, tier=event.user_tier):
                     await event.send(t("plugins.hooks.ownerOnly"))
                     return True
                 try:
@@ -437,7 +445,7 @@ class HookBus:
         for handler in self.of("message"):
             if not self.matches(handler, event):
                 continue
-            if handler.permission is Permission.OWNER and not event.is_owner:
+            if not self.permitted(handler.permission, group=event.is_group, owner=event.is_owner, tier=event.user_tier):
                 continue
             if handler.regex is not None and not handler.regex.search(event.text):
                 continue

@@ -197,6 +197,7 @@ class ContextManager:
         memory_profile: str = "default",
         dialogue_only: bool = False,
         history_budget: int | None = None,
+        history_query: bool | None = None,
     ) -> list[dict]:
         """Build the next turn's history, or summarize the whole window when called without an input."""
         force_compact = incoming is None
@@ -373,7 +374,7 @@ class ContextManager:
                     "role": "user",
                     "content": (
                         prompt_text("CONTEXT_SUMMARY_HEAD")
-                        if dialogue_only
+                        if dialogue_only or history_query is False
                         else prompt_text("CONTEXT_SUMMARY_HEAD_QUERY")
                     )
                     + summary,

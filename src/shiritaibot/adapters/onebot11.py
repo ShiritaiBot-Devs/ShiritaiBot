@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
+from shiritaibot.adapters.dm import register_dm, rejection_text, thread_context
 from shiritaibot.adapters.feishu import Feishu
 from shiritaibot.adapters.feishu_transport import FeishuSendError
 from shiritaibot.adapters.qq_official import (
@@ -474,6 +475,7 @@ def onebot_session(adapter: str, event: dict) -> str:
 class AdapterHub:
     def __init__(self, config, vault, store):
         self.config, self.vault, self.store = config, vault, store
+        self.dm = getattr(store, "dm", None)
         self.instances: dict[str, OneBot | Feishu | QQOfficial] = {}
         self.tasks: list[asyncio.Task] = []
         self.runtime: RuntimePort | None = None
@@ -487,9 +489,26 @@ class AdapterHub:
         # shiritaibot.plugin.core.hooks.HookBus: plugin commands, listeners and send hooks.
         self.hooks: Any = None
         # Passive participation: last interject per session and a one-hour history.
+        self.reject_until: dict[str, float] = {}
         self.interject_at: dict[str, float] = {}
         self.interject_log: dict[str, deque[float]] = {}
         self.heartflow: Heartflow | None = None
+
+    async def sync_dm_directory(self) -> None:
+        settings = self.config.value
+        channels = {channel["id"] for channel in await self.store.query(
+            "SELECT DISTINCT session AS id FROM messages WHERE session GLOB 'private:*' "
+            "UNION SELECT id FROM records WHERE kind='session' AND id GLOB 'private:*'"
+        )}
+        for adapter in settings.adapters:
+            actors = set(filter(None, [adapter.owner_id, *adapter.friends]))
+            for channel in channels:
+                if channel.startswith(f"private:{adapter.id}:"):
+                    actor = channel.split(":", 2)[2].rsplit("/", 1)[-1]
+                    if channel == adapter.session(actor):
+                        actors.add(actor)
+            for actor in actors:
+                await register_dm(self.store, settings, adapter, actor, seen=False)
 
     async def start(self) -> None:
         for cfg in self.config.value.adapters:
@@ -555,7 +574,8 @@ class AdapterHub:
         # Replies sent before the agent runs (approvals, plugin commands) use the chat's
         # /lang language, as the agent's own replies do.
         session = bot.config.session(incoming.target, group=incoming.group)
-        locale, _ = await self.runtime.session_locale(session)
+        identity = await self.store.dm.for_channel(session) if self.dm is not None and not incoming.group else {}
+        locale, _ = await self.runtime.session_locale(identity.get("active_session", session))
         with use_locale(locale):
             await self._receive_qq_official(bot, incoming)
 
@@ -580,19 +600,33 @@ class AdapterHub:
             finally:
                 current_reply.reset(token)
             return
-        if not settings.active_qq_official_session(session):
+        friend = not group and await self.qq_dm_friend(session)
+        if not settings.active_qq_official_session(session, friend=friend):
             field = t("adapters.field.groupOpenId") if group else t("adapters.field.userOpenId")
             bot.log.debug(Text("adapters.log.ignoredOfficial", field=field, target=target))
+            if not group and (text := rejection_text(self.reject_until, settings.dm_access.reject_reply, session, user)):
+                token = current_reply.set(anchor)
+                try:
+                    await self._enqueue(session, text, qq_id_reply=True)
+                finally:
+                    current_reply.reset(token)
             return
         if not await self.store.execute(
             "INSERT OR IGNORE INTO seen_messages VALUES(?,?)", (dedup, now().timestamp())
         ):
             return
+        channel = session
+        identity, first = ({}, False) if group else await register_dm(
+            self.store, settings, cfg, user, incoming.name,
+        )
+        if identity.get("tier") == "blocked":
+            return
+        session = identity.get("active_session", channel)
         text = incoming.text
         owner = not group and user == cfg.owner_id
         keyword = settings.matches_wake_keyword(text)
         wake = incoming.mentioned or keyword
-        profile = settings.session_memory(session)
+        profile = settings.session_memory(session, channel)
         flow = (
             self.heartflow if group and settings.group_context.enabled
             and settings.group_context.interject_mode == "heartflow" else None
@@ -622,24 +656,27 @@ class AdapterHub:
         if not summary:
             return
         rest = settings.strip_wake_prefix(text)
-        anchor = ReplyAnchor(session, incoming.message_id, incoming.at + incoming.reply_limit[0])
+        anchor = ReplyAnchor(channel, incoming.message_id, incoming.at + incoming.reply_limit[0])
         ctx = Context(
-            session, user, "agent" if owner else "chat", owner=owner, group=group,
-            memory_profile=profile, reply_anchor=anchor, actor_name=incoming.name,
+            channel, user, "agent" if owner else "chat", owner=owner, group=group,
+            memory_profile=profile, reply_anchor=anchor, actor_name=incoming.name, dm_friend=friend,
             group_wake=flow.wake(session) if flow and wake else "",
             group_input_seqs=(group_seq,) if group_seq else (),
         )
+        if identity:
+            ctx = thread_context(ctx, identity)
         if rest != text and (
             rest.startswith("/")
             or rest.lower() in STOP_WORDS
             or (owner and self._match_approval(rest, ctx) is not None)
-            or self.permissions.menu.accepts(session, rest)
+            or self.permissions.menu.accepts(channel, rest)
         ):
             text = rest
         direct_command = group and not wake and not settings.group_command_require_wake and text.startswith("/")
         event = MessageEvent(
             session, text or summary, user, sender_name=incoming.name, platform="qq_official",
             adapter=cfg.id, group_id=target if group else "", message_id=incoming.message_id,
+            user_id=ctx.user_id, user_tier=ctx.user_tier, channel_ref=channel,
             is_owner=owner, is_wake=not group or wake or direct_command, segments=parts, raw=incoming.raw,
         )
         if observer := getattr(self.hooks, "watch_message", None):
@@ -654,7 +691,9 @@ class AdapterHub:
             return
         token = current_reply.set(anchor)
         try:
-            if owner and (matched := self._match_approval(text, ctx)) is not None:
+            if first and not owner and settings.dm_access.welcome_message:
+                await self.enqueue(session, settings.dm_access.welcome_message, decorate=False)
+            if not group and (matched := self._match_approval(text, ctx)) is not None:
                 allow, key, feedback = matched
                 try:
                     if key:
@@ -668,7 +707,7 @@ class AdapterHub:
                 else:
                     await self.enqueue(session, t("adapters.approvalHandled"), decorate=False)
                 return
-            if owner and await self.permissions.menu.reply(session, text, approver=ctx):
+            if not group and await self.permissions.menu.reply(channel, text, approver=ctx):
                 return
             if (
                 not group
@@ -758,10 +797,17 @@ class AdapterHub:
             row["active_messages"] = event.endswith("_RECEIVE")
         else:
             row["present"] = event in {"FRIEND_ADD", "GROUP_ADD_ROBOT"}
+            if not group:
+                row["is_friend"] = event == "FRIEND_ADD"
             if not row["present"]:
                 row.pop("full_messages", None)
                 row.pop("group_info_checked", None)
         await self.store.put("qq_official_chat", session, row, cfg.id)
+        if (
+            event == "FRIEND_ADD" and self.config.value.dm_access.mode == "friends"
+            and self.config.value.dm_access.auto_enable_new_friends
+        ):
+            await register_dm(self.store, self.config.value, cfg, target, seen=False)
         if event == "GROUP_ADD_ROBOT" and cfg.auto_enable_new_groups and self.on_group_join:
             await self.on_group_join(bot, target)
         if event == "GROUP_ADD_ROBOT":
@@ -769,6 +815,8 @@ class AdapterHub:
 
     async def receive(self, bot: OneBot, event: dict) -> None:
         if event.get("post_type") == "notice":
+            if event.get("notice_type") == "friend_add":
+                bot.invalidate_friends()
             group_id = str(event.get("group_id", ""))
             if (
                 event.get("notice_type") == "group_increase"
@@ -784,7 +832,9 @@ class AdapterHub:
         assert self.runtime is not None
         # Replies sent before the agent runs (approvals, plugin commands) use the chat's
         # /lang language, as the agent's own replies do.
-        locale, _ = await self.runtime.session_locale(onebot_session(bot.config.id, event))
+        channel = onebot_session(bot.config.id, event)
+        identity = await self.store.dm.for_channel(channel) if self.dm is not None and channel.startswith("private:") else {}
+        locale, _ = await self.runtime.session_locale(identity.get("active_session", channel))
         with use_locale(locale):
             await self._receive(bot, event)
 
@@ -812,12 +862,18 @@ class AdapterHub:
         if text.lower() == "/id" and (not group or mentioned or target in cfg.groups):
             await self.enqueue(session, identity_text(user, session), decorate=False)
             return
-        if (
-            not group
-            and user != cfg.owner_id
-            and user not in cfg.friends
-            and user not in await bot.friend_ids()
-        ):
+        settings = self.config.value
+        friend = False
+        if not group and not settings.dm_allowed(cfg, user):
+            friend = settings.dm_access.mode in {"friends", "legacy"} and user in await bot.friend_ids()
+            if not settings.dm_allowed(cfg, user, friend=friend):
+                bot.log.debug("adapters.log.ignoredStranger", speaker)
+                if re.fullmatch(r"[1-9][0-9]*", user) and (
+                    reply := rejection_text(self.reject_until, settings.dm_access.reject_reply, session, user)
+                ):
+                    await self.enqueue(session, reply, decorate=False)
+                return
+        if not group and not re.fullmatch(r"[1-9][0-9]*", user):
             bot.log.debug("adapters.log.ignoredStranger", speaker)
             return
         if group and target not in cfg.groups:
@@ -826,7 +882,13 @@ class AdapterHub:
             else:
                 bot.log.debug(Text("adapters.log.ignoredGroup", target=target), speaker)
             return
-        settings = self.config.value
+        channel = session
+        identity, first = ({}, False) if group else await register_dm(
+            self.store, settings, cfg, user, str(sender.get("nickname") or ""),
+        )
+        if identity.get("tier") == "blocked":
+            return
+        session = identity.get("active_session", channel)
         keyword = settings.matches_wake_keyword(text)
         flow = (
             self.heartflow
@@ -880,7 +942,8 @@ class AdapterHub:
                 adapter=cfg.id,
                 group_id=target if group else "",
                 message_id=str(event.get("message_id", "")),
-                is_owner=user == cfg.owner_id,
+                user_id=identity.get("user_id", ""), user_tier=identity.get("tier", ""),
+                channel_ref=channel, is_owner=user == cfg.owner_id,
                 is_wake=wake,
                 segments=parts,
                 raw=event,
@@ -888,11 +951,14 @@ class AdapterHub:
 
         if observer := getattr(self.hooks, "watch_message", None):
             observer(message(not group or bool(mentioned or keyword)))
-        approver = Context(session, user, owner=True) if not group and user == cfg.owner_id else None
+        approver = (
+            thread_context(Context(channel, user, owner=user == cfg.owner_id, dm_friend=friend), identity)
+            if identity else None
+        )
         if not group and settings.private_require_keyword and not keyword:
             owner_reply = approver is not None and (
                 self._match_approval(text, approver) is not None
-                or self.permissions.menu.accepts(session, text)
+                or self.permissions.menu.accepts(channel, text)
             )
             if not (text.startswith("/") or text.lower() in STOP_WORDS or owner_reply):
                 bot.log.debug("adapters.log.noWakeWord", speaker)
@@ -906,6 +972,8 @@ class AdapterHub:
         ):
             bot.log.debug("adapters.log.duplicate", speaker)
             return
+        if first and user != cfg.owner_id and settings.dm_access.welcome_message:
+            await self.enqueue(session, settings.dm_access.welcome_message, decorate=False)
         wake = flow.wake(session) if flow and not passive_group else ""
         if passive_group:
             if text.startswith("/"):
@@ -930,7 +998,7 @@ class AdapterHub:
             rest.startswith("/")
             or rest.lower() in STOP_WORDS
             or (approver is not None and self._match_approval(rest, approver) is not None)
-            or self.permissions.menu.accepts(session, rest)
+            or self.permissions.menu.accepts(channel, rest)
         ):
             text = rest
         if approver is not None:
@@ -965,7 +1033,7 @@ class AdapterHub:
                     bot.log.warning(Text("adapters.log.approvalFailed", exc=describe_error(exc)), where)
                     await self.enqueue(session, str(exc))
                 return
-            if await self.permissions.menu.reply(session, text, approver=approver):
+            if await self.permissions.menu.reply(channel, text, approver=approver):
                 return
         if self.hooks is not None and await self.hooks.dispatch(message(True)):
             return
@@ -991,19 +1059,18 @@ class AdapterHub:
         text = text.strip()
         if text:
             owner = user == cfg.owner_id
-            await self.runtime.submit(
-                Context(
-                    session,
+            ctx = Context(
+                    channel,
                     user,
                     "agent" if owner and not group else "chat",
                     owner,
                     group,
                     group_wake=wake,
+                    dm_friend=friend,
                     group_input_seqs=(group_seq,) if group_seq else (),
                     actor_name=str(sender.get("card") or sender.get("nickname") or ""),
-                ),
-                text,
-            )
+                )
+            await self.runtime.submit(thread_context(ctx, identity) if identity else ctx, text)
 
     async def maybe_interject(
         self, bot: OneBot | QQOfficial, session: str, user: str, speaker: str, text: str
@@ -1137,6 +1204,7 @@ class AdapterHub:
             observation=observation,
             group_wake=group_wake,
             image=image,
+            decorate_origin=decorate,
         )
         if self.hooks is not None:
             self.hooks.sent(session, text)
@@ -1151,6 +1219,7 @@ class AdapterHub:
         group_wake: str = "",
         image: bytes | None = None,
         qq_id_reply: bool = False,
+        decorate_origin: bool = True,
     ) -> None:
         injector = self.memes.injector if self.memes is not None else None
         if session.startswith(("web:", "background:")):
@@ -1158,10 +1227,19 @@ class AdapterHub:
                 text = injector.plain(text)
             await self.store.put("reply", uid(), {"text": text, "at": now().isoformat()}, session)
             return
-        official = is_qq_official_session(session)
-        feishu = is_feishu_session(session)
-        binding = self.config.value.active_qq_official_session(session) if official else None
-        if not (binding and binding.qq_markdown and session.startswith("private:") and not approval_batch):
+        thread = await self.store.dm.session(session) if self.dm is not None and session.startswith(("private:", "sess:")) else {}
+        if session.startswith("sess:") and not thread:
+            return
+        if thread and (thread["tier"] == "blocked" or thread["user_id"] != thread["bound_user"]):
+            return
+        channel = thread.get("channel_ref", session)
+        if thread and decorate_origin and not approval_batch and thread["active_session"] != session:
+            title = thread["title"] or t("commands.dm.untitled")
+            text = f"[{title}] {text}" if text else f"[{title}]"
+        official = is_qq_official_session(channel)
+        feishu = is_feishu_session(channel)
+        binding = self.config.value.active_qq_official_session(channel, friend=await self.qq_dm_friend(channel)) if official else None
+        if not (binding and binding.qq_markdown and channel.startswith("private:") and not approval_batch):
             text = clean_outbound(text)
         if feishu and injector is not None:
             text = injector.plain(text)
@@ -1172,13 +1250,15 @@ class AdapterHub:
         delivery = {
             "status": "pending",
             "expires": expires,
-            "memory_profile": self.config.value.session_memory(session),
+            "memory_profile": self.config.value.session_memory(session, channel),
+            "channel_ref": channel,
+            "user_id": thread.get("user_id", ""),
         }
         if official:
             anchor = current_reply.get()
-            if anchor is not None and anchor.session == session:
+            if anchor is not None and anchor.session == channel:
                 delivery.update(qq_reply_to=anchor.message_id, qq_reply_expires=anchor.expires)
-            if qq_id_reply and anchor is not None and anchor.session == session:
+            if qq_id_reply and anchor is not None and anchor.session == channel:
                 delivery.update(qq_id_reply=True, expires=anchor.expires)
         if approval_batch:
             delivery["approval_batch"] = approval_batch
@@ -1262,12 +1342,26 @@ class AdapterHub:
                 memory_profile=self.config.value.session_memory(session),
             )
 
+    async def qq_dm_friend(self, channel: str) -> bool:
+        access = self.config.value.dm_access
+        if access.mode != "friends" or not access.auto_enable_new_friends or not channel.startswith("private:"):
+            return False
+        row = await self.store.get("qq_official_chat", channel) or {}
+        return bool(row.get("is_friend"))
+
     async def flush(self) -> None:
         while True:
             for row in await self.store.with_status("outbox", ("pending",)):
                 if row["status"] != "pending":
                     continue
-                kind, adapter_id, target = row["scope"].split(":", 2)
+                channel = row.get("channel_ref") or row["scope"]
+                kind, adapter_id, target = channel.split(":", 2)
+                identity = await self.store.dm.for_channel(channel) if self.dm is not None and kind == "private" else {}
+                user_id = row.get("user_id")
+                if identity and (identity["tier"] == "blocked" or user_id and user_id != identity["user_id"]):
+                    row["status"] = "failed"
+                    await self.store.put("outbox", row["id"], row, row["scope"])
+                    continue
                 bot = self.instances.get(adapter_id)
                 if row.get("heartflow") and not (
                     self.heartflow and self.heartflow.valid(row["scope"], row["heartflow"])
@@ -1280,14 +1374,14 @@ class AdapterHub:
                     "memory_profile", "default"
                 ) != self.config.value.session_memory(row["scope"]):
                     row["status"] = "failed"
-                elif is_qq_official_session(row["scope"]) and (
+                elif is_qq_official_session(channel) and (
                     not row.get("qq_id_reply")
-                    and not self.config.value.active_qq_official_session(row["scope"])
+                    and not self.config.value.active_qq_official_session(channel, friend=await self.qq_dm_friend(channel))
                     or bot is not None
                     and not isinstance(bot, QQOfficial)
                 ):
                     row["status"] = "failed"
-                elif is_feishu_session(row["scope"]) and (
+                elif is_feishu_session(channel) and (
                     not self.current_feishu_delivery(row)
                     or not isinstance(bot, Feishu)
                     and bot is not None
@@ -1402,7 +1496,7 @@ class AdapterHub:
             return seq
 
     async def open_qq_stream(self, ctx: Context) -> QQReplyStream | None:
-        cfg = self.config.value.active_qq_official_session(ctx.session)
+        cfg = self.config.value.active_qq_official_session(ctx.channel, friend=ctx.dm_friend)
         if not cfg or not cfg.qq_stream or ctx.group or ctx.reply_anchor is None:
             return None
         if self.hooks is not None and self.hooks.has("decorating_result"):
@@ -1411,7 +1505,7 @@ class AdapterHub:
         if not isinstance(bot, QQOfficial) or bot.status != "connected":
             return None
         anchor = ctx.reply_anchor
-        target = ctx.session.rsplit("/", 1)[-1]
+        target = ctx.channel.rsplit("/", 1)[-1]
         return QQReplyStream(
             bot, target, anchor.message_id, lambda: self.reserve_qq_reply(bot, "private", anchor)
         )
@@ -1457,7 +1551,8 @@ class AdapterHub:
         row["status"] = "uncertain"
         await self.store.put("outbox", row["id"], row, row["scope"])
         try:
-            if row["scope"] != bot.config.session(target, group=kind == "group"):
+            channel = row.get("channel_ref") or row["scope"]
+            if channel != bot.config.session(target, group=kind == "group"):
                 raise PublicError("adapters.log.invalidTarget")
             image = base64.b64decode(row["image"]) if row.get("image") else None
             if row.get("meme"):
@@ -1477,9 +1572,9 @@ class AdapterHub:
                     markdown=bot.config.qq_markdown and not row.get("qq_id_reply") and not row.get("approval_batch"),
                 )
 
-            anchor = ReplyAnchor(row["scope"], row["qq_reply_to"], row.get("qq_reply_expires", row["expires"])) if row.get("qq_reply_to") else None
+            anchor = ReplyAnchor(channel, row["qq_reply_to"], row.get("qq_reply_expires", row["expires"])) if row.get("qq_reply_to") else None
             receipt = await self.send_qq(
-                bot, row["scope"], kind, target, deliver, anchor, passive_only=bool(row.get("qq_id_reply")),
+                bot, channel, kind, target, deliver, anchor, passive_only=bool(row.get("qq_id_reply")),
             )
         except PublicError as exc:
             if isinstance(exc, QQOfficialSendError) and (
@@ -1526,11 +1621,12 @@ class AdapterHub:
 
     def current_feishu_delivery(self, row: dict) -> bool:
         batch_id = row.get("approval_batch")
-        return self.config.value.active_feishu_session(row["scope"]) is not None and (
+        channel = row.get("channel_ref") or row["scope"]
+        return self.config.value.active_feishu_session(channel) is not None and (
             not batch_id
             or (
                 self.permissions is not None
-                and self.permissions.menu.batch_active(row["scope"], batch_id)
+                and self.permissions.menu.batch_active(channel, batch_id)
             )
         )
 

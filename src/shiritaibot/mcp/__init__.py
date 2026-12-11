@@ -176,6 +176,7 @@ class McpManager:
                         plugin=self.owner(key),
                         tier="deferred",
                         category=f"mcp:{key}",
+                        visibility="any" if cfg.public_tools else "owner_private",
                     )
                 )
             except Exception as exc:
@@ -194,6 +195,8 @@ class McpManager:
 
     def _handler(self, server: McpServer, original: str):
         async def call(ctx, args):
+            if (not ctx.owner or ctx.group) and not server.cfg.public_tools:
+                raise PublicError("commands.ownerPrivateOnly")
             if self.servers.get(server.cfg.id) is not server:
                 raise PublicError("mcp.reconfigured")
             if not server.client or not server.client.alive:
@@ -207,7 +210,15 @@ class McpManager:
                 if not server.client:
                     raise PublicError("mcp.unavailable", id=server.cfg.id, error=server.error)
             try:
-                result = await server.client.call_tool(original, args, seconds=server.cfg.timeout)
+                if server.cfg.public_tools:
+                    client = await self._client(server.cfg)
+                    try:
+                        await client.start()
+                        result = await client.call_tool(original, args, seconds=server.cfg.timeout)
+                    finally:
+                        await client.close()
+                else:
+                    result = await server.client.call_tool(original, args, seconds=server.cfg.timeout)
             except McpError as exc:
                 raise PublicError(str(exc)) from None
             return render_result(result)

@@ -6,16 +6,21 @@ import "./session-folders.css";
 
 function SessionFolder({
   path,
+  name,
   children,
 }: {
   path: string;
+  name?: string;
   children: ReactNode;
 }) {
   const { t } = useTranslation("composer");
   const [open, setOpen] = useState(true);
   const id = useId();
   const label =
-    path.split(/[\\/]/).filter(Boolean).at(-1) || path || t("defaultWorkspace");
+    name ||
+    path.split(/[\\/]/).filter(Boolean).at(-1) ||
+    path ||
+    t("defaultWorkspace");
   const Icon = open ? FolderOpen : Folder;
   return (
     <div className="session-folder">
@@ -44,7 +49,28 @@ export function SessionGroupRows({
   group: SessionGroup;
   children: (item: SessionItem) => ReactNode;
 }) {
-  if (group.key !== "local") return group.items.map(children);
+  if (group.key !== "local") {
+    const users = new Map<string, SessionItem[]>();
+    for (const item of group.items) {
+      if (!item.user) continue;
+      const items = users.get(item.user.id) ?? [];
+      items.push(item);
+      users.set(item.user.id, items);
+    }
+    return group.items.map((item) => {
+      if (!item.user) return children(item);
+      const rows = users.get(item.user.id)!;
+      return rows[0] === item ? (
+        <SessionFolder
+          key={item.user.id}
+          path={item.user.id}
+          name={item.user.label}
+        >
+          {rows.map(children)}
+        </SessionFolder>
+      ) : null;
+    });
+  }
   const folders = new Map<string, SessionItem[]>();
   for (const item of group.items) {
     const path = item.workspace ?? "";

@@ -17,6 +17,7 @@ from shiritaibot.core import (
     Reply,
     canonical,
     model_usage_session,
+    model_usage_user,
     record_usage_for,
     turn_context_usage,
     uid,
@@ -25,6 +26,7 @@ from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import Text, t
 from shiritaibot.llm.media import ImageResolver
+from shiritaibot.llm.scheduling import RequestSlots
 from shiritaibot.llm.streaming import ResponseStreamError, TextDelta, collect_stream
 from shiritaibot.llm.subscription import (
     LIMIT_EXCEEDED,
@@ -585,7 +587,7 @@ class ProviderManager:
     def __init__(self, config, vault, store):
         self.config, self.vault, self.store = config, vault, store
         self.client = httpx.AsyncClient(follow_redirects=False, timeout=120)
-        self.semaphore = asyncio.Semaphore(config.value.concurrency)
+        self.slots = RequestSlots(config)
         self.subscriptions = SubscriptionAccounts(vault, store)
         self.calibrator = TokenCalibrator()
         self._calibration_loaded = False
@@ -633,29 +635,30 @@ class ProviderManager:
                 delay = min(20, 2**attempt)
                 try:
                     started = time.monotonic()
-                    async with client.stream(
-                        method, url, timeout=provider.timeout, **kwargs
-                    ) as response:
-                        content_type = response.headers.get("content-type", "").strip().lower()
-                        # Subscription requests always use SSE, including when the header is absent.
-                        if (
-                            stream_protocol
-                            and response.is_success
-                            and (
-                                "text/event-stream" in content_type
-                                or (stream_protocol == PROTOCOL and not content_type)
-                            )
-                        ):
-                            data, timing = await collect_stream(stream_protocol, response, started, on_text)
-                            return httpx.Response(
-                                response.status_code,
-                                json=data,
-                                request=response.request,
-                                extensions={"model_timing": timing},
-                            )
-                        if stream_protocol == PROTOCOL and response.is_success:
-                            raise ResponseStreamError(None)
-                        await response.aread()
+                    async with self.slots.slot(model_usage_user.get()):
+                        async with client.stream(
+                            method, url, timeout=provider.timeout, **kwargs
+                        ) as response:
+                            content_type = response.headers.get("content-type", "").strip().lower()
+                            # Subscription requests always use SSE, including when the header is absent.
+                            if (
+                                stream_protocol
+                                and response.is_success
+                                and (
+                                    "text/event-stream" in content_type
+                                    or (stream_protocol == PROTOCOL and not content_type)
+                                )
+                            ):
+                                data, timing = await collect_stream(stream_protocol, response, started, on_text)
+                                return httpx.Response(
+                                    response.status_code,
+                                    json=data,
+                                    request=response.request,
+                                    extensions={"model_timing": timing},
+                                )
+                            if stream_protocol == PROTOCOL and response.is_success:
+                                raise ResponseStreamError(None)
+                            await response.aread()
                 except httpx.TimeoutException:
                     if attempt == provider.max_retries:
                         raise
@@ -753,6 +756,8 @@ class ProviderManager:
                 "protocol": protocol,
                 "status": status,
                 "usage": usage or {},
+                "user_id": model_usage_user.get(),
+                "total_tokens": tokens(usage or {}, protocol)["total_tokens"],
                 **(timing or {}),
             },
             model_usage_session.get() if scope is None else scope,
@@ -964,19 +969,18 @@ class ProviderManager:
                         **({"on_text": on_text} if on_text else {}),
                     )
 
-                async with self.semaphore:
-                    try:
-                        response = await generate(body)
-                    except httpx.HTTPStatusError as exc:
-                        # Endpoints that do not know the cache key reject it as unknown.
-                        if not (
-                            "prompt_cache_key" in body
-                            and exc.response.status_code in {400, 422}
-                            and "prompt_cache_key" in exc.response.text
-                        ):
-                            raise
-                        body.pop("prompt_cache_key")
-                        response = await generate(body)
+                try:
+                    response = await generate(body)
+                except httpx.HTTPStatusError as exc:
+                    # Endpoints that do not know the cache key reject it as unknown.
+                    if not (
+                        "prompt_cache_key" in body
+                        and exc.response.status_code in {400, 422}
+                        and "prompt_cache_key" in exc.response.text
+                    ):
+                        raise
+                    body.pop("prompt_cache_key")
+                    response = await generate(body)
                 reply = parse_reply(protocol, model.model, response.json(), opaque_key=opaque_key)
                 if subscription:
                     self.subscriptions.clear_limit(provider.id, started)
@@ -1115,8 +1119,7 @@ class ProviderManager:
             if model.dims:
                 body["dimensions"] = model.dims
         try:
-            async with self.semaphore:
-                response = await self._request(provider, "POST", url, json=body, headers=headers)
+            response = await self._request(provider, "POST", url, json=body, headers=headers)
             data = response.json()
             if provider.protocol == "gemini":
                 vectors = [row["values"] for row in data["embeddings"]]
@@ -1162,14 +1165,13 @@ class ProviderManager:
             if token:
                 headers["Authorization"] = f"Bearer {token}"
             try:
-                async with self.semaphore:
-                    response = await self._request(
-                        provider,
-                        "POST",
-                        provider.base_url.rstrip("/") + "/systemone",
-                        json={"model": model.model, "state": state, "questions": questions},
-                        headers=headers,
-                    )
+                response = await self._request(
+                    provider,
+                    "POST",
+                    provider.base_url.rstrip("/") + "/systemone",
+                    json={"model": model.model, "state": state, "questions": questions},
+                    headers=headers,
+                )
                 data = response.json()
                 answers = data["answers"]
                 if not isinstance(answers, dict) or answers.keys() != questions.keys():

@@ -1,3 +1,4 @@
+import { UserSettings } from "../features/settings/channels/UserSettings";
 import { ChannelSettings } from "../features/settings/channels/ChannelSettings";
 import { SubagentSettings } from "../features/settings/SubagentSettings";
 import { PermissionSettings } from "../features/settings/permissions/PermissionSettings";
@@ -77,6 +78,8 @@ export function WorkspacePage({
   switch (page) {
     case "models":
       return <ModelSettings {...configProps} initialSession={session} />;
+    case "users":
+      return <UserSettings {...configProps} />;
     case "adapters":
       return <ChannelSettings {...configProps} />;
     case "subagents":

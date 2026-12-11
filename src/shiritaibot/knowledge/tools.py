@@ -21,7 +21,7 @@ DOCUMENT = {
 def knowledge_tools(app) -> list[Tool]:
     def readable(ctx) -> bool:
         config = app.config.value.knowledge
-        return config.library_for(ctx.session) is not None and (
+        return config.library_for(ctx.session, owner=ctx.owner and not ctx.group) is not None and (
             ctx.background
             or app.permissions.session_policy(ctx).mode == "agent"
             or ctx.session in config.sessions
@@ -29,10 +29,10 @@ def knowledge_tools(app) -> list[Tool]:
         )
 
     def writable(ctx) -> bool:
-        return app.config.value.knowledge.library_for(ctx.session) is not None
+        return app.config.value.knowledge.library_for(ctx.session, owner=ctx.owner and not ctx.group) is not None
 
     def selected(ctx):
-        library = app.config.value.knowledge.library_for(ctx.session)
+        library = app.config.value.knowledge.library_for(ctx.session, owner=ctx.owner and not ctx.group)
         if library is None:
             raise PublicError("knowledge.tools.disabled")
         return app.knowledge_for(library)

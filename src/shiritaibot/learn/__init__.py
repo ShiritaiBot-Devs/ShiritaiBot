@@ -71,6 +71,7 @@ class OneLearnPlugin(Plugin):
             risk="safe",
             read_only=True,
             timeout=240,
+            visibility="owner_private",
         )
         self.context.register_tool(
             "learn_download",
@@ -90,6 +91,7 @@ class OneLearnPlugin(Plugin):
             self.query,
             risk="normal",
             timeout=240,
+            visibility="owner_private",
         )
         interval = max(300, int(self.context.settings.get("poll_seconds", 900)))
         self.task = (
@@ -142,6 +144,8 @@ class OneLearnPlugin(Plugin):
                 raise PublicError("learn.invalidJson") from None
 
     async def query(self, ctx, args):
+        if not ctx.owner or ctx.group:
+            raise PublicError("commands.ownerPrivateOnly")
         result = await self.invoke(
             args["operation"],
             {k: v for k, v in args.items() if k != "operation"},

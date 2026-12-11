@@ -1,5 +1,7 @@
 import type {
   ApprovalGrantMode,
+  DirectUser,
+  DirectUserTier,
   SessionLocale,
   CommandInfo,
   ConfigSaveResult,
@@ -192,6 +194,8 @@ export interface ApiClient {
   helpMenuImage(id: string): Promise<Blob>;
   history(session: string): Promise<HistoryMessage[]>;
   taskPlan(session: string): Promise<PlanStep[]>;
+  directUsers(): Promise<DirectUser[]>;
+  updateDirectUser(id: string, tier: DirectUserTier): Promise<unknown>;
   webChats(): Promise<WebChat[]>;
   onebotGroups(): Promise<OneBotGroup[]>;
   qqOfficialChats(adapter: string): Promise<QQOfficialChat[]>;
@@ -515,6 +519,9 @@ export function createClient(getToken: () => string): ApiClient {
     helpMenuSections: () => request<HelpMenuSection[]>("/help-menu/sections"),
     helpMenuImage: (id) =>
       requestBlob("/help-images/" + encodeURIComponent(id)),
+    directUsers: () => request<DirectUser[]>("/users"),
+    updateDirectUser: (id, tier) =>
+      request("/users/" + encodeURIComponent(id), "PUT", { tier }),
     webChats: () => request<WebChat[]>("/web-chats"),
     onebotGroups: () => request<OneBotGroup[]>("/onebot/groups"),
     qqOfficialChats: (adapter) =>

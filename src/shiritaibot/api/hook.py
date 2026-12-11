@@ -52,6 +52,8 @@ class Platform(enum.Flag):
 
 class Permission(enum.Enum):
     EVERYONE = "everyone"
+    DM_USER = "dm_user"
+    TRUSTED = "trusted"
     OWNER = "owner"
 
 

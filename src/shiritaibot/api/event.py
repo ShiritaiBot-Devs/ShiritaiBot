@@ -37,6 +37,9 @@ class MessageEvent:
     is_wake: bool = True
     segments: list[dict] = field(default_factory=list)  # OneBot message segments.
     raw: dict = field(default_factory=dict)
+    user_id: str = ""
+    user_tier: str = ""
+    channel_ref: str = ""
     _sender: Callable[[str], Awaitable[None]] | None = field(default=None, repr=False)
     _stopped: bool = field(default=False, repr=False)
 
@@ -96,6 +99,18 @@ class Turn:
     route: str  # "chat" | "agent" | "agent_chat"
     text: str  # The user input (or the Proactive prompt) that started the turn.
     context: Context = field(repr=False, compare=False)
+
+    @property
+    def user_id(self) -> str:
+        return self.context.user_id
+
+    @property
+    def user_tier(self) -> str:
+        return self.context.user_tier
+
+    @property
+    def channel_ref(self) -> str:
+        return self.context.channel
 
     @property
     def proactive(self) -> bool:

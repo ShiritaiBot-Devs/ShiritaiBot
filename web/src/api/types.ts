@@ -615,6 +615,36 @@ export interface SessionLocale {
   locale: "zh-CN" | "en";
 }
 
+export type DirectUserTier = "trusted" | "standard" | "guest" | "blocked";
+export interface DmAccess {
+  mode: "legacy" | "owner_only" | "allowlist" | "friends" | "open";
+  default_tier: Exclude<DirectUserTier, "blocked">;
+  auto_enable_new_friends: boolean;
+  welcome_message: string;
+  reject_reply: string;
+}
+export interface DirectUser {
+  id: string;
+  display_name: string;
+  tier: DirectUserTier | "owner";
+  tokens_today: number;
+  tokens_month: number;
+  identities: {
+    channel_ref: string;
+    adapter_id: string;
+    platform_user_id: string;
+    nickname_cache: string;
+  }[];
+  sessions: {
+    id: string;
+    channel_ref: string;
+    title: string;
+    number: number;
+    active: number;
+    last_message_at: number;
+  }[];
+}
+
 export interface Settings {
   providers: ProviderConfig[];
   models: ModelConfig[];
@@ -623,6 +653,7 @@ export interface Settings {
   agent_split: boolean;
   agent_chat_handoff: boolean;
   adapters: AdapterConfig[];
+  dm_access: DmAccess;
   subagents: SubagentConfig[];
   plugins: PluginConfig[];
   skills: SkillsConfig;

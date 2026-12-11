@@ -5,11 +5,12 @@ import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 
+from shiritaibot.adapters.dm import register_dm, rejection_text, save_inbox, thread_context
 from shiritaibot.adapters.feishu_transport import FeishuInbound, FeishuSendError, FeishuTransport
 from shiritaibot.agent.commands import builtin_slash
 from shiritaibot.api.event import MessageEvent
 from shiritaibot.config import AdapterConfig, ConfigService
-from shiritaibot.core import ApprovalPort, Context, PublicError, RuntimePort, now
+from shiritaibot.core import ApprovalPort, Context, PublicError, RuntimePort, now, uid
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import Text, t, use_locale
@@ -52,6 +53,7 @@ class Feishu:
         active_context: Callable[[Context], bool] | None = None,
     ) -> None:
         self.config, self.vault, self.store = config, vault, store
+        self.dm = getattr(store, "dm", None)
         self.runtime, self.permissions, self.reply, self.hooks = runtime, permissions, reply, hooks
         self.settings = settings
         self.active_context = active_context
@@ -60,6 +62,7 @@ class Feishu:
         self.events: asyncio.Queue[FeishuInbound] = asyncio.Queue(maxsize=256)
         self.connection_issue = ""
         self.owner_candidate = ""
+        self.reject_until: dict[str, float] = {}
 
     @property
     def status(self) -> str:
@@ -115,7 +118,7 @@ class Feishu:
         if (
             message.app_id != self.config.app_id
             or message.sender_type != "user"
-            or message.message_type not in {"text", "merge_forward"}
+            or message.message_type not in {"text", "merge_forward", "file", "image"}
             or not re.fullmatch(r"ou_[A-Za-z0-9]+", message.sender_id)
             or message.sender_id == self.self_id
             or not message.message_id
@@ -125,7 +128,8 @@ class Feishu:
         if message.chat_type == "p2p":
             if not self.config.owner_id:
                 self.owner_candidate = message.sender_id
-            if message.sender_id != self.config.owner_id:
+            if (not self.settings.value.dm_allowed(self.config, message.sender_id)
+                    and not self.settings.value.dm_access.reject_reply):
                 return
         elif message.chat_type == "group":
             if message.chat_id not in self.config.groups:
@@ -170,29 +174,38 @@ class Feishu:
         cfg = self.config
         if message.chat_type == "group":
             return f"group:{cfg.id}:{cfg.feishu_binding}/{message.chat_id}"
-        return cfg.owner_session()
+        return cfg.session(message.sender_id)
 
     async def receive(self, message: FeishuInbound) -> None:
         # Replies sent before the agent runs (approvals, plugin commands) use the chat's
         # /lang language, as the agent's own replies do.
-        locale, _ = await self.runtime.session_locale(self.session_of(message))
+        channel = self.session_of(message)
+        identity = await self.store.dm.for_channel(channel) if self.dm is not None and message.chat_type == "p2p" else {}
+        locale, _ = await self.runtime.session_locale(identity.get("active_session", channel))
         with use_locale(locale):
             await self._receive(message)
 
     async def _receive(self, message: FeishuInbound) -> None:
         cfg = self.config
         group = message.chat_type == "group"
-        session = self.session_of(message)
+        settings = self.settings.value
+        channel = self.session_of(message)
+        owner = not group and message.sender_id == cfg.owner_id
+        if not group and not settings.dm_allowed(cfg, message.sender_id):
+            text = rejection_text(self.reject_until, settings.dm_access.reject_reply, channel, message.sender_id)
+            if text and self.transport:
+                await self.transport.send_text(text, open_id=message.sender_id)
+            return
         text = message.text.strip()
         prefix = self.wake_prefix(text) if group else ""
         mentioned_command = text.startswith("/") and self.self_id in message.mentions
         ctx = Context(
-            session,
+            channel,
             message.sender_id,
-            "chat" if group else "agent",
-            not group,
+            "agent" if owner else "chat",
+            owner,
             group,
-            memory_profile=self.settings.value.session_memory(session)
+            memory_profile=settings.session_memory(channel)
             if self.settings
             else ("default" if group else cfg.memory_profile),
         )
@@ -201,6 +214,16 @@ class Feishu:
             "INSERT OR IGNORE INTO seen_messages VALUES(?,?)", (event_id, now().timestamp())
         ):
             return
+        session = channel
+        if not group:
+            identity, first = await register_dm(self.store, settings, cfg, message.sender_id)
+            if identity.get("tier") == "blocked":
+                return
+            if identity:
+                ctx = thread_context(ctx, identity)
+                session = ctx.session
+            if first and not owner and settings.dm_access.welcome_message:
+                await self.reply(session, settings.dm_access.welcome_message)
         if self.active_context is not None and not self.active_context(ctx):
             return
         if observer := getattr(self.hooks, "watch_message", None):
@@ -214,6 +237,27 @@ class Feishu:
                 await self.transport.read_forward(message.message_id)
                 if self.transport else t("markers.forward", id=message.message_id)
             )
+        if not group and message.message_type in {"image", "file"} and self.transport and self.dm is not None:
+            if settings.private_require_keyword:
+                return
+            from shiritaibot.llm.media import MAX_DOWNLOAD_BYTES, cache_image, sniff
+
+            try:
+                data = await self.transport.read_attachment(message)
+                if data and len(data) <= MAX_DOWNLOAD_BYTES:
+                    key = uid()
+                    mime = sniff(data) if message.message_type == "image" else None
+                    filename = message.attachment_name or ("image." + mime.split("/")[-1] if mime else "attachment")
+                    path = await asyncio.to_thread(save_inbox, self.dm.workspace(ctx), key, filename, data)
+                    forward = t("commands.dm.attachment", path=path)
+                    if mime:
+                        await asyncio.to_thread(cache_image, self.store.home / "media" / key, data)
+                        await self.store.put("qq_file", key, {"data": {}}, session)
+                        forward += "\n" + t("markers.imageRef", ref=key, name=filename)
+            except (OSError, TimeoutError, PublicError) as exc:
+                self.log.warning(Text("adapters.feishu.log.messageFailed", name=describe_error(exc)))
+            if not forward:
+                forward = t("commands.dm.attachmentUnavailable")
         if group and cfg.feishu_group_context:
             seq = await self.store.record_group(
                 session,
@@ -234,7 +278,7 @@ class Feishu:
                 rest.startswith("/")
                 or rest.lower() in STOP_WORDS
                 or _match_approval(rest) is not None
-                or self.permissions.menu.accepts(session, rest)
+                or self.permissions.menu.accepts(channel, rest)
             ):
                 text = rest
         if not group and (matched := _match_approval(text)) is not None:
@@ -245,7 +289,7 @@ class Feishu:
             except PublicError as exc:
                 await self.reply(session, str(exc))
             return
-        if not group and await self.permissions.menu.reply(session, text, approver=ctx):
+        if not group and await self.permissions.menu.reply(channel, text, approver=ctx):
             return
         if (
             not group
@@ -265,7 +309,7 @@ class Feishu:
             adapter=cfg.id,
             group_id=message.chat_id if group else "",
             message_id=message.message_id,
-            is_owner=not group,
+            is_owner=owner, user_id=ctx.user_id, user_tier=ctx.user_tier, channel_ref=channel,
         )
         if group and not (prefix or mentioned_command):
             if not self.group_command_allowed(message):
@@ -287,7 +331,7 @@ class Feishu:
             and (
                 recipient in self.config.groups
                 if kind == "group"
-                else kind == "private" and recipient == self.config.owner_id
+                else kind == "private" and self.settings.value.dm_allowed(self.config, recipient)
             )
         )
 
@@ -311,7 +355,10 @@ class Feishu:
         )
 
     async def send_owner_file(self, name: str, data: bytes) -> dict:
+        return await self.send_file(self.config.owner_id, name, data)
+
+    async def send_file(self, actor: str, name: str, data: bytes) -> dict:
         transport = self.transport
-        if transport is None or not self.config.owner_id:
+        if transport is None or not self.settings.value.dm_allowed(self.config, actor):
             raise FeishuSendError("not_connected", uncertain=False)
-        return await transport.send_file(name, data, open_id=self.config.owner_id)
+        return await transport.send_file(name, data, open_id=actor)

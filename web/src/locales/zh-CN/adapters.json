@@ -1,4 +1,37 @@
 {
+  "dm": {
+    "title": "用户",
+    "intro": "管理私聊接入、用户档位和会话。",
+    "access": "私聊接入",
+    "mode": "接入策略",
+    "modeHelp": "好友模式使用 OneBot 好友列表和 QQ 官方好友事件。飞书在此模式下使用白名单。",
+    "defaultTier": "默认档位",
+    "autoFriends": "自动启用新好友",
+    "welcome_message": "欢迎语",
+    "reject_reply": "拒绝接入提示",
+    "modes": {
+      "legacy": "沿用渠道设置",
+      "owner_only": "仅主人",
+      "allowlist": "白名单",
+      "friends": "好友",
+      "open": "开放"
+    },
+    "tiers": {
+      "owner": "主人",
+      "standard": "标准",
+      "trusted": "受信任",
+      "guest": "访客",
+      "blocked": "已封禁"
+    },
+    "tier": "档位",
+    "identities": "绑定账号",
+    "usage": "Token 用量",
+    "tokens": "今日 {{today}} · 本月 {{month}}",
+    "sessions": "会话（{{count}}）",
+    "untitled": "会话 {{number}}",
+    "active": "当前会话",
+    "empty": "暂无私聊用户"
+  },
   "callbackPath": "回调路径",
   "loadingConnections": "读取连接状态",
   "status": {

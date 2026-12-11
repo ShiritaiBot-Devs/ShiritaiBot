@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import os
 import re
+import stat
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -13,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from shiritaibot.adapters.dm import attachment_name
 from shiritaibot.adapters.onebot11 import (
     OneBot,
     describe,
@@ -123,7 +126,7 @@ async def qq_file_source(bot: OneBot, group_id: str, data: dict) -> str | bytes:
     raise PublicError("tools.qq.noDownload")
 
 
-async def download_qq_file(app, session: str, ref: str) -> dict:
+async def download_qq_file(app, session: str, ref: str, *, friend: bool = False) -> dict:
     """Fetch a session-bound QQ file reference into the session's download folder."""
     ref = ref.strip()
     # The model can copy the filename along with the ID from the attachment marker.
@@ -135,21 +138,32 @@ async def download_qq_file(app, session: str, ref: str) -> dict:
         raise PublicError("tools.qq.fileRefMissing")
     if row["scope"] != session:
         raise PublicError("tools.qq.fileRefOtherSession")
+    thread = await app.store.dm.session(session) if session.startswith("sess:") else {}
+    channel = thread.get("channel_ref", session)
     bot = app.adapters.instances.get(row["adapter"])
     data = row["data"]
-    if isinstance(bot, QQOfficial) and is_qq_official_session(session):
-        if not app.config.value.active_qq_official_session(session):
+    cached = app.home / "media" / ref
+    source = None
+    if await asyncio.to_thread(cached.is_file):
+        source = await asyncio.to_thread(cached.read_bytes)
+    if source is not None:
+        if len(source) > MAX_DOWNLOAD:
+            raise PublicError("tools.qq.fileTooLarge50")
+    elif isinstance(bot, QQOfficial) and is_qq_official_session(channel):
+        if not app.config.value.active_qq_official_session(channel, friend=friend):
             raise PublicError("tools.qq.adapterUnavailable")
         source = cdn_url(data.get("url"))
         if not source:
             raise PublicError("tools.qq.fileNoSource")
-    elif isinstance(bot, OneBot) and not is_qq_official_session(session):
+    elif isinstance(bot, OneBot) and not is_qq_official_session(channel):
         source = await qq_file_source(bot, row["group_id"], data)
     else:
         raise PublicError("tools.qq.adapterUnavailable")
     # Land downloads inside the session workspace so sandboxed main-loop
     # sessions (which mount only their workspace) can read them directly.
     folder = session_dir(app.home, "workspaces", session) / "downloads"
+    if folder.resolve() != folder.absolute():
+        raise PublicError("tools.workspaceRedirected")
     await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
     stream = await asyncio.to_thread(
         tempfile.NamedTemporaryFile, dir=folder, suffix=".part", delete=False
@@ -174,7 +188,9 @@ async def download_qq_file(app, session: str, ref: str) -> dict:
                             await asyncio.to_thread(stream.write, chunk)
         finally:
             await asyncio.to_thread(stream.close)
-        target = folder / digest.hexdigest()
+        name = str(data.get("name") or data.get("file") or "file")
+        safe_name = attachment_name(name)
+        target = folder / f"{digest.hexdigest()[:16]}_{safe_name}"
         await asyncio.to_thread(temp.replace, target)
         return {
             "path": str(target),
@@ -210,10 +226,10 @@ def owner_only(ctx: Context) -> None:
 
 def qq_tools(app) -> list[Tool]:
     def qq_context(ctx: Context) -> bool:
-        return not is_feishu_session(ctx.session)
+        return not is_feishu_session(ctx.channel)
 
     def connected(ctx: Context) -> bool:
-        return qq_context(ctx) and not is_qq_official_session(ctx.session) and any(
+        return qq_context(ctx) and not is_qq_official_session(ctx.channel) and any(
             isinstance(bot, OneBot) and bot.status == "connected"
             for bot in app.adapters.instances.values()
         )
@@ -223,9 +239,9 @@ def qq_tools(app) -> list[Tool]:
 
     def own_chat(ctx: Context) -> tuple[str, str] | None:
         """The chat this session belongs to, as (private|group, id)."""
-        parts = ctx.session.split(":")
-        if is_qq_official_session(ctx.session):
-            if app.config.value.active_qq_official_session(ctx.session):
+        parts = ctx.channel.split(":")
+        if is_qq_official_session(ctx.channel):
+            if app.config.value.active_qq_official_session(ctx.channel, friend=ctx.dm_friend):
                 return parts[0], parts[2].rsplit("/", 1)[-1]
             return None
         if len(parts) == 3 and parts[0] in {"private", "group"} and re.fullmatch(r"[1-9][0-9]*", parts[2]):
@@ -241,8 +257,8 @@ def qq_tools(app) -> list[Tool]:
     def session_bot(ctx: Context) -> OneBot | QQOfficial | None:
         if own_chat(ctx) is None:
             return None
-        bot = app.adapters.instances.get(ctx.session.split(":")[1])
-        platform = QQOfficial if is_qq_official_session(ctx.session) else OneBot
+        bot = app.adapters.instances.get(ctx.channel.split(":")[1])
+        platform = QQOfficial if is_qq_official_session(ctx.channel) else OneBot
         return bot if isinstance(bot, platform) and bot.status == "connected" else None
 
     def chat_bot_for(ctx: Context) -> OneBot | QQOfficial:
@@ -276,7 +292,7 @@ def qq_tools(app) -> list[Tool]:
         owner_only(ctx)
         current = session_bot(ctx)
         use_official = official and (
-            is_qq_official_session(ctx.session)
+            is_qq_official_session(ctx.channel)
             or isinstance(app.adapters.instances.get(args.get("adapter", "")), QQOfficial)
             or (not args.get("adapter") and current is None and not connected(ctx))
         )
@@ -286,7 +302,7 @@ def qq_tools(app) -> list[Tool]:
         }
         adapter = args.get("adapter", "")
         if not adapter:
-            parts = ctx.session.split(":")
+            parts = ctx.channel.split(":")
             if len(parts) == 3 and parts[0] in {"private", "group"} and parts[1] in instances:
                 adapter = parts[1]
             else:
@@ -324,7 +340,7 @@ def qq_tools(app) -> list[Tool]:
         if scope is None or (
             target not in ("current", scope[0])
             or ("id" in args and str(args["id"]) != scope[1])
-            or ("adapter" in args and args["adapter"] != ctx.session.split(":")[1])
+            or ("adapter" in args and args["adapter"] != ctx.channel.split(":")[1])
         ):
             raise PublicError("tools.qq.sendToOwnPrivate" if sending else "tools.qq.readOwnChat")
         bot = chat_bot_for(ctx)
@@ -358,24 +374,39 @@ def qq_tools(app) -> list[Tool]:
         zone = ZoneInfo(app.config.value.proactive.timezone)
         return datetime.fromtimestamp(int(value), zone).isoformat(timespec="seconds")
 
+    def read_send_file(path: Path, *, private: bool) -> bytes:
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+        with os.fdopen(os.open(path, flags), "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or (private and info.st_nlink != 1):
+                raise PublicError("tools.qq.sendSessionPathDenied")
+            data = stream.read(MAX_UPLOAD + 1)
+            if len(data) > MAX_UPLOAD:
+                raise PublicError("tools.qq.fileTooLarge30")
+            return data
+
     async def local_file(ctx: Context, value: str) -> tuple[Path, bytes]:
         roots = [
             session_dir(app.home, "workspaces", ctx.session),
-            session_dir(app.home, "files", ctx.session),  # legacy downloads
+            session_dir(app.home, "files", ctx.session),
         ]
         if owner_agent(ctx):
             roots.append(app.home / "plugin_data")
+        else:
+            roots = [root for root in roots if root.resolve() == root.absolute()]
+            if not roots:
+                raise PublicError("tools.qq.sendSessionPathDenied")
         path = Path(value)
         path = (path if path.is_absolute() else roots[0] / path).resolve()
         if not any(path.is_relative_to(root.resolve()) for root in roots):
             raise PublicError("tools.qq.sendPathDenied" if owner_agent(ctx) else "tools.qq.sendSessionPathDenied")
         if is_sensitive(app.home, path):
             raise PublicError("tools.qq.sensitiveFile")
-        if not await asyncio.to_thread(path.is_file):
-            raise PublicError("tools.qq.fileMissing")
-        if (await asyncio.to_thread(path.stat)).st_size > MAX_UPLOAD:
-            raise PublicError("tools.qq.fileTooLarge30")
-        return path, await asyncio.to_thread(path.read_bytes)
+        try:
+            content = await asyncio.to_thread(read_send_file, path, private=not owner_agent(ctx))
+        except OSError:
+            raise PublicError("tools.qq.fileMissing") from None
+        return path, content
 
     async def media(ctx: Context, value: str) -> str:
         if value.startswith("https://"):
@@ -642,7 +673,7 @@ def qq_tools(app) -> list[Tool]:
         row = await app.store.get("qq_request", args["request"])
         if not row:
             raise PublicError("tools.qq.requestMissing")
-        official = is_qq_official_session(ctx.session)
+        official = is_qq_official_session(ctx.channel)
         if official != bool(row.get("app_id")):
             raise PublicError("tools.qq.requestMissing")
         if official:
@@ -849,7 +880,12 @@ def qq_tools(app) -> list[Tool]:
         return {"message_id": receipt.get("message_id")}
 
     async def file_download(ctx, args):
-        return await download_qq_file(app, ctx.session, args["ref"])
+        result = await download_qq_file(app, ctx.session, args["ref"], friend=ctx.dm_friend)
+        if not ctx.owner:
+            result["path"] = Path(result["path"]).relative_to(
+                session_dir(app.home, "workspaces", ctx.session)
+            ).as_posix()
+        return result
 
     group_id = {"group_id": ID}
     member = {"group_id": ID, "user_id": ID}
@@ -905,6 +941,7 @@ def qq_tools(app) -> list[Tool]:
             ),
             file_send,
             risk="sensitive",
+            boundary="workspace",
             chat=True,
             timeout=180,
             available=can_send_to_chat,
@@ -1194,6 +1231,7 @@ def qq_tools(app) -> list[Tool]:
             schema({"ref": {**TEXT, "description": "tools.qq.param.fileRef"}}, ["ref"]),
             file_download,
             risk="normal",
+            boundary="workspace",
             chat=True,
             timeout=180,
             category="qq",

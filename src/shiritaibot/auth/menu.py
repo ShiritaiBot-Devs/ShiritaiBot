@@ -133,6 +133,8 @@ class Request:
     reason: str = ""
     reason_task: asyncio.Task | None = None
     assessment: ActionAssessment | None = None
+    title: str = ""
+    boundary: str = "system"
 
 
 @dataclass
@@ -159,13 +161,17 @@ class ApprovalMenu:
         key: str,
         *,
         assessment: ActionAssessment | None = None,
+        target: str | None = None,
+        title: str = "",
+        boundary: str = "system",
     ) -> None:
-        target = self.permissions.approval_target(ctx)
+        if target is None:
+            target = self.permissions.approval_target(ctx)
         if target:
             chat = self.chats.get(target)
             if chat is None:
-                chat = self.chats[target] = _ChatMenu(self.permissions, target)
-            chat.submit(ctx, tool, args, key, assessment=assessment)
+                chat = self.chats[target] = _ChatMenu(self.permissions, target, workspace=boundary == "workspace")
+            chat.submit(ctx, tool, args, key, assessment=assessment, title=title, boundary=boundary)
 
     def settled(self, key: str) -> None:
         for chat in self.chats.values():
@@ -187,11 +193,13 @@ class ApprovalMenu:
     ) -> bool:
         chat = self.chats.get(session)
         caps = self.permissions.caps(session)
+        if chat is not None and chat.workspace and (approver is None or approver.channel != session):
+            return False
         if chat is None or (
-            caps.require_verified_approver
+            not chat.workspace and caps.require_verified_approver
             and (
                 approver is None
-                or approver.session != session
+                or approver.channel != session
                 or not self.permissions.can_review(session, approver)
             )
         ):
@@ -199,7 +207,7 @@ class ApprovalMenu:
         return await chat.reply(text, approver)
 
     async def reconfigured(self) -> None:
-        stale = [target for target in self.chats if not self.permissions.approval_target_current(target)]
+        stale = [target for target, chat in self.chats.items() if not chat._current()]
         await self._close(stale)
 
     async def close(self) -> None:
@@ -214,9 +222,10 @@ class ApprovalMenu:
 
 class _ChatMenu:
 
-    def __init__(self, permissions: Permissions, target: str):
+    def __init__(self, permissions: Permissions, target: str, *, workspace: bool = False):
         self.permissions = permissions
         self.target = target
+        self.workspace = workspace
         self.closed = False
         self.batch: Batch | None = None
         self.queue: list[Request] = []
@@ -238,7 +247,10 @@ class _ChatMenu:
                 if prompt and self.batch and self.permissions.caps(self.target).bind_batch_id
                 else ""
             )
-            await self.permissions.notify(text, session=self.target, batch_id=batch_id)
+            if self.workspace:
+                await self.permissions.notify(text, session=self.target, batch_id=batch_id, user_delivery=True)
+            else:
+                await self.permissions.notify(text, session=self.target, batch_id=batch_id)
 
     def submit(
         self,
@@ -248,13 +260,15 @@ class _ChatMenu:
         key: str,
         *,
         assessment: ActionAssessment | None = None,
+        title: str = "",
+        boundary: str = "system",
     ) -> None:
         # 优先采用工具 assess() 产出的 0-token 摘要，未提供时再回落到通用规则摘要。
         summary = (
             assessment.summary if assessment and assessment.summary else ""
         ) or deterministic_summary(tool, args)
         reason = t("approvals.menu.todo", summary=summary) if summary else ""
-        req = Request(key=key, ctx=ctx, tool=tool, args=args, reason=reason, assessment=assessment)
+        req = Request(key=key, ctx=ctx, tool=tool, args=args, reason=reason, assessment=assessment, title=title, boundary=boundary)
         if self.batch is not None:
             self.queue.append(req)
             return
@@ -315,7 +329,7 @@ class _ChatMenu:
         return 1 <= number <= 3
 
     def _current(self) -> bool:
-        return not self.closed and self.permissions.approval_target_current(self.target)
+        return not self.closed and (self.workspace or self.permissions.approval_target_current(self.target))
 
     def accepts(self, text: str) -> bool:
         parsed = self._parse_reply(text)
@@ -668,9 +682,10 @@ class _ChatMenu:
 
     def _can_grant(self, req: Request) -> bool:
         if (
-            req.ctx.background
+            req.boundary == "workspace"
+            or req.ctx.background
             or req.ctx.require_manual_approval
-            or not self.permissions.caps(req.ctx.session).can_grant_permanent
+            or not self.permissions.caps(req.ctx.channel).can_grant_permanent
         ):
             return False
         if req.assessment and req.assessment.sensitive_guard:
@@ -690,8 +705,13 @@ class _ChatMenu:
         """当调用具备安全规则授权资格时，返回 (action_prefix, 展示名称)。"""
         return self.permissions.rule_grant_target(req.tool.name, req.assessment)
 
+    def _source(self, req: Request) -> str:
+        return t("commands.dm.source", name=brief(req.ctx.actor_name or req.ctx.actor, 80),
+                 channel=req.ctx.channel, title=req.title or t("commands.dm.untitled"))
+
     def _single_text(self, req: Request) -> str:
         lines = [
+            *([self._source(req)] if req.ctx.user_id and not req.ctx.owner else []),
             t("approvals.menu.needsConfirm", name=req.tool.name),
             *(req.reason or self._fallback(req)).splitlines(),
             t("approvals.menu.args", brief=brief(canonical(req.args), 300)),
@@ -715,7 +735,7 @@ class _ChatMenu:
                 lines.append(t("approvals.menu.option.always", name=req.tool.name, warning=warning))
         elif req.ctx.require_manual_approval:
             lines.append(t("approvals.menu.option.perCall"))
-        elif self.permissions.caps(req.ctx.session).can_grant_permanent:
+        elif self.permissions.caps(req.ctx.channel).can_grant_permanent:
             if (
                 req.assessment
                 and req.assessment.destructive_guard
@@ -751,6 +771,7 @@ class _ChatMenu:
                     detail=t(RISK_LABELS.get(req.tool.risk, req.tool.risk)),
                 )
                 + f" — {brief(summary, 48)}"
+                + (f" · {self._source(req)}" if req.ctx.user_id and not req.ctx.owner else "")
             )
         lines += [t("approvals.menu.replyNumber"), t("approvals.menu.batch.allowAll"), t("approvals.menu.batch.denyAll"), t("approvals.menu.batch.details")]
         return "\n".join(lines)

@@ -161,21 +161,25 @@ class PluginManager:
 
         await self._edit_plugins(update, await self.schemas())
 
-    def child_env(self) -> dict[str, str] | None:
+    def child_env(self, ctx=None) -> dict[str, str] | None:
         """Environment for model-driven child processes; None inherits the host unchanged."""
-        if not any(self.process_env.values()):
+        if (ctx is not None and not ctx.owner) or not any(self.process_env.values()):
             return None
         env = dict(os.environ)
         for values in self.process_env.values():
             env.update(values)
         return env
 
-    def subagent_notes(self) -> str:
+    def subagent_notes(self, ctx=None) -> str:
         """Plugin instructions appended to new subagent prompts; empty when there are none."""
+        if ctx is not None and not ctx.owner:
+            return ""
         notes = [note for values in self.subagent_note_map.values() for note in values]
         return "".join(f"\n\n---\n{note}" for note in notes)
 
-    def filter_shell(self, command: str) -> str:
+    def filter_shell(self, command: str, ctx=None) -> str:
+        if ctx is not None and not ctx.owner:
+            return command
         for key, filters in list(self.shell_filters.items()):
             for rewrite in filters:
                 try:
@@ -517,6 +521,8 @@ class PluginManager:
                 return notified
 
             for tool in context.tools:
+                if not metadata.get("multi_user") and tool.visibility in {"any", "owner_any"}:
+                    tool.visibility = "owner_private"
                 tool.handler = guard(tool.handler)
                 self.registry.add(tool)
             channels = [guard(handler) for handler in context.notifiers] + [

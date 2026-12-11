@@ -16,6 +16,7 @@ import {
   Radio,
   Settings,
   ShieldCheck,
+  Users,
 } from "lucide-react";
 import { pageFromHash, type PageId } from "../navigation";
 import type { LucideIcon } from "lucide-react";
@@ -61,6 +62,7 @@ export const settingsSections = [
     pages: [
       "models",
       "channels",
+      "users",
       "capabilities",
       "agents",
       "plugins",
@@ -86,6 +88,7 @@ export const settingsGroups: WorkspaceGroup[] = [
     entries: [["settings/persona", "settings"]],
   },
   { id: "models", icon: Bot, entries: [["settings/models", "models"]] },
+  { id: "users", icon: Users, entries: [["settings/users", "users"]] },
   { id: "channels", icon: Cable, entries: [["settings/channels", "adapters"]] },
   {
     id: "capabilities",

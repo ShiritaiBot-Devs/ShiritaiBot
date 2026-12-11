@@ -17,7 +17,7 @@ def meme_tools(app) -> list[Tool]:
 
     def available(ctx) -> bool:
         cfg = app.config.value
-        return cfg.meme.enabled and not is_feishu_session(ctx.session)
+        return cfg.meme.enabled and not is_feishu_session(ctx.channel)
 
     async def meme_search(ctx, args):
         results = await core.search(args["query"], args.get("category", ""), args.get("limit", 5))
@@ -38,6 +38,8 @@ def meme_tools(app) -> list[Tool]:
         }
 
     async def meme_save(ctx, args):
+        if not ctx.owner or ctx.group:
+            raise PublicError("commands.ownerPrivateOnly")
         record = await app.store.get("qq_file", args["ref"])
         if not record or record["scope"] != ctx.session:
             raise PublicError("memes.tools.refOtherSession")
@@ -99,6 +101,7 @@ def meme_tools(app) -> list[Tool]:
             ),
             meme_save,
             risk="normal",
+            visibility="owner_private",
             chat=True,
             category="meme",
             available=available,

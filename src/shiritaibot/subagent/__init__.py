@@ -350,9 +350,9 @@ class SubagentManager:
         self.goals: Goals | None = None
         self.semaphore = asyncio.Semaphore(3)
         # Environment for child CLIs (plugin-provided git identity); None inherits the host.
-        self.env: Callable[[], dict[str, str] | None] = lambda: None
+        self.env: Callable[[Context | None], dict[str, str] | None] = lambda _ctx: None
         # Plugin instructions for fresh runs (e.g. commit trailers); empty string for none.
-        self.notes: Callable[[], str] = lambda: ""
+        self.notes: Callable[..., str] = lambda _ctx=None: ""
 
     def instances(self) -> list[dict]:
         """Describe enabled instances from live config without exposing CLI arguments."""
@@ -372,8 +372,8 @@ class SubagentManager:
             if instance.enabled
         ]
 
-    def child_env(self, config) -> dict[str, str] | None:
-        base = self.env()
+    def child_env(self, config, ctx: Context | None = None) -> dict[str, str] | None:
+        base = self.env(ctx)
         if not config.proxy:
             return base
         env = dict(os.environ if base is None else base)
@@ -438,6 +438,9 @@ class SubagentManager:
             "group": ctx.group,
             "background": ctx.background,
             "memory_profile": ctx.memory_profile,
+            "channel_ref": ctx.channel_ref,
+            "user_id": ctx.user_id,
+            "user_tier": ctx.user_tier,
             "allowed_tools": ctx.allowed_tools,
             "allowed_skills": ctx.allowed_skills,
             "require_manual_approval": ctx.require_manual_approval,
@@ -450,6 +453,8 @@ class SubagentManager:
             raise PublicError("subagent.queueFull")
         key = uid()
         workspace = self.home / "workspaces" / key
+        if ctx.user_id and ctx.channel_ref and config.kind == "shiritaibot":
+            workspace = self.store.dm.workspace(ctx) / "subtasks" / key
         await asyncio.to_thread(workspace.mkdir, parents=True, exist_ok=True)
         body = {
             "instance": instance,
@@ -507,6 +512,8 @@ class SubagentManager:
         }
         key = uid()
         workspace = self.home / "workspaces" / key
+        if ctx.user_id and ctx.channel_ref:
+            workspace = self.store.dm.workspace(ctx) / "subtasks" / key
         await asyncio.to_thread(workspace.mkdir, parents=True, exist_ok=True)
         body = {
             "instance": label,
@@ -594,13 +601,15 @@ class SubagentManager:
                     if self.native is None:
                         raise PublicError("subagent.runnerMissing")
                     summary = await self.native.run(
-                        key, ctx, config, workspace, prompt, self.notes() + prompt_text("SUBAGENT_UNATTENDED", marker=NEEDS_INPUT)
+                        key, ctx, config, workspace, prompt, self.notes(ctx) + prompt_text("SUBAGENT_UNATTENDED", marker=NEEDS_INPUT)
                     )
                     question = question_in(summary)
                     row.update(
                         status="needs_input" if question else "completed", result=clip(summary)
                     )
                 else:
+                    if not ctx.owner or ctx.group:
+                        raise PublicError("commands.ownerPrivateOnly")
                     question = await self.run_cli(row, config, workspace, prompt, resume)
                 if row["status"] == "needs_input" and question:
                     row["question"] = question[:2000]
