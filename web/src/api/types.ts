@@ -754,7 +754,9 @@ export interface Statistics {
   buckets: TokenBucket[];
   start: string;
   end: string;
-  totals: Omit<TokenBucket, "hour" | "models" | "model_performance">;
+  totals: Omit<TokenBucket, "hour" | "models" | "model_performance"> & {
+    cache_hit_rate: number | null;
+  };
   models: ModelUsage[];
   // Estimated spend of priced models, summed per currency.
   costs: Partial<Record<Currency, number>>;

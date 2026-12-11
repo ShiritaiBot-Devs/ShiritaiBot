@@ -189,11 +189,7 @@ export function UsageStatistics({
           {
             id: "cacheRate",
             icon: Database,
-            value: formatRate(
-              totals.input_tokens
-                ? totals.cached_tokens / totals.input_tokens
-                : null,
-            ),
+            value: formatRate(totals.cache_hit_rate),
           },
           {
             id: "cost",

@@ -186,6 +186,8 @@ async def statistics(
         args,
     )
     per_model: dict[str, dict] = {}
+    eligible_cached_tokens = 0
+    eligible_input_tokens = 0
     for row in rows:
         bucket = buckets[int((row["created"] + offset) // seconds) - first]
         data = json.loads(row["data"])
@@ -200,6 +202,9 @@ async def statistics(
             if data.get("model_label"):
                 entry["model_label"] = data["model_label"]
             counted = tokens(data.get("usage") or {}, data.get("protocol", ""))
+            if data.get("protocol") != "systemone" and data.get("route") != "light":
+                eligible_cached_tokens += counted["cached_tokens"]
+                eligible_input_tokens += counted["input_tokens"]
             # Legacy success-only records cannot establish the historical error rate.
             if data.get("status") in {"ok", "failed"}:
                 performance = bucket["model_performance"].setdefault(name, ModelPerformance())
@@ -250,7 +255,10 @@ async def statistics(
         "buckets": buckets,
         "start": datetime.fromtimestamp(start, timezone.utc).isoformat(),
         "end": datetime.fromtimestamp(end_stamp, timezone.utc).isoformat(),
-        "totals": {key: sum(bucket[key] for bucket in buckets) for key in fields},
+        "totals": {
+            **{key: sum(bucket[key] for bucket in buckets) for key in fields},
+            "cache_hit_rate": eligible_cached_tokens / eligible_input_tokens if eligible_input_tokens else None,
+        },
         "models": sorted(per_model.values(), key=lambda row: (-row["total_tokens"], row["model"])),
         "costs": costs,
     }

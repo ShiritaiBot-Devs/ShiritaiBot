@@ -742,7 +742,7 @@ class ProviderManager:
                     body.pop("stream_options", None)
         return await self._request(provider, "POST", base + path, json=body, headers=headers)
 
-    async def _record_call(self, model, protocol, status, usage=None, timing=None, *, scope=None):
+    async def _record_call(self, model, protocol, status, usage=None, timing=None, *, route, scope=None):
         charge = GOAL_USAGE.get()
         if charge is not None and usage:
             await charge(tokens(usage, protocol)["total_tokens"])
@@ -754,6 +754,7 @@ class ProviderManager:
                 "model_label": model.display_name,
                 "provider": model.provider,
                 "protocol": protocol,
+                "route": route,
                 "status": status,
                 "usage": usage or {},
                 "user_id": model_usage_user.get(),
@@ -990,6 +991,7 @@ class ProviderManager:
                     "ok",
                     reply.usage,
                     response.extensions.get("model_timing"),
+                    route=route,
                     scope=scope,
                 )
                 used = tokens(reply.usage or {}, protocol)["input_tokens"]
@@ -1026,7 +1028,7 @@ class ProviderManager:
                     on_text("")
                 if context_rejected(exc):
                     context_skipped = True
-                    await self._record_call(model, provider.protocol, "failed", scope=scope)
+                    await self._record_call(model, provider.protocol, "failed", route=route, scope=scope)
                     await self.store.activity("provider.context_limit", model.display_name)
                     continue
                 if subscription and (
@@ -1038,7 +1040,7 @@ class ProviderManager:
                 ):
                     self.subscriptions.mark_limit(provider.id)
                     subscription_error = t("llm.subscriptionLimit")
-                await self._record_call(model, provider.protocol, "failed", scope=scope)
+                await self._record_call(model, provider.protocol, "failed", route=route, scope=scope)
                 detail = failure(provider.id, exc)
                 # This summary can reach group chats; provider, model and endpoint stay in the log.
                 failures.append(describe_error(exc, limit=300, endpoint=False))
@@ -1131,7 +1133,7 @@ class ProviderManager:
             ):
                 raise ValueError("embedding count or dimensions mismatch")
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-            await self._record_call(model, "embedding", "failed")
+            await self._record_call(model, "embedding", "failed", route=route)
             log.warning(
                 Text("llm.log.embeddingFailed", display_name=model.display_name, failure=failure(provider.id, exc)),
                 route,
@@ -1139,7 +1141,7 @@ class ProviderManager:
             await self.store.activity("provider.failed", failure(provider.id, exc))
             self.record_failure(provider.id)
             raise PublicError("llm.embeddingFailed") from None
-        await self._record_call(model, "embedding", "ok", data.get("usage"))
+        await self._record_call(model, "embedding", "ok", data.get("usage"), route=route)
         return self.embedding_key(model), vectors
 
     async def decide(
@@ -1176,10 +1178,10 @@ class ProviderManager:
                 answers = data["answers"]
                 if not isinstance(answers, dict) or answers.keys() != questions.keys():
                     raise ValueError("incomplete answers")
-                await self._record_call(model, "systemone", "ok", data.get("usage"))
+                await self._record_call(model, "systemone", "ok", data.get("usage"), route=route)
                 return answers
             except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-                await self._record_call(model, "systemone", "failed")
+                await self._record_call(model, "systemone", "failed", route=route)
                 log.warning(
                     Text("llm.log.decisionFailed", display_name=model.display_name, failure=failure(provider.id, exc)), route
                 )

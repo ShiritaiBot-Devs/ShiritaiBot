@@ -20,7 +20,7 @@
   "toUsd": "Show costs in USD",
   "usdSelected": "Showing USD. Click to switch.",
   "cnySelected": "Showing CNY. Click to switch.",
-  "statsNote": "Period: {start} to {end}, trimmed to the actual range at both ends. Token counts are what providers report. History without a session, and calls such as connection tests, count as \"Unattributed sessions\". Cache hits: {cached} tokens (already included in input). Costs are estimated from each model's current prices and are only a guide: cache writes are charged at the input price, tiered pricing and free allowances aren't included, and deleted models or models without prices aren't counted. Messages are the stored user messages and final replies, including slash commands but not tool results or internal handoffs. Requests that didn't report usage aren't estimated.",
+  "statsNote": "Period: {start} to {end}, trimmed to the actual range at both ends. Token counts are what providers report. History without a session, and calls such as connection tests, count as \"Unattributed sessions\". Across all calls, {cached} input tokens were cache hits. The overall cache hit rate excludes calls using the systemone protocol or recorded on the light route. Costs are estimated from each model's current prices and are only a guide: cache writes are charged at the input price, tiered pricing and free allowances aren't included, and deleted models or models without prices aren't counted. Messages are the stored user messages and final replies, including slash commands but not tool results or internal handoffs. Requests that didn't report usage aren't estimated.",
   "loadingStats": "Loading statistics…",
   "assistantReplies": "Assistant replies",
   "userMessages": "User messages",
