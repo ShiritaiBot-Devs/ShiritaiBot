@@ -280,3 +280,28 @@ def test_background_owner_session_has_no_current_chat(tmp_path):
     bot.call.assert_awaited_once_with("send_private_msg", {"user_id": 615592777, "message": [
         {"type": "text", "data": {"text": "hi"}},
     ]})
+
+
+def test_private_send_with_images_keeps_the_media_helper(tmp_path):
+    """A local var named media used to shadow the module helper on the OneBot path."""
+    app, bot, tools = _app(tmp_path)
+    ctx = _friend_ctx()
+    workspace = session_dir(app.home, "workspaces", ctx.session)
+    workspace.mkdir(parents=True)
+    (workspace / "shot.png").write_bytes(b"png")
+    bot.call.return_value = _msg()
+
+    result = asyncio.run(
+        tools["qq_message_send"].handler(ctx, {"text": "看图", "images": ["shot.png"]})
+    )
+    assert result["message_id"] == 1
+    bot.call.assert_awaited_once_with(
+        "send_private_msg",
+        {
+            "user_id": int(FRIEND),
+            "message": [
+                {"type": "text", "data": {"text": "看图"}},
+                {"type": "image", "data": {"file": "base64://cG5n"}},
+            ],
+        },
+    )
