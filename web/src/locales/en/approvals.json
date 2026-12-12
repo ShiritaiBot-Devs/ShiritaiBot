@@ -78,9 +78,10 @@
     "custom": "Custom (risk levels below were changed)",
     "label": "Permission preset"
   },
+  "fullAccessHint": "Full access uses Agent mode and overrides tool restrictions, sensitive file protections and shell isolation. Choose another preset to configure these limits.",
   "guardDestructive": {
     "label": "Guard destructive shell commands",
-    "help": "When on (off by default under the Full access preset, on for every other preset), common destructive shell commands (rm -rf, git push -f, sudo, curl|sh) still require manual confirmation even if shell is set to allow or auto."
+    "help": "Other presets request manual approval for destructive commands by default. Full access always turns this guard off."
   },
   "sandbox": {
     "help": "When on, only this session's directory and temporary directories are writable. Requires Linux and bubblewrap.",

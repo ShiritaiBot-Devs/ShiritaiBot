@@ -475,11 +475,9 @@ export interface PolicyRule {
 }
 
 export interface ToolPolicy {
+  access_version?: 2;
   risks: RiskPolicy;
-  /**
-   * 命中高危破坏性 shell 指令时是否强制单次人工确认。preset 跟随预设：完全放行默认关闭，
-   * 其余默认开启；on / off 为显式设置。生效值用 guardDestructive() 计算。
-   */
+  /** 完全放行时始终关闭。其他预设默认开启。 */
   guard_destructive?: "preset" | "on" | "off";
   /** 按分组覆盖权限（支持内置分类、plugin:<id>、mcp:<server> 及 mcp/plugin 总分组）。 */
   categories?: Record<string, ToolPermission>;
