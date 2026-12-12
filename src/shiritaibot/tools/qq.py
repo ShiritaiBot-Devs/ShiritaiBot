@@ -26,12 +26,9 @@ from shiritaibot.adapters.onebot11 import (
     segments,
 )
 from shiritaibot.adapters.qq_official import OPEN_ID, QQ_TEXT_LIMIT, QQOfficial, cdn_url
-from shiritaibot.auth.guards import (
-    HOME_INTERNAL_DIRS,
-    SENSITIVE_FILES,
-    is_sensitive_path,
-)
 from shiritaibot.auth.guards import SENSITIVE_DIRS as SENSITIVE_DIRS
+from shiritaibot.auth.guards import FileAccess
+from shiritaibot.auth.guards import is_sensitive as is_sensitive
 from shiritaibot.config import is_feishu_session, is_qq_official_session
 from shiritaibot.core import ActionAssessment, Context, PublicError, Tool, now
 from shiritaibot.core import session_dir as session_dir
@@ -202,25 +199,8 @@ async def download_qq_file(app, session: str, ref: str, *, friend: bool = False)
         await asyncio.to_thread(temp.unlink, missing_ok=True)
 
 
-def is_sensitive(home: Path, path: Path) -> bool:
-    """判断路径是否指向数据目录内部敏感文件，或系统级敏感文件/目录。"""
-    resolved_home = home.resolve()
-    resolved_path = path.resolve()
-    if resolved_path.is_relative_to(resolved_home):
-        parts = resolved_path.relative_to(resolved_home).parts
-        if parts and (
-            (len(parts) == 1 and parts[0].casefold() in SENSITIVE_FILES)
-            or parts[0].casefold() in HOME_INTERNAL_DIRS
-        ):
-            return True
-    # 上方已用 resolved_home 校验数据目录内部敏感文件，同时放行允许发送的 workspaces/files/plugin_data。
-    return bool(is_sensitive_path(resolved_path, home=None))
-
-
 def owner_only(ctx: Context) -> None:
-    # Acting as the bot account is the owner's capability, never a chat member's. Groups
-    # qualify only once their session policy runs in Agent mode; per-tool policy still applies.
-    if not ctx.owner or ctx.mode != "agent":
+    if not ctx.full_access and (not ctx.owner or ctx.mode != "agent"):
         raise PublicError("tools.qq.ownerAgentOnly")
 
 
@@ -235,7 +215,7 @@ def qq_tools(app) -> list[Tool]:
         )
 
     def owner_agent(ctx: Context) -> bool:
-        return ctx.owner and ctx.mode == "agent"
+        return ctx.full_access or (ctx.owner and ctx.mode == "agent")
 
     def own_chat(ctx: Context) -> tuple[str, str] | None:
         """The chat this session belongs to, as (private|group, id)."""
@@ -398,9 +378,10 @@ def qq_tools(app) -> list[Tool]:
                 raise PublicError("tools.qq.sendSessionPathDenied")
         path = Path(value)
         path = (path if path.is_absolute() else roots[0] / path).resolve()
-        if not any(path.is_relative_to(root.resolve()) for root in roots):
+        access = FileAccess(ctx.full_access)
+        if access.outside(path, roots):
             raise PublicError("tools.qq.sendPathDenied" if owner_agent(ctx) else "tools.qq.sendSessionPathDenied")
-        if is_sensitive(app.home, path):
+        if access.sensitive(app.home, path):
             raise PublicError("tools.qq.sensitiveFile")
         try:
             content = await asyncio.to_thread(read_send_file, path, private=not owner_agent(ctx))
@@ -881,7 +862,7 @@ def qq_tools(app) -> list[Tool]:
 
     async def file_download(ctx, args):
         result = await download_qq_file(app, ctx.session, args["ref"], friend=ctx.dm_friend)
-        if not ctx.owner:
+        if not (ctx.owner or ctx.full_access):
             result["path"] = Path(result["path"]).relative_to(
                 session_dir(app.home, "workspaces", ctx.session)
             ).as_posix()

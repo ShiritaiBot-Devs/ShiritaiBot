@@ -7,7 +7,7 @@ from pathlib import Path
 
 from shiritaibot.adapters.feishu import Feishu
 from shiritaibot.adapters.feishu_transport import FILE_SCOPE, FeishuSendError
-from shiritaibot.auth.guards import is_sensitive_relative
+from shiritaibot.auth.guards import FileAccess
 from shiritaibot.core import ActionAssessment, Context, PublicError, Tool, session_dir
 from shiritaibot.core.logs import brief
 from shiritaibot.i18n import t
@@ -16,22 +16,22 @@ from shiritaibot.tools import schema
 MAX_FILE_SIZE = 30 * 1024 * 1024
 
 
-def read_workspace_file(workspace: Path, value: str) -> tuple[str, bytes]:
+def read_workspace_file(workspace: Path, value: str, access: FileAccess = FileAccess()) -> tuple[str, bytes]:
     try:
         root = workspace.resolve()
-        if workspace.absolute() != root:
+        if not access.full_access and workspace.absolute() != root:
             raise PublicError("tools.workspaceRedirected")
         raw = root / value
-        if not raw.is_relative_to(root) or is_sensitive_relative(raw.relative_to(root)):
+        if access.workspace_denied(root, raw):
             raise PublicError("tools.feishu.sendPathDenied")
         path = raw.resolve()
-        if not path.is_relative_to(root) or is_sensitive_relative(path.relative_to(root)):
+        if access.workspace_denied(root, path):
             raise PublicError("tools.feishu.sendPathDenied")
         flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(path, flags)
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not os.path.samestat(info, path.stat()):
+            if not stat.S_ISREG(info.st_mode) or (not access.full_access and info.st_nlink != 1) or not os.path.samestat(info, path.stat()):
                 raise PublicError("tools.feishu.notAFile")
             if info.st_size > MAX_FILE_SIZE:
                 raise PublicError("tools.feishu.fileTooLarge30")
@@ -59,7 +59,7 @@ def feishu_file_tool(app) -> Tool:
 
     async def send_file(ctx: Context, args: dict) -> dict:
         workspace = session_dir(app.home, "workspaces", ctx.session)
-        name, data = await asyncio.to_thread(read_workspace_file, workspace, args["path"])
+        name, data = await asyncio.to_thread(read_workspace_file, workspace, args["path"], FileAccess(ctx.full_access))
         bot = adapter_for(ctx)
         if bot is None:
             raise PublicError("tools.feishu.unavailable")

@@ -88,7 +88,7 @@
       "messageId": "QQ message ID",
       "adapter": "Optional OneBot instance ID",
       "image": "A local image path in the current session. The owner in Agent mode can also use HTTPS links or images in the plugin data folder.",
-      "file": "A relative path in the current workspace or a path returned by qq_file_download. The owner in Agent mode can also use an absolute path in the plugin data folder (plugin_data/...).",
+      "file": "A relative path in the current workspace or a path returned by qq_file_download. The owner in Agent mode can also use an absolute path in the plugin data folder (plugin_data/...). Full access permits other local paths.",
       "fileRef": "The 32-character hexadecimal QQ file reference ID. In a chat attachment marker, the ID is before the colon.",
       "wakeup": "Use official QQ private-chat re-engagement, subject to platform limits",
       "dualTarget": "Use a numeric OneBot ID or an official QQ OpenID."
@@ -199,7 +199,7 @@
     "recursion": "tool_call cannot invoke discovery or dispatch tools."
   },
   "fileRead": {
-    "description": "Read workspace text, images or documents, or list a directory. Page text by line number.",
+    "description": "Read text, images or documents, or list a directory. Relative paths use the workspace. Full access permits outside paths. Page text by line number.",
     "denied": "Only regular workspace files and directories are readable. Sensitive paths are blocked.",
     "tooLarge": "The file exceeds 20 MiB. Use shell to process it in sections.",
     "badImage": "Could not decode this image.",

@@ -1,4 +1,4 @@
-"""Read files inside the effective session workspace."""
+"""Read files relative to the effective session workspace."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from shiritaibot.auth.guards import WORKSPACE_PROTECTED_PARTS, is_sensitive_relative
+from shiritaibot.auth.guards import WORKSPACE_PROTECTED_PARTS, FileAccess, is_sensitive_relative
 from shiritaibot.core import ActionAssessment, PublicError, Tool, session_dir, uid
 from shiritaibot.core.logs import brief
 from shiritaibot.i18n import t
@@ -51,18 +51,18 @@ def page(text: str, start: int, end: int) -> dict:
     }
 
 
-def read(workspace: Path, args: dict, media: Path) -> tuple[dict, str | None]:
+def read(workspace: Path, args: dict, media: Path, access: FileAccess = FileAccess()) -> tuple[dict, str | None]:
     root = workspace.absolute()
-    if root.resolve() != root:
+    if not access.full_access and root.resolve() != root:
         raise PublicError("tools.workspaceRedirected")
     path = root / args["path"]
-    if not path.is_relative_to(root) or protected(path.relative_to(root)):
+    if access.workspace_denied(root, path):
         raise PublicError("tools.fileRead.denied")
     path = path.resolve()
-    if not path.is_relative_to(root) or protected(path.relative_to(root)):
+    if access.workspace_denied(root, path):
         raise PublicError("tools.fileRead.denied")
     result = {
-        "path": path.relative_to(root).as_posix(),
+        "path": (path.relative_to(root) if path.is_relative_to(root) else path).as_posix(),
         "total_lines": 0,
         "start_line": 0,
         "end_line": 0,
@@ -74,7 +74,7 @@ def read(workspace: Path, args: dict, media: Path) -> tuple[dict, str | None]:
         entries = []
         with os.scandir(path) as items:
             for item in items:
-                if protected(Path(item.name)) or item.is_symlink() or os.path.isjunction(item.path):
+                if not access.full_access and (protected(Path(item.name)) or item.is_symlink() or os.path.isjunction(item.path)):
                     continue
                 if len(entries) == 100:
                     result["truncated"] = True
@@ -98,7 +98,7 @@ def read(workspace: Path, args: dict, media: Path) -> tuple[dict, str | None]:
         info = os.fstat(stream.fileno())
         if (
             not stat.S_ISREG(info.st_mode)
-            or info.st_nlink > 1
+            or (not access.full_access and info.st_nlink > 1)
             or path.resolve() != path
             or not os.path.samestat(info, path.stat())
         ):
@@ -161,7 +161,7 @@ def file_read_tool(app) -> Tool:
         workspace = session_dir(app.home, "workspaces", ctx.session)
         media = app.store.home / "media"
         try:
-            result, key = await asyncio.to_thread(read, workspace, args, media)
+            result, key = await asyncio.to_thread(read, workspace, args, media, FileAccess(ctx.full_access))
         except (OSError, RuntimeError, ValueError):
             raise PublicError("tools.fileRead.unreadable") from None
         if key:

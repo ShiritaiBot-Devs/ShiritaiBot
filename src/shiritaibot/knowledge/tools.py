@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from shiritaibot.core import PublicError, Tool
+from shiritaibot.auth.guards import FileAccess
+from shiritaibot.core import PublicError, Tool, session_dir
 from shiritaibot.i18n import t
 from shiritaibot.knowledge.core import REF_PATTERN
 from shiritaibot.tools import schema
-from shiritaibot.tools.qq import download_qq_file, is_sensitive, session_dir
+from shiritaibot.tools.qq import download_qq_file
 
 DOCUMENT = {
     "type": "string",
@@ -21,7 +22,7 @@ DOCUMENT = {
 def knowledge_tools(app) -> list[Tool]:
     def readable(ctx) -> bool:
         config = app.config.value.knowledge
-        return config.library_for(ctx.session, owner=ctx.owner and not ctx.group) is not None and (
+        return config.library_for(ctx.session, owner=ctx.full_access or (ctx.owner and not ctx.group)) is not None and (
             ctx.background
             or app.permissions.session_policy(ctx).mode == "agent"
             or ctx.session in config.sessions
@@ -29,10 +30,10 @@ def knowledge_tools(app) -> list[Tool]:
         )
 
     def writable(ctx) -> bool:
-        return app.config.value.knowledge.library_for(ctx.session, owner=ctx.owner and not ctx.group) is not None
+        return app.config.value.knowledge.library_for(ctx.session, owner=ctx.full_access or (ctx.owner and not ctx.group)) is not None
 
     def selected(ctx):
-        library = app.config.value.knowledge.library_for(ctx.session, owner=ctx.owner and not ctx.group)
+        library = app.config.value.knowledge.library_for(ctx.session, owner=ctx.full_access or (ctx.owner and not ctx.group))
         if library is None:
             raise PublicError("knowledge.tools.disabled")
         return app.knowledge_for(library)
@@ -71,7 +72,7 @@ def knowledge_tools(app) -> list[Tool]:
         return result
 
     async def kb_import(ctx, args):
-        if not ctx.owner or ctx.group:
+        if not ctx.full_access and (not ctx.owner or ctx.group):
             raise PublicError("knowledge.tools.writeOwnerOnly")
         kb = selected(ctx)
         given = [name for name in ("ref", "path", "content") if args.get(name)]
@@ -99,21 +100,19 @@ def knowledge_tools(app) -> list[Tool]:
         return {key: row[key] for key in ("id", "title", "format", "chars", "chunks", "duplicate")}
 
     def locate(ctx, value: str) -> Path:
-        """Only the caller's own workspace and downloads; this tool is not a file reader."""
+        access = FileAccess(ctx.full_access)
         workspace = session_dir(app.home, "workspaces", ctx.session).resolve()
         downloads = session_dir(app.home, "files", ctx.session).resolve()
         path = Path(value).expanduser()
         path = (path if path.is_absolute() else workspace / path).resolve()
-        if is_sensitive(app.home, path) or not (
-            path.is_relative_to(workspace) or path.is_relative_to(downloads)
-        ):
+        if access.sensitive(app.home, path) or access.outside(path, (workspace, downloads)):
             raise PublicError("knowledge.tools.importPath")
         if not path.is_file():
             raise PublicError("knowledge.tools.fileMissing")
         return path
 
     async def kb_delete(ctx, args):
-        if not ctx.owner or ctx.group:
+        if not ctx.full_access and (not ctx.owner or ctx.group):
             raise PublicError("knowledge.tools.editOwnerOnly")
         await selected(ctx).delete(args["document"])
         return {"deleted": args["document"]}

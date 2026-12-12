@@ -3,10 +3,10 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from shiritaibot.core import PublicError, Tool
+from shiritaibot.auth.guards import FileAccess
+from shiritaibot.core import PublicError, Tool, session_dir
 from shiritaibot.i18n import t
 from shiritaibot.tools import TEXT, schema
-from shiritaibot.tools.qq import is_sensitive, session_dir
 
 NAME = {"type": "string", "pattern": r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"}
 PATH = {"type": "string", "minLength": 1, "maxLength": 300}
@@ -31,13 +31,13 @@ def skill_tools(app) -> list[Tool]:
                     **({"error": row["error"]} if row["error"] else {}),
                 }
                 for row in rows
-                if ctx.allowed_skills is None
+                if ctx.full_access or ctx.allowed_skills is None
                 or (row["enabled"] and row["name"] in ctx.allowed_skills)
             ]
         }
 
     async def skill_read(ctx, args):
-        if ctx.allowed_skills is not None and args["name"] not in ctx.allowed_skills:
+        if not ctx.full_access and ctx.allowed_skills is not None and args["name"] not in ctx.allowed_skills:
             raise PublicError("skills.notAllowed")
         return await skills.read(args["name"], args.get("path", "SKILL.md"), args.get("offset", 0))
 
@@ -64,7 +64,7 @@ def skill_tools(app) -> list[Tool]:
             return (path if path.is_absolute() else workspace(ctx) / path).resolve()
 
         path = await asyncio.to_thread(locate)
-        if is_sensitive(app.home, path):
+        if FileAccess(ctx.full_access).sensitive(app.home, path):
             raise PublicError("skills.sensitiveFile")
         row = await skills.install_path(path, replace=args.get("replace", False))
         return {

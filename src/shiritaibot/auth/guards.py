@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 # 数据目录（app.home）下禁止外泄的框架内部文件
@@ -131,3 +132,39 @@ def is_sensitive_path(
             if _part_sensitive(part, universal):
                 return "sensitive_file"
     return ""
+
+
+def is_sensitive(home: Path, path: Path) -> bool:
+    """判断路径是否指向数据目录内部敏感文件，或系统级敏感文件/目录。"""
+    resolved_home = home.resolve()
+    resolved_path = path.resolve()
+    if resolved_path.is_relative_to(resolved_home):
+        parts = resolved_path.relative_to(resolved_home).parts
+        if parts and (
+            (len(parts) == 1 and parts[0].casefold() in SENSITIVE_FILES)
+            or parts[0].casefold() in HOME_INTERNAL_DIRS
+        ):
+            return True
+    # 上方已用 resolved_home 校验数据目录内部敏感文件，同时放行允许发送的 workspaces/files/plugin_data。
+    return bool(is_sensitive_path(resolved_path, home=None))
+
+
+@dataclass(frozen=True, slots=True)
+class FileAccess:
+    """工具共享的路径授权。文件格式、大小、设备类型和打开后的完整性由读写方检查。"""
+
+    full_access: bool = False
+
+    def workspace_denied(self, root: Path, path: Path) -> bool:
+        return not self.full_access and (
+            not path.is_relative_to(root) or bool(is_sensitive_relative(path.relative_to(root)))
+        )
+
+    def outside(self, path: Path, roots: tuple[Path, ...] | list[Path]) -> bool:
+        return not self.full_access and not any(path.is_relative_to(root.resolve()) for root in roots)
+
+    def sensitive(self, home: Path, path: Path) -> bool:
+        return not self.full_access and is_sensitive(home, path)
+
+    def probe_denied(self, path: Path, workspace: Path, home: Path) -> bool:
+        return not self.full_access and bool(is_sensitive_path(path, home=home, workspace=workspace))
