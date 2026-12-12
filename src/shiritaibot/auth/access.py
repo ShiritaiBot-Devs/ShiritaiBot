@@ -53,6 +53,11 @@ class SessionAccess:
     def files(self) -> FileAccess:
         return FileAccess(self.ctx.full_access)
 
+    @property
+    def history(self) -> bool:
+        ctx = self.ctx
+        return self.allows(ctx.mode == "agent" and not ctx.group and (ctx.owner or ctx.personal_memory))
+
 @dataclass(frozen=True, slots=True)
 class Service:
     """内置服务声明。仅 Permissions 解释，目录查询不带参数，调用时可进一步收窄。"""
@@ -67,10 +72,15 @@ class Service:
 class Services:
     """目录和执行共用服务绑定；一个服务可以由任意数量的工具复用。"""
 
+    history = Service(available=lambda ctx: ctx.access.history)
     shell = Service(command=True)
 
     def __init__(self, app):
         self.app = app
+        self.group_history = Service(lambda ctx: (
+            ctx.session.startswith("group:") and app.config.value.group_context_enabled(ctx.session)
+            and app.config.value.group_context.query_tool
+        ))
         self.workspace = Service(limit=self._workspace)
 
     def _workspace(self, ctx: Context, args: dict) -> str | None:
@@ -101,6 +111,31 @@ class Services:
             raise PublicError("tools.shell.systemFolder")
         wrapped = await asyncio.to_thread(isolated_shell, command, expected.absolute(), network=ctx.owner)
         return workspace, wrapped
+
+    async def history_message(self, ctx: Context, seq: int):
+        from shiritaibot.store import MEMORY_PROFILE_FILTER, owner_memory_scope
+
+        if ctx.owner:
+            scope = (
+                "(session=? OR ((session GLOB 'private:*' OR session GLOB 'web:*' OR session GLOB 'sess:*') "
+                "AND EXISTS (SELECT 1 FROM records t WHERE t.kind='turn' AND t.id=messages.turn "
+                "AND json_extract(t.data,'$.memory_scope')=?)))"
+            )
+            args = (ctx.session, owner_memory_scope(ctx.memory_profile))
+        else:
+            scope = "EXISTS (SELECT 1 FROM chat_sessions s WHERE s.id=messages.session AND s.user_id=? AND s.deleted=0)"
+            args = (ctx.user_id,)
+        rows = await self.app.store.query(
+            f"SELECT seq,session,turn,data,created FROM messages WHERE seq=? AND {MEMORY_PROFILE_FILTER} AND {scope}",
+            (seq, ctx.memory_profile, *args),
+        )
+        if not rows:
+            raise PublicError("tools.historyMissing")
+        return rows[0]
+
+    @staticmethod
+    def history_user(ctx: Context) -> str:
+        return "" if ctx.owner else ctx.user_id
 
     async def artifact(self, ctx: Context, key: str):
         return await scoped_record(

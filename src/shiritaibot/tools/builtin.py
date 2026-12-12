@@ -23,7 +23,7 @@ from shiritaibot.memory.times import minute
 from shiritaibot.memory.tools import memory_tools
 from shiritaibot.routine import FINISHED, KEEP_FINISHED, RoutineItem
 from shiritaibot.skill.tools import skill_tools
-from shiritaibot.store import MEMORY_PROFILE_FILTER, owner_memory_scope
+from shiritaibot.store import MEMORY_PROFILE_FILTER
 from shiritaibot.tools import TEXT, schema
 from shiritaibot.tools.feishu import feishu_file_tool
 from shiritaibot.tools.file_read import file_read_tool
@@ -92,30 +92,11 @@ async def register_builtin(app) -> None:
         cfg = app.config.value
         return {"assistant": cfg.assistant_name, "user": cfg.owner_name if ctx.owner else ctx.actor_name or ctx.actor}.get(role, role)
 
-    def can_query_history(ctx):
-        return ctx.full_access or (ctx.mode == "agent" and not ctx.group and (ctx.owner or ctx.personal_memory))
-
     def history_time(stamp):
         return minute(stamp, ZoneInfo(app.config.value.proactive.timezone))
 
     async def history_read(ctx, seq, offset):
-        if ctx.owner:
-            scope = (
-                "(session=? OR ((session GLOB 'private:*' OR session GLOB 'web:*' OR session GLOB 'sess:*') "
-                "AND EXISTS (SELECT 1 FROM records t WHERE t.kind='turn' AND t.id=messages.turn "
-                "AND json_extract(t.data,'$.memory_scope')=?)))"
-            )
-            args = (ctx.session, owner_memory_scope(ctx.memory_profile))
-        else:
-            scope = "EXISTS (SELECT 1 FROM chat_sessions s WHERE s.id=messages.session AND s.user_id=? AND s.deleted=0)"
-            args = (ctx.user_id,)
-        rows = await app.store.query(
-            f"SELECT seq,session,turn,data,created FROM messages WHERE seq=? AND {MEMORY_PROFILE_FILTER} AND {scope}",
-            (seq, ctx.memory_profile, *args),
-        )
-        if not rows:
-            raise PublicError("tools.historyMissing")
-        row = rows[0]
+        row = await services.history_message(ctx, seq)
         message = json.loads(row["data"])
         content = message_text(message) or message.get("content", "")
         if not isinstance(content, str):
@@ -161,8 +142,6 @@ async def register_builtin(app) -> None:
     async def history_query(ctx, args):
         # Original records, ignoring context epochs and compression. Sessions are derived
         # from the caller: the current chat and the owner's other chats on the same profile.
-        if not can_query_history(ctx):
-            raise PublicError("tools.historyOwnerOnly")
         if args.get("message_seq"):
             return await history_read(ctx, args["message_seq"], args.get("offset", 0))
         query = args.get("query", "").strip()
@@ -217,7 +196,7 @@ async def register_builtin(app) -> None:
                     before_seq=before,
                     phrase=query if need == needs[-1] else "",
                     newest_first=True,
-                    user_id="" if ctx.owner else ctx.user_id,
+                    user_id=services.history_user(ctx),
                 )
                 if hits:
                     break
@@ -240,18 +219,8 @@ async def register_builtin(app) -> None:
             "note": t("tools.note.historyMaterial"),
         }
 
-    def group_context_available(ctx):
-        settings = app.config.value
-        return (
-            settings.group_context_enabled(ctx.session)
-            and settings.group_context.query_tool
-            and ctx.session.startswith("group:")
-        )
-
     async def group_context_query(ctx, args):
         # Session is derived from the caller; one group cannot read another.
-        if not group_context_available(ctx):
-            raise PublicError("tools.groupContextOff")
         limit = args.get("limit", 20)
         rows = await app.store.group_messages(
             ctx.session,
@@ -418,7 +387,7 @@ async def register_builtin(app) -> None:
             risk="safe",
             read_only=True,
             category="core",
-            available=can_query_history,
+            service=services.history,
         ),
         Tool(
             "group_context_query",
@@ -434,7 +403,7 @@ async def register_builtin(app) -> None:
             risk="safe",
             chat=True,
             category="core",
-            available=group_context_available,
+            service=services.group_history,
         ),
         Tool(
             "current_time",
