@@ -1,13 +1,11 @@
-"""Owner-only QQ actions over OneBot 11 / NapCat: chat, friends and group management."""
+"""QQ actions over OneBot 11 / NapCat: chat, friends and group management."""
 
 from __future__ import annotations
 
 import asyncio
 import base64
 import hashlib
-import os
 import re
-import stat
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -26,10 +24,11 @@ from shiritaibot.adapters.onebot11 import (
     segments,
 )
 from shiritaibot.adapters.qq_official import OPEN_ID, QQ_TEXT_LIMIT, QQOfficial, cdn_url
+from shiritaibot.auth.access import scoped_record
 from shiritaibot.auth.guards import SENSITIVE_DIRS as SENSITIVE_DIRS
-from shiritaibot.auth.guards import FileAccess
 from shiritaibot.auth.guards import is_sensitive as is_sensitive
-from shiritaibot.config import is_feishu_session, is_qq_official_session
+from shiritaibot.auth.qq import QQSession
+from shiritaibot.config import is_qq_official_session
 from shiritaibot.core import ActionAssessment, Context, PublicError, Tool, now
 from shiritaibot.core import session_dir as session_dir
 from shiritaibot.core.logs import brief
@@ -130,11 +129,9 @@ async def download_qq_file(app, session: str, ref: str, *, friend: bool = False)
     ref_with_name = re.match(r"([0-9a-f]{32})\s*:", ref)
     if ref_with_name:
         ref = ref_with_name[1]
-    row = await app.store.get("qq_file", ref)
-    if not row:
-        raise PublicError("tools.qq.fileRefMissing")
-    if row["scope"] != session:
-        raise PublicError("tools.qq.fileRefOtherSession")
+    row = await scoped_record(
+        app.store, "qq_file", ref, session, "tools.qq.fileRefMissing", outside="tools.qq.fileRefOtherSession",
+    )
     thread = await app.store.dm.session(session) if session.startswith("sess:") else {}
     channel = thread.get("channel_ref", session)
     bot = app.adapters.instances.get(row["adapter"])
@@ -199,146 +196,8 @@ async def download_qq_file(app, session: str, ref: str, *, friend: bool = False)
         await asyncio.to_thread(temp.unlink, missing_ok=True)
 
 
-def owner_only(ctx: Context) -> None:
-    if not ctx.full_access and (not ctx.owner or ctx.mode != "agent"):
-        raise PublicError("tools.qq.ownerAgentOnly")
-
-
 def qq_tools(app) -> list[Tool]:
-    def qq_context(ctx: Context) -> bool:
-        return not is_feishu_session(ctx.channel)
-
-    def connected(ctx: Context) -> bool:
-        return qq_context(ctx) and not is_qq_official_session(ctx.channel) and any(
-            isinstance(bot, OneBot) and bot.status == "connected"
-            for bot in app.adapters.instances.values()
-        )
-
-    def owner_agent(ctx: Context) -> bool:
-        return ctx.full_access or (ctx.owner and ctx.mode == "agent")
-
-    def own_chat(ctx: Context) -> tuple[str, str] | None:
-        """The chat this session belongs to, as (private|group, id)."""
-        parts = ctx.channel.split(":")
-        if is_qq_official_session(ctx.channel):
-            if app.config.value.active_qq_official_session(ctx.channel, friend=ctx.dm_friend):
-                return parts[0], parts[2].rsplit("/", 1)[-1]
-            return None
-        if len(parts) == 3 and parts[0] in {"private", "group"} and re.fullmatch(r"[1-9][0-9]*", parts[2]):
-            return parts[0], parts[2]
-        return None
-
-    def own_private(ctx: Context) -> tuple[str, str] | None:
-        scope = own_chat(ctx)
-        if not ctx.group and not ctx.background and scope == ("private", ctx.actor):
-            return scope
-        return None
-
-    def session_bot(ctx: Context) -> OneBot | QQOfficial | None:
-        if own_chat(ctx) is None:
-            return None
-        bot = app.adapters.instances.get(ctx.channel.split(":")[1])
-        platform = QQOfficial if is_qq_official_session(ctx.channel) else OneBot
-        return bot if isinstance(bot, platform) and bot.status == "connected" else None
-
-    def chat_bot_for(ctx: Context) -> OneBot | QQOfficial:
-        bot = session_bot(ctx)
-        if bot is None:
-            raise PublicError("tools.qq.sessionAdapterUnavailable")
-        return bot
-
-    def can_operate_account(ctx: Context) -> bool:
-        return owner_agent(ctx) and connected(ctx)
-
-    def can_send_to_chat(ctx: Context) -> bool:
-        return can_operate_account(ctx) or (
-            own_private(ctx) is not None and session_bot(ctx) is not None
-        ) or (
-            qq_context(ctx) and owner_agent(ctx)
-            and (isinstance(session_bot(ctx), QQOfficial) or (
-                own_chat(ctx) is None and any(
-                    isinstance(bot, QQOfficial) and bot.status == "connected"
-                    for bot in app.adapters.instances.values()
-                )
-            ))
-        )
-
-    def can_read_chat(ctx: Context) -> bool:
-        return connected(ctx) and (
-            can_send_to_chat(ctx) or (ctx.mode == "agent" and isinstance(session_bot(ctx), OneBot))
-        )
-
-    def bot_for(ctx: Context, args: dict, *, official: bool = False):
-        owner_only(ctx)
-        current = session_bot(ctx)
-        use_official = official and (
-            is_qq_official_session(ctx.channel)
-            or isinstance(app.adapters.instances.get(args.get("adapter", "")), QQOfficial)
-            or (not args.get("adapter") and current is None and not connected(ctx))
-        )
-        platform = QQOfficial if use_official else OneBot
-        instances = {
-            key: bot for key, bot in app.adapters.instances.items() if isinstance(bot, platform)
-        }
-        adapter = args.get("adapter", "")
-        if not adapter:
-            parts = ctx.channel.split(":")
-            if len(parts) == 3 and parts[0] in {"private", "group"} and parts[1] in instances:
-                adapter = parts[1]
-            else:
-                ready = [key for key, bot in instances.items() if bot.status == "connected"]
-                if not ready:
-                    raise PublicError("tools.qq.noAdapter")
-                if len(ready) > 1:
-                    raise PublicError("tools.qq.chooseAdapter", options=', '.join(ready))
-                adapter = ready[0]
-        bot = instances.get(adapter)
-        if not bot or bot.status != "connected":
-            raise PublicError("tools.qq.adapterMissing", adapter=adapter)
-        return bot
-
-    def chat_destination(
-        ctx: Context, args: dict, *, sending: bool, official: bool = False,
-    ) -> tuple[OneBot | QQOfficial, str, int | str]:
-        target = args.get("target", "current")
-        if owner_agent(ctx) and target != "current":
-            if "id" not in args:
-                raise PublicError("tools.qq.targetIdRequired")
-            bot = bot_for(ctx, args, official=official)
-            if isinstance(bot, QQOfficial):
-                recipient = str(args["id"])
-                if not app.config.value.active_qq_official_session(bot.config.session(recipient, group=target == "group")):
-                    raise PublicError("tools.qq.adapterUnavailable")
-                return bot, target, recipient
-            return bot, target, numeric_id(args["id"])
-
-        if own_chat(ctx) is None:
-            # Background and web sessions have no chat to fall back on: "current" is meaningless.
-            raise PublicError("tools.qq.noOwnChat")
-
-        scope = own_private(ctx) if sending and not owner_agent(ctx) else own_chat(ctx)
-        if scope is None or (
-            target not in ("current", scope[0])
-            or ("id" in args and str(args["id"]) != scope[1])
-            or ("adapter" in args and args["adapter"] != ctx.channel.split(":")[1])
-        ):
-            raise PublicError("tools.qq.sendToOwnPrivate" if sending else "tools.qq.readOwnChat")
-        bot = chat_bot_for(ctx)
-        if isinstance(bot, QQOfficial) and not official:
-            raise PublicError("tools.qq.adapterUnavailable")
-        return bot, scope[0], scope[1] if isinstance(bot, QQOfficial) else int(scope[1])
-
-    def numeric_id(value) -> int:
-        try:
-            return int(value)
-        except (ValueError, TypeError):
-            raise PublicError("tools.qq.numericId") from None
-
-    def managed_group(bot: QQOfficial, value) -> str:
-        group = str(value)
-        if not bot.config.qq_group_management or group not in bot.config.groups:
-            raise PublicError("tools.qq.adapterUnavailable")
-        return bot.destination("group", group)
+    qq = QQSession(app)
 
     async def official_send(ctx, bot, kind, target, deliver, *, passive_only=False):
         session = bot.config.session(target, group=kind == "group")
@@ -354,46 +213,12 @@ def qq_tools(app) -> list[Tool]:
         zone = ZoneInfo(app.config.value.proactive.timezone)
         return datetime.fromtimestamp(int(value), zone).isoformat(timespec="seconds")
 
-    def read_send_file(path: Path, *, private: bool) -> bytes:
-        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
-        with os.fdopen(os.open(path, flags), "rb") as stream:
-            info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or (private and info.st_nlink != 1):
-                raise PublicError("tools.qq.sendSessionPathDenied")
-            data = stream.read(MAX_UPLOAD + 1)
-            if len(data) > MAX_UPLOAD:
-                raise PublicError("tools.qq.fileTooLarge30")
-            return data
-
     async def local_file(ctx: Context, value: str) -> tuple[Path, bytes]:
-        roots = [
-            session_dir(app.home, "workspaces", ctx.session),
-            session_dir(app.home, "files", ctx.session),
-        ]
-        if owner_agent(ctx):
-            roots.append(app.home / "plugin_data")
-        else:
-            roots = [root for root in roots if root.resolve() == root.absolute()]
-            if not roots:
-                raise PublicError("tools.qq.sendSessionPathDenied")
-        path = Path(value)
-        path = (path if path.is_absolute() else roots[0] / path).resolve()
-        access = FileAccess(ctx.full_access)
-        if access.outside(path, roots):
-            raise PublicError("tools.qq.sendPathDenied" if owner_agent(ctx) else "tools.qq.sendSessionPathDenied")
-        if access.sensitive(app.home, path):
-            raise PublicError("tools.qq.sensitiveFile")
-        try:
-            content = await asyncio.to_thread(read_send_file, path, private=not owner_agent(ctx))
-        except OSError:
-            raise PublicError("tools.qq.fileMissing") from None
-        return path, content
+        return await asyncio.to_thread(ctx.files(app.home).attachment, value, MAX_UPLOAD)
 
     async def media(ctx: Context, value: str) -> str:
-        if value.startswith("https://"):
-            if owner_agent(ctx):
-                return value
-            raise PublicError("tools.qq.sendSessionPathDenied")
+        if qq.remote_image(ctx, value):
+            return value
         _, content = await local_file(ctx, value)
         return "base64://" + base64.b64encode(content).decode()
 
@@ -441,36 +266,20 @@ def qq_tools(app) -> list[Tool]:
 
     # --- chat ---
 
-    async def private_message(bot: OneBot, peer: str, message_id: int) -> dict:
-        raw = await bot.call("get_msg", {"message_id": message_id})
-        sender = str((raw.get("sender") or {}).get("user_id") or "")
-        is_private = raw.get("message_type") == "private" and raw.get("group_id") in (None, "", 0, "0")
-        if is_private and sender == peer:
-            return raw
-        if is_private and bot.self_id and sender == str(bot.self_id):
-            # The sender alone does not identify a bot reply's conversation.
-            data = await bot.call(
-                "get_friend_msg_history", {"user_id": int(peer), "count": 50, "message_seq": 0}
-            )
-            if any(str(message.get("message_id")) == str(message_id) for message in data.get("messages", [])):
-                return raw
-        raise PublicError("tools.qq.readOwnChat")
-
     async def message_send(ctx, args):
-        bot, target, recipient = chat_destination(ctx, args, sending=True, official=True)
+        bot, target, recipient = qq.chat_destination(ctx, args, sending=True, official=True)
         if isinstance(bot, QQOfficial):
+            recipient = str(recipient)
             if args.get("at"):
                 raise PublicError("tools.qq.officialAt")
             if not args.get("text") and not args.get("images"):
                 raise PublicError("tools.qq.emptyMessage")
             reference = str(args.get("reply_to", ""))
-            if reference and not owner_agent(ctx) and (
-                ctx.reply_anchor is None or ctx.reply_anchor.message_id != reference
-            ):
-                raise PublicError("tools.qq.readOwnChat")
-            wakeup = bool(args.get("is_wakeup") and owner_agent(ctx))
+            if reference:
+                await qq.reference(ctx, bot, recipient, reference)
+            wakeup = qq.wakeup(ctx, args)
             receipts = []
-            passive_only = not owner_agent(ctx)
+            passive_only = qq.passive_only(ctx)
             text = args.get("text", "")
             for start in range(0, len(text), QQ_TEXT_LIMIT):
                 part = text[start : start + QQ_TEXT_LIMIT]
@@ -479,24 +288,23 @@ def qq_tools(app) -> list[Tool]:
                     markdown=bot.config.qq_markdown,
                 ), passive_only=passive_only))
             for image in args.get("images", []):
-                if image.startswith("https://") and owner_agent(ctx):
+                if qq.remote_image(ctx, image):
                     content, name = image, ""
                 else:
                     path, content = await local_file(ctx, image)
                     name = path.name
-                media = await bot.upload(target, recipient, 1, content, name)
+                uploaded = await bot.upload(target, recipient, 1, content, name)
                 receipts.append(await official_send(ctx, bot, target, recipient, lambda mid, seq: bot.send(
-                    target, recipient, media, mid, seq, reference=reference, wakeup=wakeup,
+                    target, recipient, uploaded, mid, seq, reference=reference, wakeup=wakeup,
                 ), passive_only=passive_only))
             return {**receipts[-1], "message_ids": [item["message_id"] for item in receipts]}
         message = []
         if "reply_to" in args:
-            reply_to = numeric_id(args["reply_to"])
-            if not owner_agent(ctx):
-                await private_message(bot, str(recipient), reply_to)
+            reply_to = qq.numeric_id(args["reply_to"])
+            await qq.reference(ctx, bot, recipient, reply_to)
             message.append({"type": "reply", "data": {"id": str(reply_to)}})
-        for qq in args.get("at", []) if target == "group" else []:
-            message.append({"type": "at", "data": {"qq": str(qq)}})
+        for member_id in args.get("at", []) if target == "group" else []:
+            message.append({"type": "at", "data": {"qq": str(member_id)}})
         if args.get("text"):
             message.append({"type": "text", "data": {"text": args["text"]}})
         for image in args.get("images", []):
@@ -508,13 +316,14 @@ def qq_tools(app) -> list[Tool]:
             "send_group_msg" if group else "send_private_msg",
             {"group_id" if group else "user_id": recipient, "message": message},
         )
-        await record_sent(bot, target, recipient, receipt, describe(message))
+        await record_sent(bot, target, int(recipient), receipt, describe(message))
         return {"message_id": receipt.get("message_id")}
 
     async def file_send(ctx, args):
-        bot, target, recipient = chat_destination(ctx, args, sending=True, official=True)
+        bot, target, recipient = qq.chat_destination(ctx, args, sending=True, official=True)
         path, content = await local_file(ctx, args["path"])
         if isinstance(bot, QQOfficial):
+            recipient = str(recipient)
             if args.get("folder"):
                 raise PublicError("tools.qq.officialFolder")
             name = args.get("name") or path.name
@@ -522,7 +331,7 @@ def qq_tools(app) -> list[Tool]:
             media = await bot.upload(target, recipient, file_type, content, name)
             receipt = await official_send(ctx, bot, target, recipient, lambda mid, seq: bot.send(
                 target, recipient, media, mid, seq,
-            ), passive_only=not owner_agent(ctx))
+            ), passive_only=qq.passive_only(ctx))
             return {"sent": True, "name": name, "bytes": len(content), **receipt}
         params = {
             "file": "base64://" + base64.b64encode(content).decode(),
@@ -537,20 +346,11 @@ def qq_tools(app) -> list[Tool]:
         return {"sent": True, "name": params["name"], "bytes": len(content)}
 
     async def message_get(ctx, args):
-        scope = None if owner_agent(ctx) else own_chat(ctx)
-        if scope is None:
-            bot = bot_for(ctx, args)
-            return await render(ctx, bot, await bot.call("get_msg", {"message_id": args["message_id"]}))
-        bot = chat_bot_for(ctx)
-        if scope[0] == "private":
-            return await render(ctx, bot, await private_message(bot, scope[1], args["message_id"]))
-        raw = await bot.call("get_msg", {"message_id": args["message_id"]})
-        if str(raw.get("group_id") or "") != scope[1]:
-            raise PublicError("tools.qq.readOwnChat")
+        bot, raw = await qq.message(ctx, args)
         return await render(ctx, bot, raw)
 
     async def message_history(ctx, args):
-        bot, target, recipient = chat_destination(ctx, args, sending=False)
+        bot, target, recipient = qq.chat_destination(ctx, args, sending=False)
         count = args.get("count", 20)
         params = {"count": count, "message_seq": args.get("before_seq", 0)}
         if target == "group":
@@ -569,30 +369,21 @@ def qq_tools(app) -> list[Tool]:
         }
 
     async def message_recall(ctx, args):
-        bot = bot_for(ctx, args, official=True)
+        bot = qq.bot_for(ctx, args, official=True)
         if isinstance(bot, QQOfficial):
-            bot, kind, target = chat_destination(ctx, args, sending=True, official=True)
-            session = bot.config.session(target, group=kind == "group")
-            message_id = str(args["message_id"])
-            if not await app.adapters.known_qq_receipt(session, message_id):
-                raise PublicError("tools.qq.officialOwnMessage")
+            bot, kind, target, message_id = await qq.recall_target(ctx, args)
             await bot.recall(kind, target, message_id)
         else:
-            await bot.call("delete_msg", {"message_id": numeric_id(args["message_id"])})
+            await bot.call("delete_msg", {"message_id": qq.numeric_id(args["message_id"])})
         return {"recalled": True}
 
     async def forward_send(ctx, args):
-        bot, target, recipient = chat_destination(ctx, args, sending=True)
-        privileged = owner_agent(ctx)
+        bot, target, recipient = qq.chat_destination(ctx, args, sending=True)
         nodes = []
-        for node in args["nodes"]:
+        for node in await qq.forward_nodes(ctx, bot, recipient, args["nodes"]):
             if "message_id" in node:
-                if not privileged:
-                    await private_message(bot, str(recipient), node["message_id"])
                 nodes.append({"type": "node", "data": {"id": str(node["message_id"])}})
             elif node.get("text"):
-                if not privileged and ("name" in node or "user_id" in node):
-                    raise PublicError("tools.qq.forwardOwnIdentity")
                 nodes.append(
                     forward_node(
                         [{"type": "text", "data": {"text": node["text"]}}],
@@ -610,8 +401,7 @@ def qq_tools(app) -> list[Tool]:
         return {"message_id": receipt.get("message_id"), "forward_id": receipt.get("res_id")}
 
     async def forward_get(ctx, args):
-        scope = None if owner_agent(ctx) else own_chat(ctx)
-        bot = chat_bot_for(ctx) if scope is not None else bot_for(ctx, args)
+        bot = qq.message_bot(ctx, args)
         data = await bot.call("get_forward_msg", {"message_id": args["id"], "id": args["id"]})
         return {
             "messages": [await render(ctx, bot, m) for m in data.get("messages", [])],
@@ -621,57 +411,43 @@ def qq_tools(app) -> list[Tool]:
     # --- friends ---
 
     async def friend_list(ctx, args):
-        friends = await bot_for(ctx, args).call("get_friend_list", {})
+        friends = await qq.bot_for(ctx, args).call("get_friend_list", {})
         return [
             {"user_id": f.get("user_id"), "nickname": f.get("nickname"), "remark": f.get("remark")}
             for f in friends
         ]
 
     async def friend_delete(ctx, args):
-        bot = bot_for(ctx, args)
+        bot = qq.bot_for(ctx, args)
         await bot.call("delete_friend", {"user_id": args["user_id"]})
         if hasattr(bot, "invalidate_friends"):
             bot.invalidate_friends()
         return {"deleted": True}
 
     async def request_list(ctx, args):
-        owner_only(ctx)
-        bot = session_bot(ctx)
+        bot = qq.session_bot(ctx)
         status = args.get("status", "pending")
         rows = await app.store.list("qq_request", limit=200)
         return [
             {k: v for k, v in row.items() if k not in {"flag", "scope"}}
             for row in rows
             if status == "all" or row["status"] == status
-            if (not isinstance(bot, QQOfficial) and not row.get("app_id")) or (
-                isinstance(bot, QQOfficial) and row.get("app_id") == bot.config.app_id
-                and row["adapter"] == bot.config.id and row["group_id"] in bot.config.groups
-            )
+            if qq.owns_request(bot, row)
         ]
 
     async def request_handle(ctx, args):
-        owner_only(ctx)
-        row = await app.store.get("qq_request", args["request"])
-        if not row:
-            raise PublicError("tools.qq.requestMissing")
-        official = is_qq_official_session(ctx.channel)
-        if official != bool(row.get("app_id")):
-            raise PublicError("tools.qq.requestMissing")
-        if official:
-            bot = chat_bot_for(ctx)
-            if row["adapter"] != bot.config.id or row["app_id"] != bot.config.app_id:
-                raise PublicError("tools.qq.requestMissing")
-            path = managed_group(bot, row["group_id"])
+        row, official = await qq.request(ctx, args["request"])
         if row["status"] != "pending":
             raise PublicError("tools.qq.requestHandled", status=row['status'])
         action = args["action"]
         if official and action != "ignore":
+            path = qq.managed_group(official, row["group_id"])
             payload = {"join_request_id": row["flag"], "op": "approve" if action == "approve" else "decline"}
             if action == "reject":
                 payload.update(reject_reason=args.get("reason", ""), add_to_member_blacklist=args.get("blacklist", False))
-            await bot.request("POST", f"{path}/approval_join_request/{row['user_id']}", payload)
+            await official.request("POST", f"{path}/approval_join_request/{row['user_id']}", payload)
         elif action != "ignore":
-            bot = bot_for(ctx, {"adapter": row["adapter"]})
+            bot = qq.bot_for(ctx, {"adapter": row["adapter"]})
             approve = action == "approve"
             if row["kind"] == "friend":
                 await bot.call(
@@ -697,7 +473,7 @@ def qq_tools(app) -> list[Tool]:
     # --- groups ---
 
     async def group_list(ctx, args):
-        bot = bot_for(ctx, args)
+        bot = qq.bot_for(ctx, args)
         groups = await bot.call("get_group_list", {})
         return [
             {
@@ -710,9 +486,9 @@ def qq_tools(app) -> list[Tool]:
         ]
 
     async def group_members(ctx, args):
-        bot = bot_for(ctx, args, official=True)
+        bot = qq.bot_for(ctx, args, official=True)
         if isinstance(bot, QQOfficial):
-            path = managed_group(bot, args["group_id"])
+            path = qq.managed_group(bot, args["group_id"])
             data = await bot.request("GET", path + "/members", params={"cursor": args.get("cursor", "")})
             query = args.get("query", "").lower()
             members = [
@@ -723,7 +499,7 @@ def qq_tools(app) -> list[Tool]:
             return {"members": members, "next_cursor": data.get("next_cursor") or None}
         members = await bot.call(
             "get_group_member_list",
-            {"group_id": numeric_id(args["group_id"]), "no_cache": args.get("refresh", False)},
+            {"group_id": qq.numeric_id(args["group_id"]), "no_cache": args.get("refresh", False)},
         )
         query = args.get("query", "").lower()
         rank = {"owner": 0, "admin": 1}
@@ -756,7 +532,7 @@ def qq_tools(app) -> list[Tool]:
         }
 
     async def essence_list(ctx, args):
-        bot = bot_for(ctx, args)
+        bot = qq.bot_for(ctx, args)
         rows = await bot.call("get_essence_msg_list", {"group_id": args["group_id"]})
         return [
             {
@@ -770,15 +546,15 @@ def qq_tools(app) -> list[Tool]:
         ]
 
     async def essence_add(ctx, args):
-        await bot_for(ctx, args).call("set_essence_msg", {"message_id": args["message_id"]})
+        await qq.bot_for(ctx, args).call("set_essence_msg", {"message_id": args["message_id"]})
         return {"ok": True}
 
     async def essence_delete(ctx, args):
-        await bot_for(ctx, args).call("delete_essence_msg", {"message_id": args["message_id"]})
+        await qq.bot_for(ctx, args).call("delete_essence_msg", {"message_id": args["message_id"]})
         return {"ok": True}
 
     async def notice_list(ctx, args):
-        rows = await bot_for(ctx, args).call("_get_group_notice", {"group_id": args["group_id"]})
+        rows = await qq.bot_for(ctx, args).call("_get_group_notice", {"group_id": args["group_id"]})
         return [
             {
                 "notice_id": r.get("notice_id"),
@@ -790,7 +566,7 @@ def qq_tools(app) -> list[Tool]:
         ]
 
     async def notice_send(ctx, args):
-        bot = bot_for(ctx, args)
+        bot = qq.bot_for(ctx, args)
         params = {"group_id": args["group_id"], "content": args["content"]}
         if args.get("image"):
             params["image"] = await media(ctx, args["image"])
@@ -798,15 +574,15 @@ def qq_tools(app) -> list[Tool]:
         return {"ok": True}
 
     async def notice_delete(ctx, args):
-        await bot_for(ctx, args).call(
+        await qq.bot_for(ctx, args).call(
             "_del_group_notice", {"group_id": args["group_id"], "notice_id": args["notice_id"]}
         )
         return {"ok": True}
 
     async def group_ban(ctx, args):
-        bot = bot_for(ctx, args, official=True)
+        bot = qq.bot_for(ctx, args, official=True)
         if isinstance(bot, QQOfficial):
-            path = managed_group(bot, args["group_id"])
+            path = qq.managed_group(bot, args["group_id"])
             duration = args["duration"]
             user = str(args["user_id"])
             if not OPEN_ID.fullmatch(user):
@@ -820,19 +596,19 @@ def qq_tools(app) -> list[Tool]:
         await bot.call(
             "set_group_ban",
             {
-                "group_id": numeric_id(args["group_id"]),
-                "user_id": numeric_id(args["user_id"]),
+                "group_id": qq.numeric_id(args["group_id"]),
+                "user_id": qq.numeric_id(args["user_id"]),
                 "duration": args["duration"],
             },
         )
         return {"ok": True, "unbanned": args["duration"] == 0}
 
     async def group_kick(ctx, args):
-        bot = bot_for(ctx, args, official=True)
+        bot = qq.bot_for(ctx, args, official=True)
         if isinstance(bot, QQOfficial):
             if args.get("reject_add_request"):
                 raise PublicError("tools.qq.officialKickBlacklist")
-            path = managed_group(bot, args["group_id"])
+            path = qq.managed_group(bot, args["group_id"])
             user = str(args["user_id"])
             if not OPEN_ID.fullmatch(user):
                 raise PublicError("adapters.log.invalidTarget")
@@ -841,15 +617,15 @@ def qq_tools(app) -> list[Tool]:
         await bot.call(
             "set_group_kick",
             {
-                "group_id": numeric_id(args["group_id"]),
-                "user_id": numeric_id(args["user_id"]),
+                "group_id": qq.numeric_id(args["group_id"]),
+                "user_id": qq.numeric_id(args["user_id"]),
                 "reject_add_request": args.get("reject_add_request", False),
             },
         )
         return {"ok": True}
 
     async def group_invite(ctx, args):
-        bot = bot_for(ctx, args)
+        bot = qq.bot_for(ctx, args)
         card = await bot.call("ArkShareGroup", {"group_id": str(args["group_id"])})
         card = card if isinstance(card, str) else card.get("arkJson", "")
         if not card:
@@ -862,25 +638,13 @@ def qq_tools(app) -> list[Tool]:
 
     async def file_download(ctx, args):
         result = await download_qq_file(app, ctx.session, args["ref"], friend=ctx.dm_friend)
-        if not (ctx.owner or ctx.full_access):
-            result["path"] = Path(result["path"]).relative_to(
-                session_dir(app.home, "workspaces", ctx.session)
-            ).as_posix()
-        return result
+        return qq.download_result(ctx, result)
 
     group_id = {"group_id": ID}
     member = {"group_id": ID, "user_id": ID}
     dual_chat = {**CHAT, "id": {**QQ_ID, "description": "tools.qq.param.dualTarget"}}
     dual_member = {"group_id": QQ_ID, "user_id": QQ_ID}
 
-    def official_owner(ctx: Context) -> bool:
-        return owner_agent(ctx) and isinstance(session_bot(ctx), QQOfficial)
-
-    def group_admin_tools(ctx: Context) -> bool:
-        bot = session_bot(ctx)
-        return can_operate_account(ctx) or (
-            owner_agent(ctx) and isinstance(bot, QQOfficial) and bot.config.qq_group_management
-        )
     tools = [
         Tool(
             "qq_message_send",
@@ -903,8 +667,8 @@ def qq_tools(app) -> list[Tool]:
             message_send,
             risk="sensitive",
             chat=True,
-            available=can_send_to_chat,
-            core_when=lambda ctx: session_bot(ctx) is not None,
+            service=qq.send,
+            core_when=lambda ctx: qq.session_bot(ctx) is not None,
         ),
         Tool(
             "qq_file_send",
@@ -925,7 +689,7 @@ def qq_tools(app) -> list[Tool]:
             boundary="workspace",
             chat=True,
             timeout=180,
-            available=can_send_to_chat,
+            service=qq.send,
         ),
         Tool(
             "qq_message_get",
@@ -934,7 +698,7 @@ def qq_tools(app) -> list[Tool]:
             message_get,
             risk="safe",
             chat=True,
-            available=can_read_chat,
+            service=qq.read,
         ),
         Tool(
             "qq_message_history",
@@ -950,7 +714,7 @@ def qq_tools(app) -> list[Tool]:
             message_history,
             risk="safe",
             chat=True,
-            available=can_read_chat,
+            service=qq.read,
         ),
         Tool(
             "qq_message_recall",
@@ -958,8 +722,7 @@ def qq_tools(app) -> list[Tool]:
             schema({**dual_chat, "message_id": QQ_MESSAGE_ID, "adapter": ADAPTER}, ["message_id"]),
             message_recall,
             risk="normal",
-            visibility="owner_any",
-            available=lambda ctx: can_operate_account(ctx) or official_owner(ctx),
+            service=qq.recall,
         ),
         Tool(
             "qq_forward_send",
@@ -987,7 +750,7 @@ def qq_tools(app) -> list[Tool]:
             forward_send,
             risk="sensitive",
             chat=True,
-            available=can_send_to_chat,
+            service=qq.send,
         ),
         Tool(
             "qq_forward_get",
@@ -998,7 +761,7 @@ def qq_tools(app) -> list[Tool]:
             ),
             forward_get,
             risk="safe",
-            available=can_read_chat,
+            service=qq.read,
         ),
         Tool(
             "qq_friend_list",
@@ -1006,6 +769,7 @@ def qq_tools(app) -> list[Tool]:
             schema({"adapter": ADAPTER}),
             friend_list,
             risk="safe",
+            service=qq.account,
         ),
         Tool(
             "qq_friend_delete",
@@ -1013,6 +777,7 @@ def qq_tools(app) -> list[Tool]:
             schema({"user_id": ID, "adapter": ADAPTER}, ["user_id"]),
             friend_delete,
             risk="dangerous",
+            service=qq.account,
         ),
         Tool(
             "qq_request_list",
@@ -1027,8 +792,7 @@ def qq_tools(app) -> list[Tool]:
             ),
             request_list,
             risk="safe",
-            visibility="owner_any",
-            available=group_admin_tools,
+            service=qq.group_admin,
         ),
         Tool(
             "qq_request_handle",
@@ -1049,8 +813,7 @@ def qq_tools(app) -> list[Tool]:
             ),
             request_handle,
             risk="sensitive",
-            visibility="owner_any",
-            available=group_admin_tools,
+            service=qq.group_admin,
         ),
         Tool(
             "qq_group_list",
@@ -1058,6 +821,7 @@ def qq_tools(app) -> list[Tool]:
             schema({"adapter": ADAPTER}),
             group_list,
             risk="safe",
+            service=qq.account,
         ),
         Tool(
             "qq_group_members",
@@ -1076,8 +840,7 @@ def qq_tools(app) -> list[Tool]:
             ),
             group_members,
             risk="safe",
-            visibility="owner_any",
-            available=group_admin_tools,
+            service=qq.group_admin,
         ),
         Tool(
             "qq_essence_list",
@@ -1085,6 +848,7 @@ def qq_tools(app) -> list[Tool]:
             schema({**group_id, "adapter": ADAPTER}, ["group_id"]),
             essence_list,
             risk="safe",
+            service=qq.account,
         ),
         Tool(
             "qq_essence_add",
@@ -1092,6 +856,7 @@ def qq_tools(app) -> list[Tool]:
             schema({"message_id": MESSAGE_ID, "adapter": ADAPTER}, ["message_id"]),
             essence_add,
             risk="normal",
+            service=qq.account,
         ),
         Tool(
             "qq_essence_delete",
@@ -1099,6 +864,7 @@ def qq_tools(app) -> list[Tool]:
             schema({"message_id": MESSAGE_ID, "adapter": ADAPTER}, ["message_id"]),
             essence_delete,
             risk="normal",
+            service=qq.account,
         ),
         Tool(
             "qq_notice_list",
@@ -1106,6 +872,7 @@ def qq_tools(app) -> list[Tool]:
             schema({**group_id, "adapter": ADAPTER}, ["group_id"]),
             notice_list,
             risk="safe",
+            service=qq.account,
         ),
         Tool(
             "qq_notice_send",
@@ -1121,6 +888,7 @@ def qq_tools(app) -> list[Tool]:
             ),
             notice_send,
             risk="sensitive",
+            service=qq.account,
         ),
         Tool(
             "qq_notice_delete",
@@ -1135,6 +903,7 @@ def qq_tools(app) -> list[Tool]:
             ),
             notice_delete,
             risk="normal",
+            service=qq.account,
         ),
         Tool(
             "qq_group_ban",
@@ -1150,8 +919,7 @@ def qq_tools(app) -> list[Tool]:
             ),
             group_ban,
             risk="sensitive",
-            visibility="owner_any",
-            available=group_admin_tools,
+            service=qq.group_admin,
         ),
         Tool(
             "qq_group_kick",
@@ -1162,8 +930,7 @@ def qq_tools(app) -> list[Tool]:
             ),
             group_kick,
             risk="dangerous",
-            visibility="owner_any",
-            available=group_admin_tools,
+            service=qq.group_admin,
         ),
         Tool(
             "qq_group_invite",
@@ -1171,6 +938,7 @@ def qq_tools(app) -> list[Tool]:
             schema({**member, "adapter": ADAPTER}, ["group_id", "user_id"]),
             group_invite,
             risk="sensitive",
+            service=qq.account,
         ),
     ]
     def make_qq_assess(tool_name: str):
@@ -1201,10 +969,6 @@ def qq_tools(app) -> list[Tool]:
     for tool in tools:
         tool.category = "qq"
         tool.assess = make_qq_assess(tool.name)
-        if tool.available is None:
-            # 账号级 QQ 操作仅允许主人调用（含主人在 Agent 群聊中的触发）。
-            tool.visibility = "owner_any"
-            tool.available = connected
     tools.append(
         Tool(
             "qq_file_download",
@@ -1217,10 +981,7 @@ def qq_tools(app) -> list[Tool]:
             timeout=180,
             category="qq",
             assess=make_qq_assess("qq_file_download"),
-            available=lambda ctx: qq_context(ctx) and (
-                ctx.mode == "agent" or isinstance(session_bot(ctx), QQOfficial)
-                or (own_private(ctx) is not None and session_bot(ctx) is not None)
-            ),
+            service=qq.download,
         )
     )
     return tools

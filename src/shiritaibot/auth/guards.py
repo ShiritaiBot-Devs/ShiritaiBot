@@ -268,3 +268,25 @@ class SessionFiles:
         if not path.is_file():
             raise PublicError("knowledge.tools.fileMissing")
         return path
+
+    def attachment(self, value: str, limit: int) -> tuple[Path, bytes]:
+        roots = [self.workspace, self.downloads]
+        account = self.ctx.access.account_agent
+        if account:
+            roots.append(self.home / "plugin_data")
+        else:
+            roots = [root for root in roots if root.resolve() == root.absolute()]
+            if not roots:
+                raise PublicError("tools.qq.sendSessionPathDenied")
+        path = (roots[0] / value).resolve()
+        if self.access.outside(path, roots):
+            raise PublicError("tools.qq.sendPathDenied" if account else "tools.qq.sendSessionPathDenied")
+        if self.access.sensitive(self.home, path):
+            raise PublicError("tools.qq.sensitiveFile")
+        try:
+            return path, self.access.read_regular(
+                path, limit, denied="tools.qq.sendSessionPathDenied",
+                too_large="tools.qq.fileTooLarge30", allow_links=account,
+            )
+        except OSError:
+            raise PublicError("tools.qq.fileMissing") from None
