@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Callable
 
 from shiritaibot.auth.guards import FileAccess
-from shiritaibot.core import Context, Visibility
+from shiritaibot.core import Context, PublicError, Visibility, delegated_workspace
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,3 +62,35 @@ class Service:
     command: bool = False
     watchable: bool = True
     visibility: Visibility = "any"
+
+
+class Services:
+    """目录和执行共用服务绑定；一个服务可以由任意数量的工具复用。"""
+
+    shell = Service(command=True)
+
+    def __init__(self, app):
+        self.app = app
+
+    async def shell_command(self, ctx: Context, text: str):
+        from shiritaibot.tools.shell_workspace import SYSTEM_PATHS, isolated_shell
+
+        workspace = ctx.files(self.app.home).workspace
+        command = [
+            *self.app.config.value.policy.shell_command,
+            self.app.plugins.filter_shell(text, ctx),
+        ]
+        if ctx.background or not self.app.permissions.session_policy(ctx).shell_workspace_isolation:
+            return workspace, command
+        selected = delegated_workspace.get()
+        expected = (
+            selected[1]
+            if selected and selected[0] == ctx.session and (ctx.session.startswith("web:") or ctx.user_id)
+            else self.app.home.resolve() / "workspaces" / workspace.name
+        )
+        if workspace.resolve() != expected.absolute():
+            raise PublicError("tools.workspaceRedirected")
+        if not ctx.owner and any(self.app.home.resolve().is_relative_to(path) for path in SYSTEM_PATHS):
+            raise PublicError("tools.shell.systemFolder")
+        wrapped = await asyncio.to_thread(isolated_shell, command, expected.absolute(), network=ctx.owner)
+        return workspace, wrapped

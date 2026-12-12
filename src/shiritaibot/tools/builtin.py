@@ -6,15 +6,12 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from shiritaibot.agent.plan import PLAN_SCHEMA, update_plan
-from shiritaibot.auth.guards import command_touches_sensitive
-from shiritaibot.auth.shell_safety import scan_shell_command
+from shiritaibot.auth.access import Services
 from shiritaibot.core import (
     ActionAssessment,
     PublicError,
     Tool,
-    delegated_workspace,
     now,
-    session_dir,
 )
 from shiritaibot.core.logs import brief
 from shiritaibot.core.process import run_process
@@ -32,13 +29,13 @@ from shiritaibot.tools.feishu import feishu_file_tool
 from shiritaibot.tools.file_read import file_read_tool
 from shiritaibot.tools.qq import qq_tools
 from shiritaibot.tools.shell_diff import file_diffs, snapshot
-from shiritaibot.tools.shell_workspace import isolated_shell
 from shiritaibot.tools.web_search import search_token, search_web
 from shiritaibot.watch.tools import watch_tools
 
 
 async def register_builtin(app) -> None:
     registry = app.registry
+    services = Services(app)
     registry.remove_plugin("builtin")
 
     async def current_time(ctx, args):
@@ -54,32 +51,7 @@ async def register_builtin(app) -> None:
         return await search_web(app.config.value.web_search, app.vault, args)
 
     async def shell(ctx, args):
-        workspace = session_dir(app.home, "workspaces", ctx.session)
-        isolate = (
-            not ctx.full_access and not ctx.background
-            and registry.permissions.session_policy(ctx).shell_workspace_isolation
-        )
-        if not (ctx.owner or ctx.full_access) and (ctx.group or not isolate):
-            raise PublicError("commands.ownerPrivateOnly")
-        command = [
-            *app.config.value.policy.shell_command,
-            app.plugins.filter_shell(args["command"], ctx),
-        ]
-        if isolate:
-            selected = delegated_workspace.get()
-            expected = (
-                selected[1]
-                if selected and selected[0] == ctx.session and (ctx.session.startswith("web:") or ctx.user_id)
-                else app.home.resolve() / "workspaces" / workspace.name
-            )
-            if workspace.resolve() != expected.absolute():
-                raise PublicError("tools.workspaceRedirected")
-            if not ctx.owner:
-                from shiritaibot.tools.shell_workspace import SYSTEM_PATHS
-
-                if any(app.home.resolve().is_relative_to(path) for path in SYSTEM_PATHS):
-                    raise PublicError("tools.shell.systemFolder")
-            command = await asyncio.to_thread(isolated_shell, command, expected.absolute(), network=ctx.owner)
+        workspace, command = await services.shell_command(ctx, args["command"])
         await asyncio.to_thread(workspace.mkdir, parents=True, exist_ok=True)
         before = (
             await asyncio.to_thread(snapshot, workspace)
@@ -419,23 +391,6 @@ async def register_builtin(app) -> None:
             "total": len(row["content"]),
         }
 
-    def assess_shell(_ctx, args) -> ActionAssessment:
-        cmd = str(args.get("command", "")).strip()
-        guard = command_touches_sensitive(cmd)
-        scan = scan_shell_command(cmd)
-        summary = (
-            t("approvals.menu.summary.shell", command=brief(cmd, 120))
-            if cmd and "\n" not in cmd and "\r" not in cmd and len(cmd) <= 140
-            else ""
-        )
-        return ActionAssessment(
-            action_key=scan.action_key,
-            summary=summary,
-            sensitive_guard=guard,
-            destructive_guard=scan.destructive_guard,
-            safe_for_rule_grant=scan.safe_for_rule_grant and not guard and not scan.destructive_guard,
-        )
-
     def assess_routine(_ctx, args) -> ActionAssessment:
         detail = str(args.get("title") or args.get("id") or "").strip()
         summary = (
@@ -505,10 +460,10 @@ async def register_builtin(app) -> None:
                 ["command"],
             ),
             shell,
+            service=services.shell,
             risk="dangerous",
             timeout=130,
             category="shell",
-            assess=assess_shell,
             boundary="workspace",
         ),
         Tool(

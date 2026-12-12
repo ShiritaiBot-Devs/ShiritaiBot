@@ -7,14 +7,10 @@ from itertools import islice
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
-from shiritaibot.auth import DECISION_RANK, _to_decision
 from shiritaibot.core import (
-    ActionAssessment,
     ApprovalDenied,
     Context,
     InteractionRequired,
-    PermissionDecision,
-    PermissionTrace,
     PublicError,
     Tool,
     canonical,
@@ -54,7 +50,7 @@ class ToolRegistry:
         self.tools: dict[str, Tool] = {}
         # 将工具表绑定到权限层，供复合工具委托求值（delegate_tool）查询目标工具。
         if hasattr(permissions, "tool_lookup"):
-            permissions.tool_lookup = self.tools.get
+            permissions.tool_lookup = lambda name: self.tools.get(name)
         # Credential values resolved from the vault; tool output is scrubbed of them.
         self.secrets: tuple[str, ...] = ()
 
@@ -103,39 +99,6 @@ class ToolRegistry:
              and self.permissions.decision(ctx, tool) != "deny"), args,
         )
 
-    def _delegate_handles_check(
-        self,
-        ctx: Context,
-        tool: Tool,
-        assessment: ActionAssessment,
-        decision: PermissionDecision,
-        trace: PermissionTrace,
-    ) -> bool:
-        """判断复合工具是否可交由 handler 内部对委托目标执行单次审批，避免重复弹窗。"""
-        if not assessment.delegate_tool or not assessment.delegate_checked_by_handler:
-            return False
-        target = self.tools.get(assessment.delegate_tool)
-        if target is None:
-            return False
-        profile = self.permissions.tool_policy(ctx)
-        explicit = (
-            self.permissions._match_policy_rule(profile, tool, assessment) is not None
-            or tool.name in profile.tools
-            or self.permissions.category_override(profile, tool.category) is not None
-        )
-        wrapper_own = _to_decision(
-            self.permissions.configured(ctx, tool, assessment=assessment)
-        )
-        target_decision, _ = self.permissions.evaluate(ctx, target, assessment.delegate_args)
-        # 外层被显式设为人工审批且目标处于临时免问时，保留外层校验避免被免问绕过。
-        if explicit and wrapper_own == "approve" and self.permissions.quick_granted(
-            ctx, target, assessment.delegate_args or {}
-        ):
-            return False
-        return (
-            trace.layer != "guard" or decision == target_decision
-        ) and DECISION_RANK[wrapper_own] <= DECISION_RANK[target_decision]
-
     async def execute(self, ctx: Context, name: str, arguments: str | dict, *, deferred_names=None, watch_grant=None) -> str:
         try:
             if name == "tool_search" and deferred_names:
@@ -157,18 +120,7 @@ class ToolRegistry:
             if details:
                 return canonical({"error": t("tools.schemaInvalid") + "\n".join(details)})
             with record_usage_for(ctx.session):
-                decision, trace = self.permissions.evaluate(ctx, tool, args)
-                if decision == "deny":
-                    raise PublicError("approvals.policyDenied")
-                if watch_grant is not None:
-                    if not tool.read_only or watch_grant.get("hash") != self.watch_fingerprint(ctx, tool, args):
-                        raise PublicError("watch.grantInvalid")
-                elif decision != "allow":
-                    assessment = self.permissions.assess_call(ctx, tool, args)
-                    if not self._delegate_handles_check(ctx, tool, assessment, decision, trace):
-                        await self.permissions.check(ctx, tool, args)
-                # 等待审批期间策略可能变化。运行时标志只从可信会话取值，不依赖跟踪文本。
-                ctx = self.permissions.context(ctx)
+                ctx = await self.permissions.authorize(ctx, tool, args, watch_grant=watch_grant)
                 async with asyncio.timeout(tool.timeout):
                     try:
                         value = await tool.handler(ctx, args)
