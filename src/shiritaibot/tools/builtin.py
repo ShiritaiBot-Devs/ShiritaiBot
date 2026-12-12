@@ -253,42 +253,21 @@ async def register_builtin(app) -> None:
             args.get("query", ""), args.get("limit", 10), memory_profile=ctx.memory_profile
         )
 
-    def dm_routine(ctx):
-        return ctx.user_id and not ctx.owner and not ctx.group and not ctx.background
-
     async def routine_list(ctx, args):
         statuses = ("open", "scheduled") + (FINISHED if args.get("include_finished") else ())
-        if dm_routine(ctx):
-            return await app.store.dm.user_routines(ctx.user_id, statuses)
-        return await app.store.with_status("routine", statuses, scope=ctx.session)
+        return await services.routines(ctx, statuses)
 
     async def routine_create(ctx, args):
-        item = RoutineItem.model_validate(args)
-        if not ctx.full_access and dm_routine(ctx) and item.kind == "job":
-            raise PublicError("commands.ownerPrivateOnly")
-        return await app.routine.create(
-            item, session=ctx.session, actor=ctx.actor,
-            user_id=ctx.user_id if dm_routine(ctx) else "",
-            max_items=app.config.value.tier_for(ctx.user_tier).quota.max_routines if dm_routine(ctx) else 0,
-        )
-
-    async def routine_scope(ctx, key):
-        if not dm_routine(ctx):
-            return ctx.session
-        row = await app.store.get("routine", key)
-        session = await app.store.dm.session(row["scope"]) if row else {}
-        if session.get("user_id") != ctx.user_id or session.get("bound_user") != ctx.user_id:
-            raise PublicError("routine.missing")
-        return row["scope"]
+        return await services.create_routine(ctx, RoutineItem.model_validate(args))
 
     async def routine_update(ctx, args):
         changes = {k: v for k, v in args.items() if k not in {"id", "status"}}
         return await app.routine.update(
-            args["id"], changes, session=await routine_scope(ctx, args["id"]), status=args.get("status")
+            args["id"], changes, session=await services.routine_scope(ctx, args["id"]), status=args.get("status")
         )
 
     async def routine_delete(ctx, args):
-        return await app.routine.delete(args["id"], session=await routine_scope(ctx, args["id"]))
+        return await app.routine.delete(args["id"], session=await services.routine_scope(ctx, args["id"]))
 
     async def subagent_instances(ctx, args):
         return app.subagents.instances()
@@ -457,6 +436,7 @@ async def register_builtin(app) -> None:
             "tools.routine_create.description",
             RoutineItem.model_json_schema(),
             routine_create,
+            service=services.routines_write,
             risk="normal",
             category="routine",
             assess=assess_routine,

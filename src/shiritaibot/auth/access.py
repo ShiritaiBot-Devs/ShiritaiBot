@@ -58,6 +58,11 @@ class SessionAccess:
         ctx = self.ctx
         return self.allows(ctx.mode == "agent" and not ctx.group and (ctx.owner or ctx.personal_memory))
 
+    @property
+    def dm_routine(self) -> bool:
+        ctx = self.ctx
+        return bool(ctx.user_id and not (ctx.owner or ctx.group or ctx.background))
+
 @dataclass(frozen=True, slots=True)
 class Service:
     """内置服务声明。仅 Permissions 解释，目录查询不带参数，调用时可进一步收窄。"""
@@ -69,11 +74,18 @@ class Service:
     visibility: Visibility = "any"
 
 
+def _routine(ctx: Context, args: dict) -> str | None:
+    if ctx.access.dm_routine and args.get("kind") == "job":
+        return "commands.ownerPrivateOnly"
+    return None
+
+
 class Services:
     """目录和执行共用服务绑定；一个服务可以由任意数量的工具复用。"""
 
     history = Service(available=lambda ctx: ctx.access.history)
     shell = Service(command=True)
+    routines_write = Service(limit=_routine)
 
     def __init__(self, app):
         self.app = app
@@ -136,6 +148,27 @@ class Services:
     @staticmethod
     def history_user(ctx: Context) -> str:
         return "" if ctx.owner else ctx.user_id
+
+    async def routines(self, ctx: Context, statuses):
+        if ctx.access.dm_routine:
+            return await self.app.store.dm.user_routines(ctx.user_id, statuses)
+        return await self.app.store.with_status("routine", statuses, scope=ctx.session)
+
+    async def create_routine(self, ctx: Context, item):
+        user = ctx.user_id if ctx.access.dm_routine else ""
+        quota = self.app.config.value.tier_for(ctx.user_tier).quota.max_routines if user else 0
+        return await self.app.routine.create(
+            item, session=ctx.session, actor=ctx.actor, user_id=user, max_items=quota,
+        )
+
+    async def routine_scope(self, ctx: Context, key: str) -> str:
+        if not ctx.access.dm_routine:
+            return ctx.session
+        row = await self.app.store.get("routine", key)
+        session = await self.app.store.dm.session(row["scope"]) if row else {}
+        if not row or session.get("user_id") != ctx.user_id or session.get("bound_user") != ctx.user_id:
+            raise PublicError("routine.missing")
+        return row["scope"]
 
     async def artifact(self, ctx: Context, key: str):
         return await scoped_record(
