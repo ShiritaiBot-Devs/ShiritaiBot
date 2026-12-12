@@ -155,6 +155,12 @@ class Services:
             return "tools.fileRead.denied"
         return None
 
+    async def search(self) -> Service:
+        from shiritaibot.tools.web_search import search_token
+
+        ready = bool(await search_token(self.app.config.value.web_search, self.app.vault))
+        return Service(lambda _: ready and self.app.config.value.web_search.enabled)
+
     def library_id(self, ctx: Context) -> str | None:
         return ctx.access.library(self.app.config.value)
 

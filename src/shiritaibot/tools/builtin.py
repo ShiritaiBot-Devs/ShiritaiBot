@@ -28,7 +28,7 @@ from shiritaibot.tools.feishu import feishu_file_tool
 from shiritaibot.tools.file_read import file_read_tool
 from shiritaibot.tools.qq import qq_tools
 from shiritaibot.tools.shell_diff import file_diffs, snapshot
-from shiritaibot.tools.web_search import search_token, search_web
+from shiritaibot.tools.web_search import search_web
 from shiritaibot.watch.tools import watch_tools
 
 
@@ -563,25 +563,25 @@ async def register_builtin(app) -> None:
     entries += meme_tools(app, services)
     entries += knowledge_tools(app, services)
     entries += skill_tools(app, services)
-    if await search_token(app.config.value.web_search, app.vault):
-        entries.append(
-            Tool(
-                "web_search",
-                "tools.web_search.description",
-                schema(
-                    {
-                        "query": {"type": "string", "minLength": 1, "maxLength": 128},
-                        "max_results": {"type": "integer", "minimum": 1, "maximum": 10},
-                    },
-                    ["query"],
-                ),
-                search,
-                risk="safe",
-                read_only=True,
-                chat=True,
-                category="web",
-            )
+    entries.append(
+        Tool(
+            "web_search",
+            "tools.web_search.description",
+            schema(
+                {
+                    "query": {"type": "string", "minLength": 1, "maxLength": 128},
+                    "max_results": {"type": "integer", "minimum": 1, "maximum": 10},
+                },
+                ["query"],
+            ),
+            search,
+            risk="safe",
+            read_only=True,
+            chat=True,
+            category="web",
+            service=await services.search(),
         )
+    )
     deferred_categories = {"qq", "knowledge", "meme", "routine", "skills", "memory", "subagent"}
     core_keep = {"skill_read", "memory_save", "memory_search", "subagent_spawn"}
     for tool in entries:

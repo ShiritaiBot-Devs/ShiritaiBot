@@ -21,7 +21,7 @@
   "feishuEnabled": "A Feishu connection is already enabled. Save the new instance as disabled.",
   "feishuAppTaken": "This Feishu app has already been added.",
   "feishuNameTaken": "An adapter with this name already exists. Change the instance ID.",
-  "searchNoKey": "Search service \"{provider}\" has no usable key, so the web_search tool isn't registered",
+  "searchNoKey": "Search service \"{provider}\" has no usable key, so the web_search tool is unavailable",
   "providerFailing_one": "Calls to provider \"{provider_id}\" failed {count} time in the last 15 minutes. Check credentials and network/proxy.",
   "providerFailing_other": "Calls to provider \"{provider_id}\" failed {count} times in the last 15 minutes. Check credentials and network/proxy.",
   "routeUnavailable": "No model in {label} is usable. Check that the models are enabled and the provider credentials work.",
