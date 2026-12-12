@@ -69,10 +69,6 @@ DECISION_RANK: dict[PermissionDecision, int] = {
 GOAL_LEASE_SECONDS = 900
 
 
-async def _noop_handler(_ctx: Context, _args: dict[str, Any]) -> None:
-    return None
-
-
 def _to_decision(perm: str) -> PermissionDecision:
     if perm == "allow":
         return "allow"
@@ -439,6 +435,18 @@ class Permissions:
         return replace(
             info, sensitive_guard=guard, destructive_guard=destructive,
             safe_for_rule_grant=info.safe_for_rule_grant and not guard and not destructive,
+        )
+
+    def can_offer_grant(
+        self, ctx: Context, tool: Tool, info: ActionAssessment | None, boundary: str,
+    ) -> bool:
+        """Web 审批记录与 IM 菜单共享授权选项；执行授权时另行校验当前策略。"""
+        return (
+            boundary == "system" and not ctx.background and not ctx.require_manual_approval
+            and self.caps(ctx.channel).can_grant_permanent
+            and not (info and info.sensitive_guard)
+            and not (info and info.destructive_guard and self.tool_policy(ctx).guards_destructive())
+            and (not self._command(tool) or bool(self.rule_grant_target(tool.name, info)[0]))
         )
 
     def _rule_matches(
@@ -925,15 +933,7 @@ class Permissions:
             self._pending_review.pop(key, None)
             raise PublicError("approvals.bindingChanged")
         grant_prefix, grant_label = self.rule_grant_target(tool.name, assessment)
-        can_grant = bool(
-            boundary == "system"
-            and not ctx.background
-            and not ctx.require_manual_approval
-            and not trace.sensitive_guard
-            and not trace.destructive_guard
-            and self.caps(ctx.channel).can_grant_permanent
-            and (tool.name != "shell" or bool(grant_prefix))
-        )
+        can_grant = self.can_offer_grant(ctx, tool, assessment, boundary)
         body = {
             "tool": tool.name,
             "args": args,
@@ -1183,17 +1183,27 @@ class Permissions:
                 self.quick.pop((lease.session or lease.scope_id, lease.tool), None)
         return len(matched)
 
-    def _row_matches_action_prefix(self, row: dict, tool_name: str, action_prefix: str) -> bool:
-        """校验待审批记录是否匹配细粒度前缀且通过安全扫描。"""
-        args = row.get("args") or {}
-        tool_obj = self.tool_lookup(tool_name) if self.tool_lookup else None
-        probe_tool = tool_obj or Tool(tool_name, tool_name, {}, _noop_handler, risk="dangerous")
-        info = self.assess_call(self.target_context(row.get("scope", "")), probe_tool, args)
-        if info.sensitive_guard or info.destructive_guard:
+    def _pending_matches_grant(
+        self, row: dict, ctx: Context, tool_name: str, action_prefix: str,
+    ) -> bool:
+        if row.get("status") != "pending" or row.get("tool") != tool_name:
             return False
-        if tool_name == "shell" and not info.safe_for_rule_grant:
+        if row.get("require_manual_approval") or row.get("sensitive_guard"):
             return False
-        return action_prefix_matches(info.action_key, action_prefix)
+        tool = self.tool_lookup(tool_name) if self.tool_lookup else None
+        if tool is None:
+            return False
+        info = self.assess_call(ctx, tool, row.get("args") or {})
+        if info.sensitive_guard or (
+            self.tool_policy(ctx).guards_destructive()
+            and (row.get("destructive_guard") or info.destructive_guard)
+        ):
+            return False
+        return not action_prefix or (
+            not info.destructive_guard
+            and (not self._command(tool, info) or info.safe_for_rule_grant)
+            and action_prefix_matches(info.action_key, action_prefix)
+        )
 
     async def grant_quick(
         self,
@@ -1223,23 +1233,11 @@ class Permissions:
             )
             if scope_kind == "session" and not action_prefix:
                 self.quick[(session, tool)] = lease.expires_at
-        guard_dest = self.session_policy(await self.stored_target_context(session)).guards_destructive()
+        ctx = await self.stored_target_context(session)
         for row in await self.store.list("approval", scope=session):
-            if row.get("status") != "pending" or row.get("tool") != tool:
-                continue
-            if row.get("require_manual_approval") or row.get("sensitive_guard") or (
-                guard_dest and row.get("destructive_guard")
-            ):
-                continue
             if scope_kind == "goal" and row.get("goal_id") != target_scope_id:
                 continue
-            command = str((row.get("args") or {}).get("command", ""))
-            if tool == "shell" and (
-                command_touches_sensitive(command)
-                or (guard_dest and detect_destructive_command(command))
-            ):
-                continue
-            if action_prefix and not self._row_matches_action_prefix(row, tool, action_prefix):
+            if not self._pending_matches_grant(row, ctx, tool, action_prefix):
                 continue
             try:
                 await self.resolve(row["id"], True)
@@ -1327,21 +1325,8 @@ class Permissions:
             t("approvals.grant.memoryTitle", tool=display),
             t("approvals.grant.memoryBody", session=session, tool=display, now=now()),
         )
-        guard_dest = self.session_policy(ctx).guards_destructive()
         for row in await self.store.list("approval", scope=session):
-            if row.get("status") != "pending" or row.get("tool") != tool:
-                continue
-            if row.get("require_manual_approval") or row.get("sensitive_guard") or (
-                guard_dest and row.get("destructive_guard")
-            ):
-                continue
-            command = str((row.get("args") or {}).get("command", ""))
-            if tool == "shell" and (
-                command_touches_sensitive(command)
-                or (guard_dest and detect_destructive_command(command))
-            ):
-                continue
-            if action_prefix and not self._row_matches_action_prefix(row, tool, action_prefix):
+            if not self._pending_matches_grant(row, ctx, tool, action_prefix):
                 continue
             try:
                 await self.resolve(row["id"], True)
@@ -1371,18 +1356,13 @@ class Permissions:
             or not self.caps(row.get("channel_ref") or scope).can_grant_permanent
         ):
             raise PublicError("approvals.policyDenied")
-        tool_obj = self.tool_lookup(tool_name) if self.tool_lookup else None
-        probe_tool = tool_obj or Tool(
-            tool_name,
-            tool_name,
-            {},
-            _noop_handler,
-            risk=str(row.get("risk") or "dangerous"),
-        )
+        probe_tool = self.tool_lookup(tool_name) if self.tool_lookup else None
+        if probe_tool is None:
+            raise PublicError("approvals.policyDenied")
         scope_ctx = await self.stored_target_context(scope)
         assessment = self.assess_call(scope_ctx, probe_tool, args)
         if assessment.sensitive_guard or (
-            tool_name == "shell" and command_touches_sensitive(str(args.get("command", "")))
+            self._command(probe_tool) and command_touches_sensitive(str(args.get("command", "")))
         ):
             raise PublicError("approvals.policyDenied")
         if self.session_policy(scope_ctx).guards_destructive() and (
@@ -1390,7 +1370,7 @@ class Permissions:
         ):
             raise PublicError("approvals.policyDenied")
         prefix, label = self.rule_grant_target(tool_name, assessment)
-        if tool_name == "shell" and not prefix:
+        if self._command(probe_tool) and not prefix:
             raise PublicError("approvals.policyDenied")
 
         display = label or prefix or tool_name

@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from shiritaibot.auth.guards import SENSITIVE_FILE as SENSITIVE_FILE
-from shiritaibot.auth.guards import command_touches_sensitive
 from shiritaibot.auth.shell_safety import is_unparsed_guard
 from shiritaibot.core import ActionAssessment, Context, PublicError, Tool, canonical, uid
 from shiritaibot.core.logs import brief
@@ -681,25 +680,7 @@ class _ChatMenu:
         )
 
     def _can_grant(self, req: Request) -> bool:
-        if (
-            req.boundary == "workspace"
-            or req.ctx.background
-            or req.ctx.require_manual_approval
-            or not self.permissions.caps(req.ctx.channel).can_grant_permanent
-        ):
-            return False
-        if req.assessment and req.assessment.sensitive_guard:
-            return False
-        if (
-            req.assessment
-            and req.assessment.destructive_guard
-            and self.permissions.tool_policy(req.ctx).guards_destructive()
-        ):
-            return False
-        return not (
-            req.tool.name == "shell"
-            and command_touches_sensitive(str(req.args.get("command", "")))
-        )
+        return self.permissions.can_offer_grant(req.ctx, req.tool, req.assessment, req.boundary)
 
     def _rule_grant_target(self, req: Request) -> tuple[str, str]:
         """当调用具备安全规则授权资格时，返回 (action_prefix, 展示名称)。"""
