@@ -16,6 +16,8 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 from shiritaibot.i18n import Locale, Text, localize, t
 
 if TYPE_CHECKING:
+    from shiritaibot.auth.access import Service, SessionAccess
+    from shiritaibot.auth.guards import SessionFiles
     from shiritaibot.auth.menu import ApprovalMenu
 
 
@@ -140,6 +142,18 @@ class Context:
     dm_friend: bool = False
     # 由 Permissions 解析，工具入口按当前策略刷新。不能据此改变 actor 或 owner。
     full_access: bool = False
+
+    @property
+    def access(self) -> SessionAccess:
+        # 不把服务对象写入 asdict(ctx) 或任务快照。
+        from shiritaibot.auth.access import SessionAccess
+
+        return SessionAccess(self)
+
+    def files(self, home: Path) -> SessionFiles:
+        from shiritaibot.auth.guards import SessionFiles
+
+        return SessionFiles(home, self)
 
     @property
     def channel(self) -> str:
@@ -296,6 +310,10 @@ class Tool:
     boundary: Literal["workspace", "system"] = "system"
     # 可选参数级评估钩子（纯函数、无 I/O），产出风险、委托目标与 0-token 摘要。
     assess: Callable[[Context, dict[str, Any]], ActionAssessment] | None = None
+
+    # 可选的依赖服务，注册时不执行访问检查。
+    service: Service | None = None
+    multi_user: bool = True
 
     def deferred(self, ctx: Context) -> bool:
         return self.tier == "deferred" and not (self.core_when and self.core_when(ctx))
