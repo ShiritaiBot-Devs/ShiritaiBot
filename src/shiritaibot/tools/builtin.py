@@ -9,7 +9,6 @@ from shiritaibot.agent.plan import PLAN_SCHEMA, update_plan
 from shiritaibot.auth.access import Services
 from shiritaibot.core import (
     ActionAssessment,
-    PublicError,
     Tool,
     now,
 )
@@ -272,9 +271,6 @@ async def register_builtin(app) -> None:
     async def subagent_instances(ctx, args):
         return app.subagents.instances()
 
-    def has_instances(ctx):
-        return any(instance.enabled for instance in app.config.value.subagents)
-
     async def subagent_start(ctx, args):
         row = await app.subagents.start(ctx, args["instance"], args["prompt"])
         return {
@@ -316,10 +312,7 @@ async def register_builtin(app) -> None:
         return await app.store.list("subagent_run", scope=ctx.session)
 
     async def subagent_cancel(ctx, args):
-        row = await app.store.get("subagent_run", args["id"])
-        if not row or row["scope"] != ctx.session:
-            raise PublicError("tools.subagentTaskMissing")
-        await app.subagents.cancel(args["id"])
+        await services.cancel_subagent(ctx, args["id"])
         return {"cancelled": True}
 
     async def artifact_read(ctx, args):
@@ -348,7 +341,7 @@ async def register_builtin(app) -> None:
             lambda ctx, args: update_plan(app.store, ctx, args["steps"]),
             risk="safe",
             category="core",
-            available=lambda ctx: ctx.full_access or not (ctx.background or ctx.subagent_run or ctx.routine_event),
+            service=services.plan,
         ),
         Tool(
             "history_query",
@@ -480,8 +473,7 @@ async def register_builtin(app) -> None:
             subagent_instances,
             risk="safe",
             category="subagent",
-            visibility="owner_private",
-            available=has_instances,
+            service=services.instances,
         ),
         Tool(
             "subagent_start",
@@ -490,8 +482,7 @@ async def register_builtin(app) -> None:
             subagent_start,
             risk="dangerous",
             category="subagent",
-            visibility="owner_private",
-            available=has_instances,
+            service=services.instances,
             timeout=None,
         ),
         Tool(
@@ -520,9 +511,8 @@ async def register_builtin(app) -> None:
             subagent_spawn,
             risk="normal",
             category="subagent",
-            visibility="owner_private",
+            service=services.dynamic,
             timeout=None,
-            available=lambda _ctx: app.config.value.policy.dynamic_subagent,
         ),
         Tool(
             "subagent_send",
@@ -531,7 +521,7 @@ async def register_builtin(app) -> None:
             subagent_send,
             risk="dangerous",
             category="subagent",
-            visibility="owner_private",
+            service=services.task_runs,
             timeout=None,
         ),
         Tool(
@@ -542,7 +532,7 @@ async def register_builtin(app) -> None:
             risk="safe",
             read_only=True,
             category="subagent",
-            visibility="owner_private",
+            service=services.task_runs,
         ),
         Tool(
             "subagent_cancel",
@@ -551,7 +541,7 @@ async def register_builtin(app) -> None:
             subagent_cancel,
             risk="normal",
             category="subagent",
-            visibility="owner_private",
+            service=services.task_runs,
         ),
         Tool(
             "artifact_read",

@@ -54,6 +54,10 @@ class SessionAccess:
         return FileAccess(self.ctx.full_access)
 
     @property
+    def skills(self) -> tuple[str, ...] | None:
+        return None if self.ctx.full_access else self.ctx.allowed_skills
+
+    @property
     def history(self) -> bool:
         ctx = self.ctx
         return self.allows(ctx.mode == "agent" and not ctx.group and (ctx.owner or ctx.personal_memory))
@@ -83,12 +87,16 @@ def _routine(ctx: Context, args: dict) -> str | None:
 class Services:
     """目录和执行共用服务绑定；一个服务可以由任意数量的工具复用。"""
 
+    plan = Service(available=lambda ctx: ctx.access.foreground)
     history = Service(available=lambda ctx: ctx.access.history)
     shell = Service(command=True)
     routines_write = Service(limit=_routine)
+    task_runs = Service(visibility="owner_private")
 
     def __init__(self, app):
         self.app = app
+        self.instances = Service(lambda _: any(row.enabled for row in app.config.value.subagents), visibility="owner_private")
+        self.dynamic = Service(lambda _: app.config.value.policy.dynamic_subagent, visibility="owner_private")
         self.group_history = Service(lambda ctx: (
             ctx.session.startswith("group:") and app.config.value.group_context_enabled(ctx.session)
             and app.config.value.group_context.query_tool
@@ -174,6 +182,10 @@ class Services:
         return await scoped_record(
             self.app.store, "artifact", key, ctx.session, "tools.artifactDenied", profile=ctx.memory_profile,
         )
+
+    async def cancel_subagent(self, ctx: Context, key: str):
+        await scoped_record(self.app.store, "subagent_run", key, ctx.session, "tools.subagentTaskMissing")
+        await self.app.subagents.cancel(key)
 
 
 async def scoped_record(store, kind, key, session, missing, *, outside=None, profile=None):
