@@ -82,6 +82,13 @@ class SessionAccess:
             ctx.background or settings.context_memory(ctx) == ctx.memory_profile
         )
 
+    def library(self, settings: Settings) -> str | None:
+        ctx, kb = self.ctx, settings.knowledge
+        if ctx.mode != "agent" and not ctx.background and ctx.session not in kb.sessions and not kb.chat:
+            return None
+        return kb.library_for(ctx.session, owner=self.private)
+
+
 @dataclass(frozen=True, slots=True)
 class Service:
     """内置服务声明。仅 Permissions 解释，目录查询不带参数，调用时可进一步收窄。"""
@@ -112,6 +119,8 @@ class Services:
 
     def __init__(self, app):
         self.app = app
+        self.knowledge = Service(lambda ctx: self.library_id(ctx) is not None)
+        self.knowledge_edit = Service(self.knowledge.available, visibility="owner_private")
         self.memory_read = Service(lambda ctx: ctx.access.memory(app.config.value))
         self.memory_write = Service(lambda ctx: ctx.access.memory(app.config.value, write=True))
         self.memory_admin = Service(self.memory_write.available, visibility="owner_private")
@@ -129,6 +138,15 @@ class Services:
         if isinstance(value, str) and ctx.access.files.request_denied(ctx.files(self.app.home).workspace, value):
             return "tools.fileRead.denied"
         return None
+
+    def library_id(self, ctx: Context) -> str | None:
+        return ctx.access.library(self.app.config.value)
+
+    def library(self, ctx: Context):
+        library = self.library_id(ctx)
+        if library is None:
+            raise PublicError("knowledge.tools.disabled")
+        return self.app.knowledge_for(library)
 
     async def shell_command(self, ctx: Context, text: str):
         from shiritaibot.tools.shell_workspace import SYSTEM_PATHS, isolated_shell

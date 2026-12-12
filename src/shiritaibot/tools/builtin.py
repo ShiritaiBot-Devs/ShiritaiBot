@@ -561,7 +561,7 @@ async def register_builtin(app) -> None:
     entries += memory_tools(app, services)
     entries += qq_tools(app)
     entries += meme_tools(app)
-    entries += knowledge_tools(app)
+    entries += knowledge_tools(app, services)
     if app.config.value.skills.enabled:
         entries += skill_tools(app)
     if await search_token(app.config.value.web_search, app.vault):

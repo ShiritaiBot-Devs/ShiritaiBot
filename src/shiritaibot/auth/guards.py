@@ -254,3 +254,11 @@ class SessionFiles:
             return self.access.read_regular(self.access.workspace_path(self.workspace, value), limit)
 
         return await asyncio.to_thread(read)
+
+    def import_path(self, value: str) -> Path:
+        path = (self.workspace.resolve() / Path(value).expanduser()).resolve()
+        if self.access.sensitive(self.home, path) or self.access.outside(path, (self.workspace, self.downloads)):
+            raise PublicError("knowledge.tools.importPath")
+        if not path.is_file():
+            raise PublicError("knowledge.tools.fileMissing")
+        return path

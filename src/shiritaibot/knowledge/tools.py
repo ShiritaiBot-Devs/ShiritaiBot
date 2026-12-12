@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from shiritaibot.auth.guards import FileAccess
-from shiritaibot.core import PublicError, Tool, session_dir
+from shiritaibot.auth.access import Services
+from shiritaibot.core import PublicError, Tool
 from shiritaibot.i18n import t
 from shiritaibot.knowledge.core import REF_PATTERN
 from shiritaibot.tools import schema
@@ -19,27 +19,11 @@ DOCUMENT = {
 }
 
 
-def knowledge_tools(app) -> list[Tool]:
-    def readable(ctx) -> bool:
-        config = app.config.value.knowledge
-        return config.library_for(ctx.session, owner=ctx.full_access or (ctx.owner and not ctx.group)) is not None and (
-            ctx.background
-            or app.permissions.session_policy(ctx).mode == "agent"
-            or ctx.session in config.sessions
-            or config.chat
-        )
-
-    def writable(ctx) -> bool:
-        return app.config.value.knowledge.library_for(ctx.session, owner=ctx.full_access or (ctx.owner and not ctx.group)) is not None
-
-    def selected(ctx):
-        library = app.config.value.knowledge.library_for(ctx.session, owner=ctx.full_access or (ctx.owner and not ctx.group))
-        if library is None:
-            raise PublicError("knowledge.tools.disabled")
-        return app.knowledge_for(library)
+def knowledge_tools(app, services=None) -> list[Tool]:
+    services = services or Services(app)
 
     async def kb_search(ctx, args):
-        results = await selected(ctx).search(
+        results = await services.library(ctx).search(
             args["query"], args.get("limit", 5), args.get("document", "")
         )
         return {
@@ -48,7 +32,7 @@ def knowledge_tools(app) -> list[Tool]:
         }
 
     async def kb_read(ctx, args):
-        kb = selected(ctx)
+        kb = services.library(ctx)
         ref = args["document"]
         document = await kb.get(ref)
         if document is None:
@@ -64,7 +48,7 @@ def knowledge_tools(app) -> list[Tool]:
         }
 
     async def kb_list(ctx, args):
-        result = await selected(ctx).listing(args.get("query", ""), args.get("page", 1), 20)
+        result = await services.library(ctx).listing(args.get("query", ""), args.get("page", 1), 20)
         result["items"] = [
             {key: row[key] for key in ("id", "title", "filename", "format", "chunks")}
             for row in result["items"]
@@ -72,9 +56,7 @@ def knowledge_tools(app) -> list[Tool]:
         return result
 
     async def kb_import(ctx, args):
-        if not ctx.full_access and (not ctx.owner or ctx.group):
-            raise PublicError("knowledge.tools.writeOwnerOnly")
-        kb = selected(ctx)
+        kb = services.library(ctx)
         given = [name for name in ("ref", "path", "content") if args.get(name)]
         if len(given) != 1:
             raise PublicError("knowledge.tools.oneSource")
@@ -90,7 +72,7 @@ def knowledge_tools(app) -> list[Tool]:
                 path, filename = Path(found["path"]), filename or found["name"]
                 source = "qq"
             else:
-                path = await asyncio.to_thread(locate, ctx, args["path"])
+                path = await asyncio.to_thread(ctx.files(app.home).import_path, args["path"])
                 filename, source = filename or path.name, "agent"
             limit = app.config.value.knowledge.max_file_mb * 1024 * 1024
             if await asyncio.to_thread(lambda: path.stat().st_size) > limit:
@@ -99,22 +81,8 @@ def knowledge_tools(app) -> list[Tool]:
         row = await kb.add(data, filename, title=title, source=source, origin=ctx.session)
         return {key: row[key] for key in ("id", "title", "format", "chars", "chunks", "duplicate")}
 
-    def locate(ctx, value: str) -> Path:
-        access = FileAccess(ctx.full_access)
-        workspace = session_dir(app.home, "workspaces", ctx.session).resolve()
-        downloads = session_dir(app.home, "files", ctx.session).resolve()
-        path = Path(value).expanduser()
-        path = (path if path.is_absolute() else workspace / path).resolve()
-        if access.sensitive(app.home, path) or access.outside(path, (workspace, downloads)):
-            raise PublicError("knowledge.tools.importPath")
-        if not path.is_file():
-            raise PublicError("knowledge.tools.fileMissing")
-        return path
-
     async def kb_delete(ctx, args):
-        if not ctx.full_access and (not ctx.owner or ctx.group):
-            raise PublicError("knowledge.tools.editOwnerOnly")
-        await selected(ctx).delete(args["document"])
+        await services.library(ctx).delete(args["document"])
         return {"deleted": args["document"]}
 
     return [
@@ -133,7 +101,7 @@ def knowledge_tools(app) -> list[Tool]:
             risk="safe",
             chat=True,
             category="knowledge",
-            available=readable,
+            service=services.knowledge,
         ),
         Tool(
             "kb_read",
@@ -150,7 +118,7 @@ def knowledge_tools(app) -> list[Tool]:
             risk="safe",
             chat=True,
             category="knowledge",
-            available=readable,
+            service=services.knowledge,
         ),
         Tool(
             "kb_list",
@@ -165,7 +133,7 @@ def knowledge_tools(app) -> list[Tool]:
             risk="safe",
             chat=True,
             category="knowledge",
-            available=readable,
+            service=services.knowledge,
         ),
         Tool(
             "kb_import",
@@ -182,8 +150,7 @@ def knowledge_tools(app) -> list[Tool]:
             kb_import,
             risk="normal",
             category="knowledge",
-            visibility="owner_private",
-            available=writable,
+            service=services.knowledge_edit,
             timeout=300,
         ),
         Tool(
@@ -193,7 +160,6 @@ def knowledge_tools(app) -> list[Tool]:
             kb_delete,
             risk="sensitive",
             category="knowledge",
-            visibility="owner_private",
-            available=writable,
+            service=services.knowledge_edit,
         ),
     ]
