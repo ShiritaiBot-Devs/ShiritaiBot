@@ -554,7 +554,7 @@ async def register_builtin(app) -> None:
             chat=True,
             category="core",
         ),
-        feishu_file_tool(app),
+        feishu_file_tool(app, services),
         file_read_tool(app, services),
     ]
     entries += watch_tools(app, services)

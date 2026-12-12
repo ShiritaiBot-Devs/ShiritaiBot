@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-import os
-import stat
 from pathlib import Path
 
-from shiritaibot.adapters.feishu import Feishu
 from shiritaibot.adapters.feishu_transport import FILE_SCOPE, FeishuSendError
+from shiritaibot.auth.access import Services
 from shiritaibot.auth.guards import FileAccess
-from shiritaibot.core import ActionAssessment, Context, PublicError, Tool, session_dir
+from shiritaibot.core import ActionAssessment, Context, PublicError, Tool
 from shiritaibot.core.logs import brief
 from shiritaibot.i18n import t
 from shiritaibot.tools import schema
@@ -18,51 +16,24 @@ MAX_FILE_SIZE = 30 * 1024 * 1024
 
 def read_workspace_file(workspace: Path, value: str, access: FileAccess = FileAccess()) -> tuple[str, bytes]:
     try:
-        root = workspace.resolve()
-        if not access.full_access and workspace.absolute() != root:
-            raise PublicError("tools.workspaceRedirected")
-        raw = root / value
-        if access.workspace_denied(root, raw):
-            raise PublicError("tools.feishu.sendPathDenied")
-        path = raw.resolve()
-        if access.workspace_denied(root, path):
-            raise PublicError("tools.feishu.sendPathDenied")
-        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(path, flags)
-        with os.fdopen(fd, "rb") as stream:
-            info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or (not access.full_access and info.st_nlink != 1) or not os.path.samestat(info, path.stat()):
-                raise PublicError("tools.feishu.notAFile")
-            if info.st_size > MAX_FILE_SIZE:
-                raise PublicError("tools.feishu.fileTooLarge30")
-            data = stream.read(MAX_FILE_SIZE + 1)
+        path = access.workspace_path(workspace, value, "tools.feishu.sendPathDenied")
+        data = access.read_regular(
+            path, MAX_FILE_SIZE, denied="tools.feishu.notAFile", too_large="tools.feishu.fileTooLarge30"
+        )
     except (OSError, RuntimeError, ValueError):
         raise PublicError("tools.feishu.unreadable") from None
     if not data:
         raise PublicError("tools.feishu.emptyFile")
-    if len(data) > MAX_FILE_SIZE:
-        raise PublicError("tools.feishu.fileTooLarge30")
     return path.name, data
 
 
-def feishu_file_tool(app) -> Tool:
-    def adapter_for(ctx: Context) -> Feishu | None:
-        if ctx.mode != "agent" or ctx.group or ctx.background or not ctx.channel.startswith("private:"):
-            return None
-        adapter = app.config.value.active_feishu_session(ctx.channel)
-        if adapter is None or adapter.session(ctx.actor) != ctx.channel:
-            return None
-        bot = app.adapters.instances.get(adapter.id)
-        if isinstance(bot, Feishu) and bot.status == "connected" and bot.can_deliver("private", ctx.channel.split(":", 2)[2]):
-            return bot
-        return None
+def feishu_file_tool(app, services=None) -> Tool:
+    services = services or Services(app)
 
     async def send_file(ctx: Context, args: dict) -> dict:
-        workspace = session_dir(app.home, "workspaces", ctx.session)
-        name, data = await asyncio.to_thread(read_workspace_file, workspace, args["path"], FileAccess(ctx.full_access))
-        bot = adapter_for(ctx)
-        if bot is None:
-            raise PublicError("tools.feishu.unavailable")
+        files = ctx.files(app.home)
+        name, data = await asyncio.to_thread(read_workspace_file, files.workspace, args["path"], files.access)
+        bot = services.feishu(ctx)
         try:
             result = await bot.send_file(ctx.actor, name, data)
         except FeishuSendError as exc:
@@ -100,5 +71,5 @@ def feishu_file_tool(app) -> Tool:
         category="feishu",
         boundary="workspace",
         assess=assess_send,
-        available=lambda ctx: adapter_for(ctx) is not None,
+        service=services.feishu_files,
     )

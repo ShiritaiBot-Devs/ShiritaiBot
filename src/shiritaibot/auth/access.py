@@ -143,6 +143,10 @@ class Services:
             and app.config.value.group_context.query_tool
         ))
         self.workspace = Service(limit=self._workspace)
+        self.feishu_files = Service(
+            lambda ctx: self._feishu(ctx) is not None,
+            limit=lambda ctx, args: "tools.feishu.sendPathDenied" if self._workspace(ctx, args) else None,
+        )
         self.watches = Service(lambda ctx: app.config.value.watch.enabled and ctx.access.foreground, visibility="owner_any")
 
     def _workspace(self, ctx: Context, args: dict) -> str | None:
@@ -165,6 +169,25 @@ class Services:
         if allowed is None:
             return rows
         return [row for row in rows if row["enabled"] and row["name"] in allowed]
+
+    def _feishu(self, ctx: Context):
+        from shiritaibot.adapters.feishu import Feishu
+
+        if ctx.mode != "agent" or ctx.group or ctx.background or not ctx.channel.startswith("private:"):
+            return None
+        adapter = self.app.config.value.active_feishu_session(ctx.channel)
+        if adapter is None or adapter.session(ctx.actor) != ctx.channel:
+            return None
+        bot = self.app.adapters.instances.get(adapter.id)
+        if isinstance(bot, Feishu) and bot.status == "connected" and bot.can_deliver("private", ctx.channel.split(":", 2)[2]):
+            return bot
+        return None
+
+    def feishu(self, ctx: Context):
+        bot = self._feishu(ctx)
+        if bot is None:
+            raise PublicError("tools.feishu.unavailable")
+        return bot
 
     async def shell_command(self, ctx: Context, text: str):
         from shiritaibot.tools.shell_workspace import SYSTEM_PATHS, isolated_shell
