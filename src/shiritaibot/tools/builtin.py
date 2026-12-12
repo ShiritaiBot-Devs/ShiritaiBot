@@ -375,13 +375,7 @@ async def register_builtin(app) -> None:
         return {"cancelled": True}
 
     async def artifact_read(ctx, args):
-        row = await app.store.get("artifact", args["id"])
-        if (
-            not row
-            or row["scope"] != ctx.session
-            or row.get("memory_profile", "default") != ctx.memory_profile
-        ):
-            raise PublicError("tools.artifactDenied")
+        row = await services.artifact(ctx, args["id"])
         offset = args.get("offset", 0)
         # JSON escaping can grow the page, so leave room under the inline limit.
         size = max(1000, app.config.value.context.tool_inline_chars * 3 // 4)
@@ -621,7 +615,7 @@ async def register_builtin(app) -> None:
             category="core",
         ),
         feishu_file_tool(app),
-        file_read_tool(app),
+        file_read_tool(app, services),
     ]
     entries += watch_tools(app)
     entries += memory_tools(app)

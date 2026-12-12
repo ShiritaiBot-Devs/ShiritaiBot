@@ -71,6 +71,13 @@ class Services:
 
     def __init__(self, app):
         self.app = app
+        self.workspace = Service(limit=self._workspace)
+
+    def _workspace(self, ctx: Context, args: dict) -> str | None:
+        value = args.get("path")
+        if isinstance(value, str) and ctx.access.files.request_denied(ctx.files(self.app.home).workspace, value):
+            return "tools.fileRead.denied"
+        return None
 
     async def shell_command(self, ctx: Context, text: str):
         from shiritaibot.tools.shell_workspace import SYSTEM_PATHS, isolated_shell
@@ -94,3 +101,18 @@ class Services:
             raise PublicError("tools.shell.systemFolder")
         wrapped = await asyncio.to_thread(isolated_shell, command, expected.absolute(), network=ctx.owner)
         return workspace, wrapped
+
+    async def artifact(self, ctx: Context, key: str):
+        return await scoped_record(
+            self.app.store, "artifact", key, ctx.session, "tools.artifactDenied", profile=ctx.memory_profile,
+        )
+
+
+async def scoped_record(store, kind, key, session, missing, *, outside=None, profile=None):
+    """按会话和记忆库解析存储引用；不要把其他会话的对象交给工具。"""
+    row = await store.get(kind, key)
+    if not row:
+        raise PublicError(missing)
+    if row["scope"] != session or (profile is not None and row.get("memory_profile", "default") != profile):
+        raise PublicError(outside or missing)
+    return row
