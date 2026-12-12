@@ -2,6 +2,14 @@
 
 本文件记录 ShiritaiBot 的重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/)，版本号遵循语义化版本。
 
+## 未发布
+
+### 变更
+
+- 「完全放行」现在优先于工具禁令、敏感资源守卫、Shell 隔离和强制审批，覆盖内置工具、插件命令与 Watch。
+- 升级和导入旧配置时，仅将旧版完全放行（四档均为 `allow`）重置为高自治（`autonomous`）。保留已有禁令和审批要求，移除该策略中的免审覆盖。新版重新开启的完全放行在重启后保留。
+- 其他预设仍默认开启破坏性 Shell 命令守卫（`guard_destructive`），可以手动关闭。切换预设时守卫回到该预设的默认值。
+
 ## 0.6.0 - 2026-12-10
 
 > "Across the Great Wall we can reach every corner in the world"

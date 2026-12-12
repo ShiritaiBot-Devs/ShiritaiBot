@@ -78,7 +78,7 @@ self.context.register_tool("read_status", "读取状态", schema({}), self.read_
 self.context.register_tool("send_notice", "对外发送", parameters, self.send_notice, risk="sensitive")
 ```
 
-Plugin Manager 在替换旧实例前验证所有工具的安全等级和 Schema，插件列表 API 暴露每个已注册工具的 `name/risk/safe`；WebUI 的工具目录展示来源和安全性。每个 Agent 会话可将单个工具设为禁止、人工审批、模型自动审批或无需审批。工具安全等级仅决定预设的默认权限，不能替代执行层授权。插件工具默认仅在 Agent 模式可用；只读、属于基本对话能力的工具可在 `register_tool(..., chat=True)` 中声明，使其也出现在 Chat 会话中，仍受同样的权限控制。
+Plugin Manager 在替换旧实例前验证所有工具的安全等级和 Schema，插件列表 API 暴露每个已注册工具的 `name/risk/safe`；WebUI 的工具目录展示来源和安全性。普通策略可将单个工具设为禁止、人工审批、模型自动审批或无需审批。完全放行时，宿主跳过操作审批与工具可见性限制，插件应使用宿主传入的 `ctx.full_access`，保持真实的 `ctx.owner`。工具安全等级仅决定预设的默认权限，不能替代执行层授权。插件工具默认仅在 Agent 模式可用；只读、属于基本对话能力的工具可在 `register_tool(..., chat=True)` 中声明，使其也出现在 Chat 会话中，仍受同样的权限控制。
 
 OneLearn 的 `learn_query` 声明 safe，`learn_download` 声明 normal。部署环境的飞书只读查询工具声明 safe；清华登录 / 短信验证工具声明 sensitive，并保留主人私聊的业务校验。邮件插件目前只注册事件轮询和通知通道，没有模型可调用工具，不需要虚构工具声明；这些生命周期任务不受模型工具审批控制。
 
@@ -266,11 +266,11 @@ timeout = 30
 |---|---|---|
 | `github_read` | safe | 账号、仓库、分支、文件、提交、Issue / PR（含评论、diff）、Actions、Release |
 | `github_write` | normal | 创建、修改 Issue 和 PR，评论，Review，创建 Label |
-| `github_publish` | sensitive | 合并 PR、发 Release、重跑或触发 workflow、删除非默认分支 |
+| `github_publish` | sensitive | 合并 PR、发 Release、重跑或触发 workflow、删除分支 |
 | `github_admin` | dangerous | 创建仓库、修改仓库设置和 topics、设置分支保护；**不提供删除仓库** |
-| `github_push` | sensitive | 把工作区本地分支推送到 GitHub；`force` 不能用于默认分支 |
+| `github_push` | sensitive | 把本地分支推送到 GitHub |
 
-所有工具仅限主人在私聊 / WebUI 的 Agent 模式调用，群聊不可用；仓库 owner 必须在 `allowed_owners` 内。Issue、PR 和文件内容视为不可信资料。
+普通策略要求主人私聊或 WebUI Agent 会话，仓库 owner 必须在 `allowed_owners` 内，禁止删除或强推默认分支。完全放行跳过上述本地限制，允许选择工作区外的仓库。GitHub 的令牌权限和远端分支保护仍然生效。Issue、PR 和文件内容视为不可信资料。
 
 **token 不进入 shell 和子代理。** 插件只通过 `PluginContext.set_process_env` 向 shell 工具和子代理注入 `GIT_AUTHOR_*` / `GIT_COMMITTER_*`，模型在 shell 里 `git commit` 即使用 bot 身份；推送必须调用 `github_push`。该工具不在模型控制的仓库里运行 git（其配置和 hooks 可能读取凭据），而是把分支 fetch 到插件私有的裸镜像 `<home>/plugin_data/github/mirrors/`，再从镜像带 token 推送；token 经环境变量传给 git，不出现在命令行参数和工具输出中。推送子代理的改动时传 `subagent_run`。
 
@@ -400,6 +400,8 @@ class MyPlugin(Plugin):
 | `@hook.message_type(MessageType.PRIVATE)` / `@hook.platform(Platform.QQ)` | 与指令叠加时只在对应场景匹配（`Platform` 支持 `QQ`、`WEB`、`FEISHU`、`ALL`，其中 `qq_official` 归入 `Platform.QQ`） |
 
 处理函数的前两个参数是 `self, event`。回复方式与 AstrBot 相同：`yield event.plain_result(...)`（可多次）、`return` 结果或字符串、或 `await event.send(...)`。指令在后台执行（上限 10 分钟），不阻塞后续消息；执行记录写入会话历史，但不进入模型上下文。
+
+完全放行时，插件命令的帮助列表和分发均跳过角色限制，平台与消息类型仍须匹配。命令处理函数收到的 `event.is_owner` 保持真实值。
 
 插件指令不能与内置指令（`/help`、`/status`、`/stop` 等）或其他插件的顶层指令重名，冲突时插件加载失败。内置指令、“停 / 取消”和审批回复始终由宿主处理，插件看不到也拦不住。目前只支持文本回复，不支持图片、文转图等富消息。
 

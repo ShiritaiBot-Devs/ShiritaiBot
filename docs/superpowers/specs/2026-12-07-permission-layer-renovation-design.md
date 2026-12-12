@@ -1,6 +1,6 @@
 # 权限层修缮与统一授权架构设计
 
-日期：2026-12-07　状态：草案（Design Spec）
+2026-12-12 修订。第 2 节定义当前权限优先级。第 1 节记录改造前的问题，第 3 节以后的守卫、拒绝规则和审批流程适用于普通策略，历史计划保留供参考。
 
 ---
 
@@ -29,59 +29,67 @@ ShiritaiBot 在设计初期已建立了较好的权限安全底座（见 `docs/D
 #### 核心原则
 1. **单一事实源（Single Source of Truth）**：工具可见性、敏感资源守卫、策略判定均收敛到权限层唯一入口；模型可见集合、运行时校验、WebUI 展示共享同一结果。
 2. **零 Token 确定性优先**：资源守卫、分组策略、参数规则匹配、任务租约与常规审批摘要全部在本地零 Token 完成；只有真正需要语义研判或人工确认时才触达模型或主人。
-3. **Fail-Closed 与硬底线不可降级**：无论配置多宽松（哪怕 `full_access` 或规则免问），硬安全底线（敏感文件/凭证、跨会话隔离、Agent 不可自提权）永远不可被覆盖。
+3. **完全放行优先**。已生效的 `full_access` 覆盖所有操作限制。普通策略保留敏感资源守卫和逐次审批。
 4. **保 KV Cache 与降打扰并重**：通过细粒度规则授权、任务级租约与带反馈拒批，大幅减少不必要的中断与盲猜重试。
-5. **渐进演进与旧配置零破坏**：新增字段均提供安全默认值，兼容既有 `config.toml`、`denied_tools`、`scope_tools` 与审批 API。
+5. **复用配置结构**：新增字段均提供安全默认值，兼容既有 `config.toml`、`denied_tools`、`scope_tools` 与审批 API。
 
 #### 非目标 / 反目标
 - **不做多租户企业级 RBAC**：仍坚守 ShiritaiBot 单 Owner 个人助手模型（`docs/DESIGN.md` 第 0 节）。
-- **Agent 永不可修改权限与规则**：权限策略、规则与租约只能由 Owner 通过 IM 菜单、斜杠命令或 WebUI 授予/撤销。
+- 权限来自现有会话策略和后台快照。模型输入、工具参数和插件返回值不能自行声明完全放行。
 - **不引入任意代码求值规则引擎**：规则匹配全部采用受限声明式结构 + 词法白名单，禁止 `eval` 或任意脚本条件。
 - **不以模糊自然语言替代 0 Token 菜单快路径**：IM 审批保留 `1 / 2 / 3 / 4` 一键快路径，仅增量补充 `2 <反馈>`。
 
 ---
 
-## 2. 目标总体架构：四层正交权限管线
+## 2. 权限求值与执行
 
-将原有散落的权限与守卫逻辑重构为 **4 层正交、可追踪的决策管线**。所有内置工具、插件工具、MCP 工具和复合工具（如 `watch_*`）全部通过同一套入口执行：
+### 2.1 一份策略，两条执行路径
+
+沿用 `ToolPolicy`、`SessionPolicy`、`Permissions` 和 `ToolRegistry`。无需另建配置、环境变量或并行授权服务。适配器先确认消息可以进入当前会话。工具必须已注册且运行条件具备。
 
 ```mermaid
-flowchart TB
-    Call["Tool Call (ctx, tool, args)"] --> L1
-
-    subgraph L1["L1: 声明式可见性与硬资源守卫 (0 Token, 不可降级)"]
-        V1["Adapter / Session 有效性 + Chat/Agent 模式"]
-        V2["Tool.visibility / available / allowed_tools"]
-        V3["ResourceGuard: 敏感路径 / 凭证命令 / 越界检查"]
-    end
-
-    L1 -->|"硬拒绝 (Deny)"| OutDeny["拒绝执行 + PermissionTrace"]
-    L1 -->|"通过 / 标注 sensitive_guard"| L2
-
-    subgraph L2["L2: 参数感知评估器 ActionAssessment (0 Token)"]
-        A1["tool.assess(ctx, args) -> ActionAssessment"]
-        A2["动态 risk + 归一化 action_key + 0-Token 摘要 + delegate_tool"]
-    end
-
-    L2 --> L3
-
-    subgraph L3["L3: 分层策略与确定性规则引擎 (0 Token)"]
-        P1["1. 全局硬限制 (denied_tools / scope_tools / deny rules)"]
-        P2["2. 活跃租约 GrantLease (5min / 规则免问 / Turn·Goal 租约)"]
-        P3["3. 显式参数规则 PolicyRule (allow / auto / manual)"]
-        P4["4. 单工具覆写 profile.tools[name]"]
-        P5["5. 分组覆写 profile.categories[cat]"]
-        P6["6. 四档风险默认 profile.risks[assessed.risk]"]
-    end
-
-    L3 --> L4
-
-    subgraph L4["L4: 门控执行器 Gatekeeper + PermissionTrace"]
-        G1["allow -> 直接放行"]
-        G2["auto -> System-1(Jev) / 文本审批模型 + 规则级缓存"]
-        G3["manual -> IM 数字菜单 (1/2/3/4 + 2 反馈) / WebUI"]
-    end
+flowchart TD
+    Entry["已接入的会话或后台任务"] --> Profile["Permissions.tool_policy 解析策略"]
+    Profile --> Full{"四档风险均为 allow"}
+    Full -->|是| Direct["full_access 直接允许"]
+    Full -->|否| Scope["模式、身份、可见性和工具范围"]
+    Scope --> Assess["参数与委托目标评估"]
+    Assess --> Rules["规则、逐工具、分组、风险"]
+    Rules --> Guard["敏感资源、破坏性命令、强制审批"]
+    Guard --> Decision{"审批与授权结果"}
+    Decision -->|拒绝| Deny["记录原因并返回"]
+    Decision -->|允许| Execute["执行工具"]
+    Direct --> Execute
 ```
+
+**完全放行**由 `ToolPolicy.full_access` 判断，兼容旧的 `preset` 字段和四档矩阵。命中后 `configured()` 返回 `allow`，`evaluate()` 返回 `layer=full_access`，`check()` 直接结束。工具目录、延迟搜索、WebUI 和执行入口共用这一判断。执行前从当前判定刷新 `Context.full_access`，保留实际发送人、会话、记忆档案和渠道。前台会话重新解析，Proactive 使用创建时快照。
+
+| 场景 | 完全放行 | 普通策略 |
+|---|---|---|
+| Chat、群聊模式限制、Shell 工作区隔离 | 使用 Agent，不启用内置 Shell 隔离 | 依模式、渠道和隔离配置 |
+| 工具可见性、子代理工具清单、全局禁用、作用域白名单 | 忽略 | 检查全部范围 |
+| 细粒度拒绝、单工具或分组覆盖 | 忽略 | 按第 5 节求值 |
+| 敏感命令、破坏性命令、强制人工确认 | 不扫描审批规则，不创建待审记录 | 保留守卫及人工或模型审批 |
+| 文件读取、目录列表、发送、知识库导入、技能安装、Watch 文件探针 | 可访问进程能操作的路径，包括工作区外和敏感资源 | 复用 `auth/guards.py` 的 `FileAccess` 检查根目录和保护名单 |
+| 命令型 Watch | 无需人工确认，保存探针指纹和权限来源 | 单次人工确认才授权 |
+| 内置和插件斜杠命令 | 已接入会话可调用，保持发送者真实身份 | 检查角色、渠道、用户等级及命令对应的工具 |
+
+### 2.2 工具开发约定
+
+1. 在注册时声明 `risk`、`visibility` 和可选的 `assess`。用 `available` 表达服务是否启用、适配器是否连接、目标是否存在。操作授权交给 `Permissions`。处理函数不重新解析预设或单独发起审批。
+2. 涉及本地路径时，使用 `FileAccess(ctx.full_access)`。目录列表、原始路径和解析后的路径采用同一授权。文件类型、大小、打开后的文件一致性、参数格式及底层 I/O 错误由工具处理。
+3. Watch 每次采样重新解析来源会话。完全放行时新建的命令和工具探针在降权后需重新提交探针授权。文件探针重新判断路径。已创建的 Proactive 快照独立于后续默认值变更。
+4. 指令和工具不会伪造平台身份。未启用的群不会接收消息，私聊线程命令需要真实私聊线程，审批回复需要对应请求。平台和操作系统授权、外部 Agent 自身沙箱及第三方插件内部实现由各自运行环境控制。
+
+### 2.3 升级与退出
+
+首次升级和旧配置导入共用 `ToolPolicy.upgrade_legacy_access()`。只重置未标记 `access_version` 且解析后四档均为 `allow` 的策略，包括旧版 `preset="full_access"`。重置为 `autonomous` 后，安全和一般操作默认允许，敏感和危险操作默认交给模型审批。敏感文件和破坏性命令等普通守卫重新生效。
+
+- 保留原会话模式、Shell 隔离、显式禁止、人工及模型审批要求。移除这份策略内能跳过审批的单工具、分组和规则级 `allow`，原先关闭的破坏性命令守卫恢复预设值。其他策略和新安装默认值不变。
+- 配置范围包括主人、私聊、群聊、Proactive 默认策略、单会话和用户等级策略。更新器预检只在内存中转换，正式启动时写回配置，同时迁移 SQLite 中的私聊覆盖、会话、Watch、子代理及目标的旧策略快照。任务恢复前完成迁移。
+- 新版保存的策略带 `access_version = 2`，重新明确选择完全放行后，重启和新版导出再导入都保留该选择。群成员、外部消息或后台输入可能触发文件外发、配置修改或破坏性命令。
+
+选择预设会清除规则、分组和逐工具覆盖。完全放行期间通过命令写入的单项覆盖暂不参与求值。降低任意一档风险后恢复普通求值。`/mode chat` 将完全放行切换成平衡矩阵并保留当前覆盖。`/tools preset balanced` 同时清空当前会话的工具覆盖和规则。退出后按需重新启用 Shell 隔离。
 
 ---
 
@@ -125,7 +133,7 @@ PROTECTED_DIR_NAMES = frozenset({
     4. 结合调用方 `resolve()` 与 `O_NOFOLLOW` / `is_symlink()` 检查，防止符号链接/目录联接逃逸。
 - **`command_touches_sensitive(command: str) -> str`**
   - 统一检测 shell 命令文本中是否出现受保护文件名/目录模式（合并原 `SENSITIVE_FILE` 正则并覆盖 `.ssh` / `.aws` / `state.sqlite3` / `memory-profiles` / `master.key` / `web.token` / `config.toml` / `.credentials`）。
-  - 命中时在 `shell` 路径中**强制升级为不可免问的单次 `manual`**（即任何 `allow`、`auto`、规则、租约或 `full_access` 均无法绕过）；在纯只读文件类工具上则直接 `deny`。
+  - 命中时在 `shell` 路径中**强制升级为不可免问的单次 `manual`**（普通策略中的单项 `allow`、`auto`、规则或租约均不能免除审批）；在纯只读文件类工具上则直接 `deny`。
 
 ### 3.2 全量工具接入清单
 
@@ -242,7 +250,8 @@ class ToolPolicy(Model):
 
 `Permissions.evaluate(ctx, tool, args)` 严格按以下顺序求值，全部 **0 Token** 完成，并产出结构化 `PermissionTrace`：
 
-1. **前置硬底线（不可覆盖）**：
+0. **策略分流**。先核验会话绑定。完全放行的可用工具按第 2 节直接执行，其余策略依次执行以下步骤。
+1. **普通策略的前置检查**：
    - `adapter_context_valid(ctx)` / `subagent` 记忆 profile 一致性；
    - `mode != "agent"` 且非 `tool.chat` → `deny`；
    - `(ctx.background or ctx.routine_event)` 且 `tool.interactive` → `deny`；
@@ -436,7 +445,7 @@ class GrantLease:
   3. 单条审批菜单选项 `3` / `4` 优先提供细粒度规则授权（如 `shell:pytest`），`/grants` 与 WebUI 支持规则与租约的查看和撤销。
 - **验收**：
   - 放行 `shell:pytest` 后，`pytest tests/test_a.py` 零 Token 自动放行，但 `pytest && rm -rf /`、`pytest; cat config.toml`、`pytest $(whoami)` 全部被拦截；
-  - 命中 `sensitive_guard` 的命令在任意规则、租约或 `full_access` 下依然强制单次人工确认；
+  - 命中 `sensitive_guard` 的命令在普通策略下强制单次人工确认，完全放行时不创建审批记录；
   - Goal 租约在 `/goal clear`、`/stop`、完成或超时后立即失效，不泄漏到后续普通对话。
 
 ### Phase 3（P3，可观测性与自适应建议）

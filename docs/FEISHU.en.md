@@ -28,7 +28,7 @@ Send the bot a test private message from the owner's account. The connection sta
 
 In the console, open **Capabilities & Permissions → Tools**, set **Scope** to **A specific Main session**, and select the owner's Feishu private chat. Adjust individual tool permissions as needed, then click **Save and apply**. For example, set `feishu_file_send` to **No approval needed**, and the next attachment sent in that private chat uses the saved policy.
 
-When manual approval is needed, reply in that Feishu private chat as the message instructs, or handle it in the console. After switching to another Feishu app or owner account, configure the new session's permissions separately. Feishu group chats use Chat mode.
+When manual approval is needed, reply in that Feishu private chat as the message instructs, or handle it in the console. After switching to another Feishu app or owner account, configure the new session's permissions separately. Feishu group chats normally use Chat mode. Full access switches to Agent mode and lets group members invoke enabled tools. The Feishu app still needs the relevant platform permissions.
 
 ## Send attachments
 
