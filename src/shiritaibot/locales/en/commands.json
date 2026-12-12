@@ -6,6 +6,7 @@
     "limit": "This account can have up to {limit} active conversations.",
     "rateMinute": "Too many messages. Try again in a minute.",
     "rateDay": "Your daily allowance on this instance is used up. It resets at {time} local time.",
+    "rateQuota": "Your quota for this period is used up. It resets at {time}.",
     "concurrent": "Another conversation is already running. Try again when it finishes.",
     "list": "List the conversations in this chat.",
     "switch": "Switch to a conversation by number or title.",
@@ -33,6 +34,14 @@
       "archive": "Archived {number}. {title}",
       "delete": "Deleted {number}. {title}"
     }
+  },
+  "usage": {
+    "description": "Show your usage and the next reset time.",
+    "unavailable": "Use /usage in a private chat.",
+    "unlimited": "This account has no usage limit.",
+    "value": "Used {used} / {limit} {unit} this {period}. Next reset: {reset}.",
+    "periods": {"day": "day", "week": "week", "month": "month"},
+    "units": {"tokens": "tokens", "turns": "turns", "cost": "cost"}
   },
   "compact": {
     "description": "Summarize completed turns in this session (owner only in group chats).",

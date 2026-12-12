@@ -25,6 +25,7 @@ COMMANDS = {
     "help": "commands.help.description",
     "id": "commands.id.description",
     "status": "commands.status.description",
+    "usage": "commands.usage.description",
     "context": "commands.context.description",
     "compact": "commands.compact.description",
     "models": "commands.models.description",
@@ -60,7 +61,7 @@ PRIVATE_COMMANDS = {"tasks", "memory", "grants"}
 CONTEXT_COMMANDS = {"new", "clear", "compact"}
 COMMAND_TOOLS = {"memory": "memory_search", "tasks": "subagent_list"}
 COMMAND_GROUPS = {
-    "builtin:session": ("commands.sections.session", ("help", "id", "status", "context", "compact", "new", "sessions", "switch", "rename", "clear", "archive", "delete", "stop", "mode", "lang", "goal")),
+    "builtin:session": ("commands.sections.session", ("help", "id", "status", "usage", "context", "compact", "new", "sessions", "switch", "rename", "clear", "archive", "delete", "stop", "mode", "lang", "goal")),
     "builtin:models": ("commands.sections.models", ("models", "model", "personas", "persona")),
     "builtin:tools": ("commands.sections.tools", ("tools", "permissions", "approve", "deny", "grants")),
     "builtin:memory": ("commands.sections.memory", ("memory", "tasks")),
@@ -232,6 +233,26 @@ async def command(runtime, ctx, text):
                     log.warning(Text("commands.log.helpImageFailed", exc=describe_error(exc)))
         elif name == "id":
             answer = identity_text(ctx.actor, ctx.channel)
+        elif name == "usage":
+            if not ctx.user_id or ctx.group:
+                answer = t("commands.usage.unavailable")
+            elif ctx.owner:
+                answer = t("commands.usage.unlimited")
+            else:
+                quota = cfg.tier_for(ctx.user_tier).quota
+                report = await runtime.store.dm.usage(ctx.user_id, quota, cfg.models)
+                if report["kind"] == "unlimited":
+                    answer = t("commands.usage.unlimited")
+                else:
+                    unit = t("commands.usage.units." + report["kind"])
+                    answer = t(
+                        "commands.usage.value",
+                        used=f"{report['used']:,.2f}" if report["kind"] == "cost" else f"{report['used']:,}",
+                        limit=f"{report['limit']:,.2f}" if report["kind"] == "cost" else f"{report['limit']:,}",
+                        unit=unit,
+                        period=t("commands.usage.periods." + report["period"]),
+                        reset=datetime.fromisoformat(report["reset_at"]).strftime("%Y-%m-%d %H:%M %Z"),
+                    )
         elif name == "context":
             answer = format_context_usage(await context_usage(runtime.store, ctx.session, cfg.policy.max_context_tokens))
         elif name == "compact":

@@ -1105,6 +1105,10 @@ class HelpMenuSection(Model):
 
 
 class DmQuota(Model):
+    # New quota editor fields. ``max_*`` remain for backwards-compatible configs.
+    limit_kind: Literal["unlimited", "tokens", "turns", "cost"] = "tokens"
+    limit_period: Literal["day", "week", "month"] = "day"
+    limit_value: float = Field(default=0, ge=0)
     max_sessions: int = Field(default=5, ge=0, le=1000)
     max_requests_per_minute: int = Field(default=10, ge=0)
     max_requests_per_day: int = Field(default=200, ge=0)

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import type { DirectUserTier, DmAccess } from "../../../api/types";
+import type { DirectUserTier, DmAccess, DmQuota } from "../../../api/types";
 import { LoadingBar } from "../../../components/LoadingBar";
 import { QueryErrorNotice } from "../../../components/QueryErrorNotice";
 import type { ConfigPageProps } from "../../../pages/common";
@@ -11,6 +11,27 @@ import { SettingSection } from "../SettingsFields";
 
 const modes = ["legacy", "owner_only", "allowlist", "friends", "open"] as const;
 const tiers = ["standard", "trusted", "guest", "blocked"] as const;
+const quotaTiers = ["standard", "trusted", "guest"] as const;
+const quotaKinds = ["unlimited", "tokens", "turns", "cost"] as const;
+const quotaPeriods = ["day", "week", "month"] as const;
+const defaultQuota: DmQuota = {
+  limit_kind: "tokens",
+  limit_period: "day",
+  limit_value: 500000,
+  max_sessions: 5,
+  max_requests_per_minute: 10,
+  max_requests_per_day: 200,
+  max_tokens_per_day: 500000,
+  max_concurrent_turns: 1,
+  max_routines: 10,
+};
+const defaultTier = {
+  policy: null,
+  allowed_models: [] as string[],
+  allow_goal: false,
+  personal_memory: true,
+  quota: defaultQuota,
+};
 
 export function UserSettings({
   client,
@@ -33,6 +54,13 @@ export function UserSettings({
       await client.updateDirectUser(user, tier);
       await cache.invalidateQueries({ queryKey: ["dm-users"] });
     });
+  const updateQuota = (tier: (typeof quotaTiers)[number], patch: Partial<DmQuota>) => {
+    const current = config.tiers?.[tier] ?? defaultTier;
+    setConfig({
+      ...config,
+      tiers: { ...config.tiers, [tier]: { ...current, quota: { ...current.quota, ...patch } } },
+    });
+  };
 
   return (
     <div className="settings-stack">
@@ -80,6 +108,41 @@ export function UserSettings({
           </SettingRow>
         ))}
       </SettingSection>
+      <SettingSection title={t("quotaTitle")}>
+        <p className="muted">{t("quotaHelp")}</p>
+        {quotaTiers.map((tier) => {
+          const quota = config.tiers?.[tier]?.quota ?? defaultQuota;
+          return (
+            <div key={tier} className="settings-stack">
+              <SettingRow label={t(`tiers.${tier}`)} help={t("quotaTierHelp")}>
+                <select
+                  aria-label={t(`tiers.${tier}`)}
+                  value={quota.limit_kind}
+                  onChange={(event) => updateQuota(tier, { limit_kind: event.target.value as DmQuota["limit_kind"] })}
+                >
+                  {quotaKinds.map((kind) => <option key={kind} value={kind}>{t(`quotaKinds.${kind}`)}</option>)}
+                </select>
+                {quota.limit_kind !== "unlimited" && <>
+                  <input
+                    type="number"
+                    min={0}
+                    aria-label={t("quotaValue")}
+                    value={quota.limit_value}
+                    onChange={(event) => updateQuota(tier, { limit_value: Number(event.target.value) })}
+                  />
+                  <select
+                    aria-label={t("quotaPeriod")}
+                    value={quota.limit_period}
+                    onChange={(event) => updateQuota(tier, { limit_period: event.target.value as DmQuota["limit_period"] })}
+                  >
+                    {quotaPeriods.map((period) => <option key={period} value={period}>{t(`quotaPeriods.${period}`)}</option>)}
+                  </select>
+                </>}
+              </SettingRow>
+            </div>
+          );
+        })}
+      </SettingSection>
       {users.isPending && <LoadingBar label={t("title")} />}
       {users.isError && <QueryErrorNotice message={users.error.message} />}
       {users.data?.length === 0 && <p className="muted">{t("empty")}</p>}
@@ -112,10 +175,13 @@ export function UserSettings({
               ))}
             </SettingRow>
             <SettingRow label={t("usage")}>
-              {t("tokens", {
-                today: user.tokens_today,
-                month: user.tokens_month,
-              })}
+              <div>{t("tokens", { today: user.tokens_today.toLocaleString(), month: user.tokens_month.toLocaleString() })}</div>
+              {user.quota.kind !== "unlimited" && <div className="muted">{t("quotaStatus", {
+                used: user.quota.used.toLocaleString(),
+                limit: user.quota.limit.toLocaleString(),
+                period: t(`quotaPeriods.${user.quota.period}`),
+                reset: user.quota.reset_at ? new Date(user.quota.reset_at).toLocaleString() : "-",
+              })}</div>}
             </SettingRow>
             <SettingRow label={t("sessions", { count: user.sessions.length })}>
               {user.sessions.map((session) => (

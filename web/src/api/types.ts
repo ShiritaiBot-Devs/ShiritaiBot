@@ -626,12 +626,37 @@ export interface DmAccess {
   welcome_message: string;
   reject_reply: string;
 }
+export interface DmQuota {
+  limit_kind: "unlimited" | "tokens" | "turns" | "cost";
+  limit_period: "day" | "week" | "month";
+  limit_value: number;
+  max_sessions: number;
+  max_requests_per_minute: number;
+  max_requests_per_day: number;
+  max_tokens_per_day: number;
+  max_concurrent_turns: number;
+  max_routines: number;
+}
+export interface UserTierConfig {
+  policy: SessionPolicy | null;
+  allowed_models: string[];
+  allow_goal: boolean;
+  personal_memory: boolean;
+  quota: DmQuota;
+}
 export interface DirectUser {
   id: string;
   display_name: string;
   tier: DirectUserTier | "owner";
   tokens_today: number;
   tokens_month: number;
+  quota: {
+    kind: DmQuota["limit_kind"];
+    period: DmQuota["limit_period"];
+    used: number;
+    limit: number;
+    reset_at: string | null;
+  };
   identities: {
     channel_ref: string;
     adapter_id: string;
@@ -657,6 +682,7 @@ export interface Settings {
   agent_chat_handoff: boolean;
   adapters: AdapterConfig[];
   dm_access: DmAccess;
+  tiers: Record<"owner" | "trusted" | "standard" | "guest", UserTierConfig>;
   subagents: SubagentConfig[];
   plugins: PluginConfig[];
   skills: SkillsConfig;

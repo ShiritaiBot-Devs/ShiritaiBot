@@ -799,6 +799,12 @@ def create_app(
             row["sessions"] = [item for item in sessions if item["user_id"] == user]
             row["tokens_today"] = by_user.get(user, {}).get("tokens_today", 0)
             row["tokens_month"] = by_user.get(user, {}).get("tokens_month", 0)
+            report = {"kind": "unlimited", "period": "day", "used": 0, "limit": 0, "reset_at": None}
+            if user != "owner":
+                report = await runtime.store.dm.usage(
+                    user, runtime.config.value.tier_for(row["tier"]).quota, runtime.config.value.models
+                )
+            row["quota"] = report
         return rows
 
     @api.put("/api/users/{user_id}", dependencies=protected)

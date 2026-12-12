@@ -514,7 +514,7 @@ class AgentRuntime:
         if ctx.user_id and not ctx.owner and not ctx.routine_event and text.strip().casefold() not in STOP_MESSAGES:
             quota = self.config.value.tier_for(ctx.user_tier).quota
             try:
-                await self.store.dm.reserve_request(ctx.user_id, quota)
+                await self.store.dm.reserve_request(ctx.user_id, quota, self.config.value.models)
             except PublicError as exc:
                 await self.deliver(ctx.session, str(exc))
                 return "ignored"

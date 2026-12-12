@@ -4,7 +4,7 @@ import json
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from shiritaibot.core import Context, PublicError, now, session_dir
@@ -14,6 +14,20 @@ def reset_hint(stamp: float) -> str:
     """Local clock time of the next UTC-midnight quota reset, e.g. 08:00."""
     reset = stamp - stamp % 86400 + 86400
     return datetime.fromtimestamp(reset).astimezone().strftime("%H:%M")
+
+
+def quota_window(stamp: float, period: str) -> tuple[float, float]:
+    local = datetime.fromtimestamp(stamp).astimezone()
+    start = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    if period == "week":
+        start -= timedelta(days=start.weekday())
+    elif period == "month":
+        start = start.replace(day=1)
+    if period == "month":
+        reset = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+    else:
+        reset = start + timedelta(days=7 if period == "week" else 1)
+    return start.timestamp(), reset.timestamp()
 
 
 ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -175,28 +189,83 @@ class DirectChats:
             await db.execute("UPDATE user_identities SET active_session=? WHERE channel_ref=?", (active, ctx.channel))
             return result
 
-    async def reserve_request(self, user_id: str, quota) -> None:
+    async def reserve_request(self, user_id: str, quota, models=()) -> None:
         stamp = now().timestamp()
-        midnight = stamp - stamp % 86400
+        midnight, reset = quota_window(stamp, quota.limit_period)
+        day_start = stamp - (stamp % 86400)
         async with self.transaction() as db:
             await db.execute("DELETE FROM dm_requests WHERE created<?", (midnight - 60,))
             counts = await (await db.execute(
                 "SELECT SUM(created>=?) AS minute, SUM(created>=?) AS day FROM dm_requests "
-                "WHERE user_id=? AND created>=?", (stamp - 60, midnight, user_id, min(midnight, stamp - 60)),
+                "WHERE user_id=? AND created>=?", (stamp - 60, day_start, user_id, min(day_start, stamp - 60)),
             )).fetchone()
             if quota.max_requests_per_minute and (counts["minute"] or 0) >= quota.max_requests_per_minute:
                 raise PublicError("commands.dm.rateMinute")
             if quota.max_requests_per_day and (counts["day"] or 0) >= quota.max_requests_per_day:
-                raise PublicError("commands.dm.rateDay", time=reset_hint(stamp))
-            if quota.max_tokens_per_day:
+                raise PublicError("commands.dm.rateQuota", time=datetime.fromtimestamp(reset).astimezone().strftime("%Y-%m-%d %H:%M %Z"))
+            if quota.limit_kind == "tokens":
+                limit = quota.limit_value or (quota.max_tokens_per_day if quota.limit_period == "day" else 0)
                 used = await (await db.execute(
-                    "SELECT SUM(json_extract(data,'$.total_tokens')) FROM records "
+                    "SELECT SUM(COALESCE(json_extract(data,'$.total_tokens'),0)) FROM records "
                     "WHERE kind='usage' AND created>=? AND json_extract(data,'$.user_id')=?",
                     (midnight, user_id),
                 )).fetchone()
-                if (used[0] or 0) >= quota.max_tokens_per_day:
-                    raise PublicError("commands.dm.rateDay", time=reset_hint(stamp))
+                if limit and (used[0] or 0) >= limit:
+                    raise PublicError("commands.dm.rateQuota", time=datetime.fromtimestamp(reset).astimezone().strftime("%Y-%m-%d %H:%M %Z"))
+            elif quota.limit_kind == "cost" and quota.limit_value:
+                from shiritaibot.store.statistics import cost, tokens
+                rows = await (await db.execute(
+                    "SELECT data FROM records WHERE kind='usage' AND created>=? "
+                    "AND json_extract(data,'$.user_id')=?", (midnight, user_id)
+                )).fetchall()
+                spent = 0.0
+                for row in rows:
+                    data = json.loads(row["data"])
+                    model = next((item for item in models if item.id == data.get("model")), None)
+                    if model:
+                        spent += cost(tokens(data.get("usage") or {}, data.get("protocol", "")), model) or 0
+                if spent >= quota.limit_value:
+                    raise PublicError("commands.dm.rateQuota", time=datetime.fromtimestamp(reset).astimezone().strftime("%Y-%m-%d %H:%M %Z"))
+            elif quota.limit_kind == "turns" and quota.limit_value:
+                used = await (await db.execute(
+                    "SELECT COUNT(*) FROM dm_requests WHERE user_id=? AND created>=?", (user_id, midnight)
+                )).fetchone()
+                if used[0] >= quota.limit_value:
+                    raise PublicError("commands.dm.rateQuota", time=datetime.fromtimestamp(reset).astimezone().strftime("%Y-%m-%d %H:%M %Z"))
             await db.execute("INSERT INTO dm_requests VALUES(?,?)", (user_id, stamp))
+
+    async def usage(self, user_id: str, quota, models=()) -> dict:
+        stamp = now().timestamp()
+        start, reset = quota_window(stamp, quota.limit_period)
+        rows = await self.store.query(
+            "SELECT kind,data FROM records WHERE created>=? AND kind='usage' "
+            "AND json_extract(data,'$.user_id')=?",
+            (start, user_id),
+        )
+        requests = await self.store.query(
+            "SELECT COUNT(*) AS count FROM dm_requests WHERE user_id=? AND created>=?", (user_id, start)
+        )
+        tokens_used = 0
+        cost_used = 0.0
+        for row in rows:
+            if row["kind"] != "usage":
+                continue
+            data = json.loads(row["data"])
+            usage = data.get("usage") or {}
+            tokens_used += data.get("total_tokens") or usage.get("total_tokens") or 0
+            model = next((item for item in models if item.id == data.get("model")), None)
+            if model:
+                from shiritaibot.store.statistics import cost, tokens
+                cost_used += cost(tokens(usage, data.get("protocol", "")), model) or 0
+        used = {"tokens": tokens_used, "turns": requests[0]["count"], "cost": cost_used}.get(quota.limit_kind, 0)
+        limit = quota.limit_value or (quota.max_tokens_per_day if quota.limit_kind == "tokens" and quota.limit_period == "day" else 0)
+        return {
+            "kind": quota.limit_kind,
+            "period": quota.limit_period,
+            "used": used,
+            "limit": limit,
+            "reset_at": datetime.fromtimestamp(reset).astimezone().isoformat(),
+        }
 
     def workspace(self, ctx: Context) -> Path:
         legacy = session_dir(self.store.home, "workspaces", ctx.session)

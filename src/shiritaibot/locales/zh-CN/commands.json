@@ -6,6 +6,7 @@
     "limit": "此账号最多可保留 {limit} 个活跃会话。",
     "rateMinute": "消息过于频繁，请稍等一分钟。",
     "rateDay": "今日额度已用完（本站每日用量上限），将于本地时间 {time} 重置。",
+    "rateQuota": "本周期用量额度已用完，将于 {time} 重置。",
     "concurrent": "另一个会话正在运行，请等待它结束后重试。",
     "list": "列出当前私聊窗口的会话。",
     "switch": "按编号或标题切换会话。",
@@ -32,6 +33,14 @@
       "archive": "已归档 {number}. {title}",
       "delete": "已删除 {number}. {title}"
     }
+  },
+  "usage": {
+    "description": "查看当前账号的用量和下次重置时间。",
+    "unavailable": "请在私聊中使用 /usage。",
+    "unlimited": "当前账号不受用量限制。",
+    "value": "本{period}已使用 {used} / {limit} {unit}，下次重置时间：{reset}。",
+    "periods": {"day": "日", "week": "周", "month": "月"},
+    "units": {"tokens": "tokens", "turns": "轮对话", "cost": "费用"}
   },
   "compact": {
     "description": "将当前会话中已完成的对话压缩为摘要（群聊仅限主人）",
