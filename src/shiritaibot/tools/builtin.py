@@ -56,10 +56,10 @@ async def register_builtin(app) -> None:
     async def shell(ctx, args):
         workspace = session_dir(app.home, "workspaces", ctx.session)
         isolate = (
-            not ctx.background
+            not ctx.full_access and not ctx.background
             and registry.permissions.session_policy(ctx).shell_workspace_isolation
         )
-        if not ctx.owner and (ctx.group or not isolate):
+        if not (ctx.owner or ctx.full_access) and (ctx.group or not isolate):
             raise PublicError("commands.ownerPrivateOnly")
         command = [
             *app.config.value.policy.shell_command,
@@ -121,7 +121,7 @@ async def register_builtin(app) -> None:
         return {"assistant": cfg.assistant_name, "user": cfg.owner_name if ctx.owner else ctx.actor_name or ctx.actor}.get(role, role)
 
     def can_query_history(ctx):
-        return ctx.mode == "agent" and not ctx.group and (ctx.owner or ctx.personal_memory)
+        return ctx.full_access or (ctx.mode == "agent" and not ctx.group and (ctx.owner or ctx.personal_memory))
 
     def history_time(stamp):
         return minute(stamp, ZoneInfo(app.config.value.proactive.timezone))
@@ -323,7 +323,7 @@ async def register_builtin(app) -> None:
 
     async def routine_create(ctx, args):
         item = RoutineItem.model_validate(args)
-        if dm_routine(ctx) and item.kind == "job":
+        if not ctx.full_access and dm_routine(ctx) and item.kind == "job":
             raise PublicError("commands.ownerPrivateOnly")
         return await app.routine.create(
             item, session=ctx.session, actor=ctx.actor,
@@ -451,7 +451,7 @@ async def register_builtin(app) -> None:
             lambda ctx, args: update_plan(app.store, ctx, args["steps"]),
             risk="safe",
             category="core",
-            available=lambda ctx: not (ctx.background or ctx.subagent_run or ctx.routine_event),
+            available=lambda ctx: ctx.full_access or not (ctx.background or ctx.subagent_run or ctx.routine_event),
         ),
         Tool(
             "history_query",

@@ -272,15 +272,26 @@ class Permissions:
             if ctx.owner or ctx.session.startswith("web:")
             else policy.private_default
         )
+        if result.full_access:
+            if result.mode != "agent" or result.shell_workspace_isolation:
+                return result.model_copy(update={"mode": "agent", "shell_workspace_isolation": False})
+            return result
         if ctx.session.startswith("group:") and self.caps(ctx.channel).force_chat_in_group:
             return result.model_copy(update={"mode": "chat"})
         return result
 
+    def full_access(self, ctx: Context) -> bool:
+        return self.tool_policy(ctx).full_access
+
     def context(self, ctx: Context) -> Context:
         if ctx.background:
-            snapshot = ctx.tool_policy or self.config.value.policy.proactive_default.model_dump()
-            return replace(ctx, mode="agent", tool_policy=snapshot)
-        return replace(ctx, mode=self.session_policy(ctx).mode)
+            policy = self.tool_policy(ctx)
+            return replace(
+                ctx, mode="agent", tool_policy=policy.model_dump(),
+                full_access=policy.full_access,
+            )
+        profile = self.session_policy(ctx)
+        return replace(ctx, mode=profile.mode, full_access=profile.full_access)
 
     async def set_session(
         self,
@@ -353,7 +364,7 @@ class Permissions:
     @staticmethod
     def category_override(profile: ToolPolicy, category: str) -> tuple[str, str] | None:
         """解析分组策略覆写；MCP / 插件工具支持精确分组与总分组回落。"""
-        if not category:
+        if profile.full_access or not category:
             return None
         if category in profile.categories:
             return category, profile.categories[category]
@@ -469,6 +480,8 @@ class Permissions:
         assessment: ActionAssessment | None = None,
     ) -> str:
         profile = self.tool_policy(ctx)
+        if profile.full_access:
+            return "allow"
         if (matched_rule := self._match_policy_rule(profile, tool, assessment)) is not None:
             return matched_rule.effect
         if tool.name in profile.tools:
@@ -487,11 +500,7 @@ class Permissions:
         _depth: int = 0,
     ) -> tuple[PermissionDecision, PermissionTrace]:
         """0-token 确定性权限求值，返回 (decision, PermissionTrace)。"""
-        # L1：前置硬底线（不可被任何策略覆写）
-        if tool.name == "shell" and not ctx.owner and (
-            ctx.group or ctx.background or not self.session_policy(ctx).shell_workspace_isolation
-        ):
-            return "deny", PermissionTrace("deny", "visibility", effective_risk=tool.risk, reason="unavailable")
+        # 先确认请求仍属于当前绑定，避免旧会话继承其他用户的授权。
         if not self.config.value.adapter_context_valid(ctx):
             return "deny", PermissionTrace(
                 "deny", "adapter", effective_risk=tool.risk, reason="adapter_invalid"
@@ -504,6 +513,24 @@ class Permissions:
             return "deny", PermissionTrace(
                 "deny", "adapter", effective_risk=tool.risk, reason="memory_profile_mismatch"
             )
+        # 完全放行是终态。只检查工具是否实际可用，跳过规则、委托和参数守卫。
+        profile = self.tool_policy(ctx)
+        if profile.full_access:
+            if tool.available and not tool.available(replace(ctx, mode="agent", full_access=True)):
+                return "deny", PermissionTrace(
+                    "deny", "available", effective_risk=tool.risk, reason="unavailable"
+                )
+            return "allow", PermissionTrace(
+                "allow", "full_access", effective_risk=tool.risk, reason="preset:full_access"
+            )
+
+        # L1：普通策略的身份、模式、作用域及运行环境检查。
+        if ctx.full_access:
+            ctx = self.context(ctx)
+        if tool.name == "shell" and not ctx.owner and (
+            ctx.group or ctx.background or not self.session_policy(ctx).shell_workspace_isolation
+        ):
+            return "deny", PermissionTrace("deny", "visibility", effective_risk=tool.risk, reason="unavailable")
         policy = self.config.value.policy
         if not ctx.background and self.session_policy(ctx).mode != "agent" and not tool.chat:
             return "deny", PermissionTrace(
@@ -548,7 +575,6 @@ class Permissions:
         destructive = assessment.destructive_guard if assessment else ""
 
         # L3：分层静态策略（rule > tool > category > risk）
-        profile = self.tool_policy(ctx)
         rule_id = ""
         if (matched_rule := self._match_policy_rule(profile, tool, assessment)) is not None:
             perm, layer, rule_id, reason = (
@@ -798,22 +824,22 @@ class Permissions:
         return Review.model_validate(json.loads(reply.text))
 
     async def check(self, ctx: Context, tool: Tool, args: dict) -> None:
-        assessment = self.assess_call(ctx, tool, args)
         decision, trace = self.evaluate(ctx, tool, args)
+        if decision == "allow":
+            return
+        if decision == "deny":
+            raise PublicError("approvals.policyDenied")
+        assessment = self.assess_call(ctx, tool, args)
         if trace.sensitive_guard and not assessment.sensitive_guard:
             assessment = replace(assessment, sensitive_guard=trace.sensitive_guard)
         if trace.destructive_guard and not assessment.destructive_guard:
             assessment = replace(assessment, destructive_guard=trace.destructive_guard)
-        if decision == "deny":
-            raise PublicError("approvals.policyDenied")
         if trace.sensitive_guard:
             log.log("approvals.log.secretFile", describe_session(ctx.session))
         elif is_unparsed_guard(trace.destructive_guard):
             log.log("approvals.log.unparsedCommand", describe_session(ctx.session))
         elif trace.destructive_guard:
             log.log("approvals.log.destructiveCommand", describe_session(ctx.session))
-        if decision == "allow":
-            return
         if not (trace.sensitive_guard or trace.destructive_guard) and self.lease_granted(
             ctx, tool, args, assessment=assessment
         ):
@@ -1463,6 +1489,8 @@ class Permissions:
     def can_review(self, scope: str, approver: Context | None) -> bool:
         if approver is None:
             return True  # 已鉴权的 WebUI 审批 API。
+        if scope == approver.session and self.full_access(approver):
+            return self.config.value.adapter_context_valid(approver)
         if not approver.owner or approver.group or approver.background:
             return False
         approver_caps = self.caps(approver.session)
@@ -1472,6 +1500,8 @@ class Permissions:
 
     def can_review_request(self, key: str, approver: Context | None) -> bool:
         origin, boundary = self._pending_review.get(key, (None, "system"))
+        if approver is not None and origin and origin.session == approver.session and self.full_access(approver):
+            return self.config.value.adapter_context_valid(approver)
         if approver is not None and not approver.owner:
             return bool(
                 origin and boundary == "workspace" and approver.user_id

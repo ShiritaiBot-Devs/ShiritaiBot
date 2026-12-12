@@ -26,6 +26,8 @@ def private_agent(ctx: Context) -> bool:
 
 def memory_tools(app) -> list[Tool]:
     def writable(ctx: Context) -> bool:
+        if ctx.full_access:
+            return True
         if ctx.personal_memory and not (ctx.group or ctx.background):
             return app.config.value.context_memory(ctx) == ctx.memory_profile
         return private_agent(ctx) and (
@@ -38,7 +40,7 @@ def memory_tools(app) -> list[Tool]:
 
     def readable(ctx: Context) -> bool:
         cfg = app.config.value
-        if (ctx.group or ctx.user_id) and not ctx.interject and cfg.shared_memory(ctx.memory_profile):
+        if not ctx.full_access and (ctx.group or ctx.user_id) and not ctx.interject and cfg.shared_memory(ctx.memory_profile):
             return cfg.context_memory(ctx) == ctx.memory_profile
         return writable(ctx)
 

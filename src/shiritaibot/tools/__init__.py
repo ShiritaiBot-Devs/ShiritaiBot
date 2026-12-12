@@ -157,16 +157,18 @@ class ToolRegistry:
             if details:
                 return canonical({"error": t("tools.schemaInvalid") + "\n".join(details)})
             with record_usage_for(ctx.session):
-                if watch_grant is None:
-                    decision, trace = self.permissions.evaluate(ctx, tool, args)
-                    if decision == "deny":
-                        raise PublicError("approvals.policyDenied")
+                decision, trace = self.permissions.evaluate(ctx, tool, args)
+                if decision == "deny":
+                    raise PublicError("approvals.policyDenied")
+                if watch_grant is not None:
+                    if not tool.read_only or watch_grant.get("hash") != self.watch_fingerprint(ctx, tool, args):
+                        raise PublicError("watch.grantInvalid")
+                elif decision != "allow":
                     assessment = self.permissions.assess_call(ctx, tool, args)
                     if not self._delegate_handles_check(ctx, tool, assessment, decision, trace):
                         await self.permissions.check(ctx, tool, args)
-                elif (not tool.read_only or self.permissions.decision(ctx, tool) == "deny"
-                      or watch_grant.get("hash") != self.watch_fingerprint(ctx, tool, args)):
-                    raise PublicError("watch.grantInvalid")
+                # 等待审批期间策略可能变化。运行时标志只从可信会话取值，不依赖跟踪文本。
+                ctx = self.permissions.context(ctx)
                 async with asyncio.timeout(tool.timeout):
                     try:
                         value = await tool.handler(ctx, args)

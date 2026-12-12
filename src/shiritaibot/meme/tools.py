@@ -38,7 +38,7 @@ def meme_tools(app) -> list[Tool]:
         }
 
     async def meme_save(ctx, args):
-        if not ctx.owner or ctx.group:
+        if not ctx.full_access and (not ctx.owner or ctx.group):
             raise PublicError("commands.ownerPrivateOnly")
         record = await app.store.get("qq_file", args["ref"])
         if not record or record["scope"] != ctx.session:

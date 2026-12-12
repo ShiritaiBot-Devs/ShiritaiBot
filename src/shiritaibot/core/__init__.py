@@ -138,6 +138,8 @@ class Context:
     user_tier: str = ""
     channel_ref: str = ""
     dm_friend: bool = False
+    # 由 Permissions 解析，工具入口按当前策略刷新。不能据此改变 actor 或 owner。
+    full_access: bool = False
 
     @property
     def channel(self) -> str:
