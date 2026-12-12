@@ -100,6 +100,13 @@ class Service:
     visibility: Visibility = "any"
 
 
+def _skill(ctx: Context, args: dict) -> str | None:
+    names = ctx.access.skills
+    if names is not None and args.get("name") not in names:
+        return "skills.notAllowed"
+    return None
+
+
 def _routine(ctx: Context, args: dict) -> str | None:
     if ctx.access.dm_routine and args.get("kind") == "job":
         return "commands.ownerPrivateOnly"
@@ -121,6 +128,8 @@ class Services:
         self.app = app
         self.knowledge = Service(lambda ctx: self.library_id(ctx) is not None)
         self.knowledge_edit = Service(self.knowledge.available, visibility="owner_private")
+        self.skills = Service(lambda _: app.config.value.skills.enabled, visibility="owner_private")
+        self.skill_content = Service(self.skills.available, limit=_skill, visibility="owner_private")
         self.memory_read = Service(lambda ctx: ctx.access.memory(app.config.value))
         self.memory_write = Service(lambda ctx: ctx.access.memory(app.config.value, write=True))
         self.memory_admin = Service(self.memory_write.available, visibility="owner_private")
@@ -147,6 +156,12 @@ class Services:
         if library is None:
             raise PublicError("knowledge.tools.disabled")
         return self.app.knowledge_for(library)
+
+    def skill_rows(self, ctx: Context, rows):
+        allowed = ctx.access.skills
+        if allowed is None:
+            return rows
+        return [row for row in rows if row["enabled"] and row["name"] in allowed]
 
     async def shell_command(self, ctx: Context, text: str):
         from shiritaibot.tools.shell_workspace import SYSTEM_PATHS, isolated_shell

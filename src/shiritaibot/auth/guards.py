@@ -255,6 +255,12 @@ class SessionFiles:
 
         return await asyncio.to_thread(read)
 
+    def install_path(self, value: str) -> Path:
+        path = (self.workspace / Path(value).expanduser()).resolve()
+        if self.access.sensitive(self.home, path):
+            raise PublicError("skills.sensitiveFile")
+        return path
+
     def import_path(self, value: str) -> Path:
         path = (self.workspace.resolve() / Path(value).expanduser()).resolve()
         if self.access.sensitive(self.home, path) or self.access.outside(path, (self.workspace, self.downloads)):
