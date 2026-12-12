@@ -218,6 +218,16 @@ class FileAccess:
             raise PublicError(too_large)
         return data
 
+    def probe_path(self, value: str, workspace: Path, home: Path) -> Path:
+        if not self.full_access and workspace.resolve() != workspace.absolute():
+            raise ValueError("session workspace has been redirected")
+        raw = workspace / Path(value).expanduser()
+        path = raw.resolve()
+        if self.probe_denied(raw, workspace, home) or self.probe_denied(path, workspace, home):
+            raise ValueError("path points to a protected sensitive file")
+        if self.outside(path, (Path.home(), workspace)):
+            raise ValueError("path outside home and session workspace")
+        return path
 
 
 @dataclass(frozen=True, slots=True)

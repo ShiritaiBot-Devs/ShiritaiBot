@@ -382,6 +382,7 @@ async def register_builtin(app) -> None:
             "tools.current_time.description",
             schema({}),
             current_time,
+            service=services.clock,
             risk="safe",
             chat=True,
             read_only=True,
@@ -556,7 +557,7 @@ async def register_builtin(app) -> None:
         feishu_file_tool(app),
         file_read_tool(app, services),
     ]
-    entries += watch_tools(app)
+    entries += watch_tools(app, services)
     entries += memory_tools(app)
     entries += qq_tools(app)
     entries += meme_tools(app)

@@ -87,6 +87,7 @@ def _routine(ctx: Context, args: dict) -> str | None:
 class Services:
     """目录和执行共用服务绑定；一个服务可以由任意数量的工具复用。"""
 
+    clock = Service(watchable=False)
     plan = Service(available=lambda ctx: ctx.access.foreground)
     history = Service(available=lambda ctx: ctx.access.history)
     shell = Service(command=True)
@@ -102,6 +103,7 @@ class Services:
             and app.config.value.group_context.query_tool
         ))
         self.workspace = Service(limit=self._workspace)
+        self.watches = Service(lambda ctx: app.config.value.watch.enabled and ctx.access.foreground, visibility="owner_any")
 
     def _workspace(self, ctx: Context, args: dict) -> str | None:
         value = args.get("path")

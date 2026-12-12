@@ -10,7 +10,6 @@ import secrets
 import unicodedata
 from collections import OrderedDict
 from contextlib import contextmanager
-from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from weakref import WeakValueDictionary
@@ -162,15 +161,7 @@ class WatchManager:
         )
 
     def owner(self, ctx):
-        if (
-            not self.cfg.enabled
-            or (
-                not self.app.permissions.full_access(ctx)
-                and (not ctx.owner or ctx.background or ctx.subagent_run or ctx.routine_event)
-            )
-            or not self.app.config.value.adapter_context_valid(ctx)
-        ):
-            raise PublicError("watch.ownerOnly")
+        self.probes.access.context(ctx)
 
     async def validate(self, item, ctx, bound_workspace=None):
         self.owner(ctx)
@@ -196,27 +187,17 @@ class WatchManager:
 
     async def authorize(self, item, ctx):
         probe = item.probe
-        full = self.app.permissions.full_access(ctx)
         if probe.type == "command":
-            shell = self.app.registry.tools["shell"]
-            await self.app.permissions.check(
-                replace(ctx, require_manual_approval=True),
-                shell,
-                {
-                    "watch": probe.model_dump(),
-                    "instructions": item.instructions,
-                    "command": command_description(probe.params),
-                },
+            body = probe.model_dump()
+            return await self.probes.access.grant(
+                ctx, self.app.registry.tools["shell"],
+                {"watch": body, "instructions": item.instructions, "command": command_description(probe.params)},
+                probe=body,
             )
-            signature = fingerprint(probe.model_dump())
-        elif probe.type == "tool":
+        if probe.type == "tool":
             target = self.probes.target(probe.params, ctx)
-            args = probe.params.get("arguments", {})
-            await self.app.permissions.check(ctx, target, args)
-            signature = self.app.registry.watch_fingerprint(ctx, target, args)
-        else:
-            return None
-        return {"hash": signature, "at": now().isoformat(), **({"full_access": True} if full else {})}
+            return await self.probes.access.grant(ctx, target, probe.params.get("arguments", {}))
+        return None
 
     def next_check(self, row):
         minimum = self.probes.minimum(row["probe"]["type"], row["probe"]["params"])
@@ -540,19 +521,7 @@ class WatchManager:
             return
         row["last_checked_at"] = stamp.isoformat()
         try:
-            ctx = self.app.permissions.context(ctx)
-            self.owner(ctx)
-            if ctx.session.startswith(("private:", "group:")) and not any(
-                a.enabled
-                and (ctx.full_access or a.owner_id == ctx.actor)
-                and (
-                    ctx.session == a.session(ctx.actor, group=False)
-                    or ctx.group
-                    and ctx.session in {a.session(g, group=True) for g in a.groups}
-                )
-                for a in self.app.config.value.adapters
-            ):
-                raise PublicError("watch.ownerOnly")
+            ctx = self.probes.access.context(ctx, sampling=True)
             baseline = row["needs_baseline"]
             if baseline:
                 obs = await self.probes.observe({**row, "cursor": ""}, ctx)

@@ -314,6 +314,7 @@ class Tool:
     # 可选的依赖服务，注册时不执行访问检查。
     service: Service | None = None
     multi_user: bool = True
+    normalize: Callable[[dict, dict], dict] | None = None
 
     def deferred(self, ctx: Context) -> bool:
         return self.tier == "deferred" and not (self.core_when and self.core_when(ctx))
