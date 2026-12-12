@@ -527,3 +527,38 @@
   background: var(--panel-strong);
   color: var(--text-strong);
 }
+.settings-rows > .quota-help {
+  margin: 0;
+  padding: 12px 0;
+  font-size: 13px;
+  border-bottom: 1px solid var(--border);
+}
+.studio-page .setting-row:has(.quota-controls) {
+  grid-template-columns: minmax(110px, 1fr) minmax(0, auto);
+}
+.quota-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.quota-controls .quota-kind {
+  width: 152px;
+}
+.quota-controls .quota-value {
+  width: 120px;
+  font-variant-numeric: tabular-nums;
+}
+.quota-controls .quota-period {
+  width: 96px;
+}
+@container (max-width: 580px) {
+  .studio-page .setting-row:has(.quota-controls) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .quota-controls {
+    justify-content: flex-start;
+  }
+}

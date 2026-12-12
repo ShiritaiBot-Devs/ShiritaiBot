@@ -115,13 +115,18 @@ export function UserSettings({
         ))}
       </SettingSection>
       <SettingSection title={t("quotaTitle")}>
-        <p className="muted">{t("quotaHelp")}</p>
+        <p className="muted quota-help">{t("quotaHelp")}</p>
         {quotaTiers.map((tier) => {
           const quota = config.tiers?.[tier]?.quota ?? defaultQuota;
           return (
-            <div key={tier} className="settings-stack">
-              <SettingRow label={t(`tiers.${tier}`)} help={t("quotaTierHelp")}>
+            <SettingRow
+              key={tier}
+              label={t(`tiers.${tier}`)}
+              help={t("quotaTierHelp")}
+            >
+              <div className="quota-controls">
                 <select
+                  className="quota-kind"
                   aria-label={t(`tiers.${tier}`)}
                   value={quota.limit_kind}
                   onChange={(event) =>
@@ -139,6 +144,7 @@ export function UserSettings({
                 {quota.limit_kind !== "unlimited" && (
                   <>
                     <input
+                      className="quota-value"
                       type="number"
                       min={0}
                       aria-label={t("quotaValue")}
@@ -150,6 +156,7 @@ export function UserSettings({
                       }
                     />
                     <select
+                      className="quota-period"
                       aria-label={t("quotaPeriod")}
                       value={quota.limit_period}
                       onChange={(event) =>
@@ -167,8 +174,8 @@ export function UserSettings({
                     </select>
                   </>
                 )}
-              </SettingRow>
-            </div>
+              </div>
+            </SettingRow>
           );
         })}
       </SettingSection>
