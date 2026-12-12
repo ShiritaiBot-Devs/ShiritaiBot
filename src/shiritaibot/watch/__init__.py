@@ -96,7 +96,7 @@ class WatchManager:
         return {
             k: v
             for k, v in row.items()
-            if k not in {"token_hash", "approval", "pending_hit", "replay_sample"}
+            if k not in {"token_hash", "approval", "pending_hit", "replay_sample", "tool_policy"}
         }
 
     @staticmethod
@@ -150,18 +150,24 @@ class WatchManager:
             row["scope"],
             row["actor"],
             "agent",
-            True,
+            row.get("owner", True),
             row["scope"].startswith("group:"),
+            background=row.get("background", False),
+            tool_policy=row.get("tool_policy"),
+            channel_ref=row.get("channel_ref", ""),
+            user_id=row.get("user_id", ""),
+            user_tier=row.get("user_tier", ""),
+            dm_friend=row.get("dm_friend", False),
             memory_profile=row["memory_profile"],
         )
 
     def owner(self, ctx):
         if (
             not self.cfg.enabled
-            or not ctx.owner
-            or ctx.background
-            or ctx.subagent_run
-            or ctx.routine_event
+            or (
+                not self.app.permissions.full_access(ctx)
+                and (not ctx.owner or ctx.background or ctx.subagent_run or ctx.routine_event)
+            )
             or not self.app.config.value.adapter_context_valid(ctx)
         ):
             raise PublicError("watch.ownerOnly")
@@ -190,6 +196,7 @@ class WatchManager:
 
     async def authorize(self, item, ctx):
         probe = item.probe
+        full = self.app.permissions.full_access(ctx)
         if probe.type == "command":
             shell = self.app.registry.tools["shell"]
             await self.app.permissions.check(
@@ -209,7 +216,7 @@ class WatchManager:
             signature = self.app.registry.watch_fingerprint(ctx, target, args)
         else:
             return None
-        return {"hash": signature, "at": now().isoformat()}
+        return {"hash": signature, "at": now().isoformat(), **({"full_access": True} if full else {})}
 
     def next_check(self, row):
         minimum = self.probes.minimum(row["probe"]["type"], row["probe"]["params"])
@@ -231,6 +238,12 @@ class WatchManager:
             "id": uid(),
             "scope": ctx.session,
             "actor": ctx.actor,
+            "owner": ctx.owner,
+            **({"background": True, "tool_policy": ctx.tool_policy} if ctx.background else {}),
+            "user_id": ctx.user_id,
+            "channel_ref": ctx.channel_ref,
+            "user_tier": ctx.user_tier,
+            "dm_friend": ctx.dm_friend,
             "workspace": workspace,
             "memory_profile": ctx.memory_profile,
             "min_interval": minimum,
@@ -527,12 +540,13 @@ class WatchManager:
             return
         row["last_checked_at"] = stamp.isoformat()
         try:
+            ctx = self.app.permissions.context(ctx)
             self.owner(ctx)
             if ctx.session.startswith(("private:", "group:")) and not any(
                 a.enabled
-                and a.owner_id == ctx.actor
+                and (ctx.full_access or a.owner_id == ctx.actor)
                 and (
-                    ctx.session == a.owner_session()
+                    ctx.session == a.session(ctx.actor, group=False)
                     or ctx.group
                     and ctx.session in {a.session(g, group=True) for g in a.groups}
                 )

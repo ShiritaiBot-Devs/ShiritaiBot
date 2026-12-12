@@ -217,7 +217,7 @@ def watch_tools(app):
             }.get(name),
             timeout=None,
             available=lambda ctx: (
-                not (ctx.background or ctx.subagent_run or ctx.routine_event)
+                (ctx.full_access or not (ctx.background or ctx.subagent_run or ctx.routine_event))
                 and getattr(app.config.value, "watch", None) is not None
                 and app.config.value.watch.enabled
             ),
