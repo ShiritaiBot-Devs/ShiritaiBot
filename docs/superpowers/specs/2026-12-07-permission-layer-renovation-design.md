@@ -74,12 +74,31 @@ flowchart TD
 | 命令型 Watch | 无需人工确认，保存探针指纹和权限来源 | 单次人工确认才授权 |
 | 内置和插件斜杠命令 | 已接入会话可调用，保持发送者真实身份 | 检查角色、渠道、用户等级及命令对应的工具 |
 
-### 2.2 工具开发约定
+### 2.2 对内置工具透明的授权
 
-1. 在注册时声明 `risk`、`visibility` 和可选的 `assess`。用 `available` 表达服务是否启用、适配器是否连接、目标是否存在。操作授权交给 `Permissions`。处理函数不重新解析预设或单独发起审批。
-2. 涉及本地路径时，使用 `FileAccess(ctx.full_access)`。目录列表、原始路径和解析后的路径采用同一授权。文件类型、大小、打开后的文件一致性、参数格式及底层 I/O 错误由工具处理。
-3. Watch 每次采样重新解析来源会话。完全放行时新建的命令和工具探针在降权后需重新提交探针授权。文件探针重新判断路径。已创建的 Proactive 快照独立于后续默认值变更。
-4. 指令和工具不会伪造平台身份。未启用的群不会接收消息，私聊线程命令需要真实私聊线程，审批回复需要对应请求。平台和操作系统授权、外部 Agent 自身沙箱及第三方插件内部实现由各自运行环境控制。
+普通工具只声明输入、风险等级、用途和处理函数。`Permissions` 负责决定能否调用。工具注册和处理函数都不读取权限预设，不检查主人、群聊或后台身份来否决调用，也不直接发起审批。
+
+例如，给已具备工作区读取能力的应用新增文本统计工具时，可以复用现有工作区服务。
+
+```python
+async def count_bytes(ctx, args):
+    content = await ctx.files(app.home).read_bytes(args["path"])
+    return {"bytes": len(content)}
+
+Tool(
+    "count_bytes", "统计文件字节数",
+    schema({"path": {"type": "string", "minLength": 1}}, ["path"]),
+    count_bytes, risk="safe", category="files", service=services.workspace,
+)
+```
+
+- **注册**仅描述依赖。`service` 可选，没有特殊资源的工具只需要原有 `Tool` 接口。技能和搜索即使尚未启用也可注册，权限层按服务状态决定目录和执行结果。不要根据工具名增设授权分支。
+- **预览**由 `Permissions.evaluate()` 返回决策和 `PermissionTrace`。目录、延迟发现、WebUI 和实际调用共用同一套解析。预览不发起审批，不读取文件内容。
+- **执行**由 `ToolRegistry.execute()` 校验参数后调用 `Permissions.authorize()`。调用被拒绝时不进入处理函数。审批前的规则、委托和菜单共用本次参数评估。等待结束后复核当前策略，防止使用已经撤销的授权。
+- **资源操作**通过会话文件服务、知识库绑定、QQ 会话服务等完成。实际打开文件时仍校验链接和文件身份。服务会检查只能在运行时确认的约束，例如远端消息的真实归属。格式、大小、平台故障仍由相应业务实现处理。
+- **持续执行**由 `auth/watch.py` 和 `auth/delegation.py` 处理授权的延续与失效。完全放行时新建的命令及工具探针在降权后需要重新授权。后台 Proactive 使用创建时快照。
+
+新增工具通常无需修改 `auth/`。新增一种资源边界时，可在 `auth/` 提供可复用的服务。插件兼容原有 `visibility` 与 `available` 接口。第三方 Python 插件和外部程序仍按各自的运行环境执行，宿主的工具权限不提供进程隔离。
 
 ### 2.3 升级与退出
 
@@ -163,10 +182,8 @@ Visibility = Literal[
 ]
 ```
 
-- 将原本散落在 `handler` 内部或各处手写的 `private_agent` / `require_owner` / `watch.ownerOnly` 统一收敛到 `Tool.visibility`（保留 `available` 处理开关/运行时依赖，如 `web_search` 是否配了 Key）。
-- `Permissions.decision()` 统一校验 `tool.visibility`：
-  - 若当前上下文不满足 `visibility`，工具既不会出现在模型的 `specs` 中，也在 `/api/tools` 中标明原因（如 `"visibility:owner_private"`），彻底消除“模型看得见、WebUI 显示允许、一调却报错”的割裂。
-  - `handler` 内可保留断言式防线，但不再承担第一道过滤职责。
+- 内置工具使用共享服务的可见性和参数范围。插件可继续声明 `Tool.visibility`。`Permissions.visibility_for()` 统一解析有效范围，并提供给工具目录和 WebUI。
+- 工具自身保留业务校验。资源的归属、范围与输入身份由宿主提供的会话服务检查，避免重复判断调用者身份。
 - 规范化 `Tool.category` 命名体系，并与 `Tool.plugin` 协同：
   - 内置工具按域归类：`core`、`files`、`shell`、`memory`、`knowledge`、`routine`、`watch`、`subagent`、`qq`、`feishu`、`meme`、`web`、`skills`。
   - 插件工具默认 `category = f"plugin:{plugin_id}"`（插件也可在 `metadata` / 注册时显式归类）。
@@ -255,7 +272,7 @@ class ToolPolicy(Model):
    - `adapter_context_valid(ctx)` / `subagent` 记忆 profile 一致性；
    - `mode != "agent"` 且非 `tool.chat` → `deny`；
    - `(ctx.background or ctx.routine_event)` 且 `tool.interactive` → `deny`；
-   - `tool.visibility` 与 `tool.available(ctx)` 检查 → 不满足则 `deny`；
+   - 服务可见性和运行状态检查 → 不满足则 `deny`；
    - `ctx.allowed_tools` 白名单检查 → 不在集合中则 `deny`；
    - 兼容层：全局 `policy.denied_tools` 与 `policy.scope_tools` → 命中拒绝则 `deny`。
 2. **参数评估与复合委托**：
@@ -414,6 +431,12 @@ class GrantLease:
 ---
 
 ## 10. 分阶段实施路线与验收标准
+
+### 各阶段共同的验收原则
+
+**修改权限策略时，内置工具的业务代码原则上应当零修改。**
+
+验收时检查变更差异。若仅调整权限预设、角色范围或审批规则，就需要在工具注册处或处理函数中增删授权判断，说明权限决策仍然分散，应将判断收回权限层。具体分工见第 2.2 节。
 
 > 注：所有自动化测试均按 `AGENTS.md` 规范仅在本地编写和运行验证，不提交入库。
 

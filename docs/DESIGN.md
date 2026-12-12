@@ -460,7 +460,7 @@ Main 沿用现有配置。按私聊线程覆盖、精确会话、渠道、非群
 
 **完全放行优先于所有操作权限。** 使用 `/tools preset full_access` 或 WebUI 选择此预设。旧版四档 `allow` 在首次升级或导入旧配置时重置为 `autonomous`。新版重新选择完全放行或手动调成四档 `allow` 后，每次重启保留该选择。Bot 使用 Agent 模式，无需逐次审批，可执行命令、创建命令探针、读取和发送工作区外的文件及敏感文件。显式拒绝、工具白名单、Shell 隔离和强制审批均不生效。群聊采用该策略时，能触发 Bot 的成员都能使用这些能力。
 
-普通策略按会话模式、工具可见性、范围、规则、逐工具覆盖、分组覆盖、风险等级和参数守卫求值。Chat 仅提供声明为 `chat=True` 的工具。`/tools preset balanced` 恢复平衡预设并清除会话内的规则和工具覆盖。`/mode chat` 从完全放行退出时采用平衡风险矩阵，保留已写入的单项覆盖。旧的 `denied_tools` 和 `scope_tools` 恢复生效。详见[权限层设计及迁移说明](superpowers/specs/2026-12-07-permission-layer-renovation-design.md#2-权限求值与执行)。
+内置工具声明依赖的会话服务，宿主通过 `Permissions.authorize()` 统一裁决。工具注册和处理函数不自行判断角色或审批。普通策略按会话模式、工具可见性、范围、规则、逐工具覆盖、分组覆盖、风险等级和参数守卫求值。Chat 仅提供声明为 `chat=True` 的工具。`/tools preset balanced` 恢复平衡预设并清除会话内的规则和工具覆盖。`/mode chat` 从完全放行退出时采用平衡风险矩阵，保留已写入的单项覆盖。旧的 `denied_tools` 和 `scope_tools` 恢复生效。详见[权限层设计及迁移说明](superpowers/specs/2026-12-07-permission-layer-renovation-design.md#2-权限求值与执行)。
 
 Proactive Loop 不按其临时会话 ID 配置。`policy.proactive_default = {preset, tools}` 只控制新建 Loop，在创建时复制到 Context 并记录在会话记录里，之后默认值修改不影响已创建任务。重要度和是否通知不改变权限。
 
@@ -510,7 +510,7 @@ class ChatEngine:
 
 - 主人在群里说话也使用该群的会话配置。群聊默认 Chat；Owner 可明确改成 Agent，群内成员共享会话的工具授权。
 - 模式仅由 Owner 或 WebUI 修改。`/mode agent|chat` 从下一轮生效，不清除历史和记忆，完全放行退回 Chat 的策略变化见第 5.3 节；运行中每次工具调用重新检查权限。
-- Chat 不开放基本对话之外的扩展功能，工具列表只含基础对话工具；插件工具默认仅 Agent 可用，注册时显式传入 `chat=True` 才进入 Chat。`web_search` 在配置 Tavily Key 后注册，受同样的权限规则控制。
+- Chat 不开放基本对话之外的扩展功能，工具列表只含基础对话工具；插件工具默认仅 Agent 可用，注册时显式传入 `chat=True` 才进入 Chat。搜索和技能工具随内置工具一起注册。权限层按服务是否启用、凭据是否就绪和会话策略决定可用性。
 
 ### 6.1 Session Actor 模型
 
