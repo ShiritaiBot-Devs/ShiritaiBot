@@ -224,9 +224,42 @@ class Permissions:
         actor = session.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
         return Context(session, actor, owner=owner, group=session.startswith("group:"))
 
-    async def load_dm_policies(self) -> None:
+    async def load_dm_policies(self) -> int:
+        upgraded = 0
         for row in await self.store.query("SELECT session,data FROM dm_policy_overrides"):
-            self.dm_policies[row["session"]] = SessionPolicy.model_validate_json(row["data"])
+            policy = SessionPolicy.model_validate_json(row["data"])
+            if policy.upgrade_legacy_access():
+                await self.store.execute(
+                    "UPDATE dm_policy_overrides SET data=? WHERE session=?",
+                    (policy.model_dump_json(), row["session"]),
+                )
+                upgraded += 1
+            self.dm_policies[row["session"]] = policy
+        return upgraded
+
+    async def upgrade_stored_snapshots(self) -> int:
+        """启动时迁移持久化任务快照。精确更新策略字段，保留任务内容和时间戳。"""
+        upgraded = 0
+        for kind, path in (
+            ("session", "$.tool_policy"),
+            ("watch", "$.tool_policy"),
+            ("subagent_run", "$.origin.tool_policy"),
+            ("session_goals", "$.origin.tool_policy"),
+        ):
+            rows = await self.store.query(
+                "SELECT id, json_extract(data, ?) AS policy FROM records "
+                "WHERE kind=? AND json_type(data, ?)='object' AND json_type(data, ?) IS NULL",
+                (path, kind, path, path + ".access_version"),
+            )
+            for row in rows:
+                policy = ToolPolicy.model_validate_json(row["policy"])
+                if policy.upgrade_legacy_access():
+                    await self.store.execute(
+                        "UPDATE records SET data=json_set(data, ?, json(?)) WHERE kind=? AND id=?",
+                        (path, policy.model_dump_json(), kind, row["id"]),
+                    )
+                    upgraded += 1
+        return upgraded
 
     def session_policy(self, ctx: Context) -> SessionPolicy:
         policy = self.config.value.policy

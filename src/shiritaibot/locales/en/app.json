@@ -1,5 +1,6 @@
 {
   "log": {
+    "permissionsUpgraded": "Migrated {count} legacy full access policies to Autonomous. Select Full access again to enable it.",
     "stopped": "Shut down",
     "stopping": "Shutting down…",
     "keepAdapters": "Keeping existing connections",

@@ -82,10 +82,14 @@ class Application:
         self.vault = Vault(self.home, self.store)
         await self.vault.open()
         protected = await self.vault.protect_settings(self.config.value)
-        if protected != self.config.value:
+        upgraded = self.config.upgraded_permissions
+        if upgraded or protected != self.config.value:
             await self.config.save(protected)
         self.permissions = Permissions(self.config, self.store)
-        await self.permissions.load_dm_policies()
+        upgraded += await self.permissions.load_dm_policies()
+        upgraded += await self.permissions.upgrade_stored_snapshots()
+        if upgraded:
+            log.warning(Text("app.log.permissionsUpgraded", count=upgraded))
         self.registry = ToolRegistry(self.permissions, self.store)
         await self.refresh_secret_list()
         self.llm = ProviderManager(self.config, self.vault, self.store)
