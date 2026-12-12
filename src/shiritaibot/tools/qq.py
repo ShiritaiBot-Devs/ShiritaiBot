@@ -503,9 +503,9 @@ def qq_tools(app) -> list[Tool]:
                 else:
                     path, content = await local_file(ctx, image)
                     name = path.name
-                media = await bot.upload(target, recipient, 1, content, name)
+                uploaded = await bot.upload(target, recipient, 1, content, name)
                 receipts.append(await official_send(ctx, bot, target, recipient, lambda mid, seq: bot.send(
-                    target, recipient, media, mid, seq, reference=reference, wakeup=wakeup,
+                    target, recipient, uploaded, mid, seq, reference=reference, wakeup=wakeup,
                 ), passive_only=passive_only))
             return {**receipts[-1], "message_ids": [item["message_id"] for item in receipts]}
         message = []
