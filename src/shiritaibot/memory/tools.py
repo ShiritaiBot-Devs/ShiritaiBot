@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from shiritaibot.core import Context, PublicError, Tool
+from shiritaibot.auth.access import Services
+from shiritaibot.core import PublicError, Tool
 from shiritaibot.tools import TEXT, schema
 
 SHORT = {"type": "string", "minLength": 1, "maxLength": 200}
@@ -18,39 +19,11 @@ DATE = {
 }
 
 
-def private_agent(ctx: Context) -> bool:
-    return (
-        ctx.owner and ctx.mode == "agent" and not ctx.group and not ctx.session.startswith("group:")
-    )
-
-
-def memory_tools(app) -> list[Tool]:
-    def writable(ctx: Context) -> bool:
-        if ctx.full_access:
-            return True
-        if ctx.personal_memory and not (ctx.group or ctx.background):
-            return app.config.value.context_memory(ctx) == ctx.memory_profile
-        return private_agent(ctx) and (
-            ctx.background
-            or (
-                app.config.value.context_memory(ctx) == ctx.memory_profile
-                and app.permissions.session_policy(ctx).mode == "agent"
-            )
-        )
-
-    def readable(ctx: Context) -> bool:
-        cfg = app.config.value
-        if not ctx.full_access and (ctx.group or ctx.user_id) and not ctx.interject and cfg.shared_memory(ctx.memory_profile):
-            return cfg.context_memory(ctx) == ctx.memory_profile
-        return writable(ctx)
-
-    def selected(ctx: Context, *, write: bool = False):
-        if not (writable(ctx) if write else readable(ctx)):
-            raise PublicError("memory.tools.noAccess")
-        return app.memory_for(ctx.memory_profile)
+def memory_tools(app, services=None) -> list[Tool]:
+    services = services or Services(app)
 
     async def search(ctx, args):
-        return await selected(ctx).search(
+        return await app.memory_for(ctx.memory_profile).search(
             query=args.get("query", ""),
             entity=args.get("entity", ""),
             kind=args.get("kind", ""),
@@ -63,10 +36,10 @@ def memory_tools(app) -> list[Tool]:
         )
 
     async def get(ctx, args):
-        return await selected(ctx).get(args["id"])
+        return await app.memory_for(ctx.memory_profile).get(args["id"])
 
     async def save(ctx, args):
-        memory = selected(ctx, write=True)
+        memory = app.memory_for(ctx.memory_profile)
         kind = args["kind"]
         if kind == "entity":
             if not args.get("name") and not args.get("entity"):
@@ -106,10 +79,10 @@ def memory_tools(app) -> list[Tool]:
         )
 
     async def forget(ctx, args):
-        return await selected(ctx, write=True).forget(args["id"], args["reason"])
+        return await app.memory_for(ctx.memory_profile).forget(args["id"], args["reason"])
 
     async def resolve(ctx, args):
-        return await selected(ctx, write=True).resolve_conflict(
+        return await app.memory_for(ctx.memory_profile).resolve_conflict(
             ctx, args["conflict"], args["decision"], args["owner_quote"], args.get("note", "")
         )
 
@@ -135,7 +108,7 @@ def memory_tools(app) -> list[Tool]:
             risk="safe",
             chat=True,
             category="memory",
-            available=readable,
+            service=services.memory_read,
         ),
         Tool(
             "memory_get",
@@ -145,7 +118,7 @@ def memory_tools(app) -> list[Tool]:
             risk="safe",
             chat=True,
             category="memory",
-            available=readable,
+            service=services.memory_read,
         ),
         Tool(
             "memory_save",
@@ -183,7 +156,7 @@ def memory_tools(app) -> list[Tool]:
             save,
             risk="normal",
             category="memory",
-            available=writable,
+            service=services.memory_write,
         ),
         Tool(
             "memory_forget",
@@ -196,7 +169,7 @@ def memory_tools(app) -> list[Tool]:
             risk="normal",
             category="memory",
             boundary="workspace",
-            available=writable,
+            service=services.memory_write,
         ),
         Tool(
             "memory_resolve",
@@ -213,7 +186,6 @@ def memory_tools(app) -> list[Tool]:
             resolve,
             risk="normal",
             category="memory",
-            visibility="owner_private",
-            available=writable,
+            service=services.memory_admin,
         ),
     ]

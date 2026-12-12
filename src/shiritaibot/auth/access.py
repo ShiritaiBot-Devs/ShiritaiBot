@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 from shiritaibot.auth.guards import FileAccess
 from shiritaibot.core import Context, PublicError, Visibility, delegated_workspace
+
+if TYPE_CHECKING:
+    from shiritaibot.config import Settings
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +70,18 @@ class SessionAccess:
         ctx = self.ctx
         return bool(ctx.user_id and not (ctx.owner or ctx.group or ctx.background))
 
+    def memory(self, settings: Settings, *, write: bool = False) -> bool:
+        ctx = self.ctx
+        if ctx.full_access:
+            return True
+        if not write and (ctx.group or ctx.user_id) and not ctx.interject and settings.shared_memory(ctx.memory_profile):
+            return settings.context_memory(ctx) == ctx.memory_profile
+        if ctx.personal_memory and not (ctx.group or ctx.background):
+            return settings.context_memory(ctx) == ctx.memory_profile
+        return self.private and ctx.mode == "agent" and (
+            ctx.background or settings.context_memory(ctx) == ctx.memory_profile
+        )
+
 @dataclass(frozen=True, slots=True)
 class Service:
     """内置服务声明。仅 Permissions 解释，目录查询不带参数，调用时可进一步收窄。"""
@@ -93,9 +108,13 @@ class Services:
     shell = Service(command=True)
     routines_write = Service(limit=_routine)
     task_runs = Service(visibility="owner_private")
+    proactive_memory = Service(visibility="owner_private")
 
     def __init__(self, app):
         self.app = app
+        self.memory_read = Service(lambda ctx: ctx.access.memory(app.config.value))
+        self.memory_write = Service(lambda ctx: ctx.access.memory(app.config.value, write=True))
+        self.memory_admin = Service(self.memory_write.available, visibility="owner_private")
         self.instances = Service(lambda _: any(row.enabled for row in app.config.value.subagents), visibility="owner_private")
         self.dynamic = Service(lambda _: app.config.value.policy.dynamic_subagent, visibility="owner_private")
         self.group_history = Service(lambda ctx: (

@@ -414,7 +414,7 @@ async def register_builtin(app) -> None:
             proactive_recall,
             risk="safe",
             category="memory",
-            visibility="owner_private",
+            service=services.proactive_memory,
         ),
         Tool(
             "routine_list",
@@ -558,7 +558,7 @@ async def register_builtin(app) -> None:
         file_read_tool(app, services),
     ]
     entries += watch_tools(app, services)
-    entries += memory_tools(app)
+    entries += memory_tools(app, services)
     entries += qq_tools(app)
     entries += meme_tools(app)
     entries += knowledge_tools(app)
