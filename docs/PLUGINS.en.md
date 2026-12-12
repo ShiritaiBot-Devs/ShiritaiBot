@@ -69,7 +69,7 @@ Core's optional dependencies are enabled with `--extra` on the run command, for 
 
 ## Tool risk levels and session permissions
 
-Full access overrides tool visibility, per-tool denials and the host's role checks for plugin commands. Platform and message type still determine which handlers match. Use the host-provided `ctx.full_access` for tool authorization. The values of `ctx.owner` and `event.is_owner` still identify the actual sender.
+Full access overrides tool visibility, per-tool denials and the host's role checks for plugin commands. Platform and message type still determine which handlers match. Use host-provided session services for access to scoped resources. The values of `ctx.owner` and `event.is_owner` still identify the actual sender.
 
 `risk` is required for `@hook.llm_tool(..., risk=...)` and `Context.register_tool`, and also when constructing a `Tool` directly. Valid values are `safe`, `normal`, `sensitive`, and `dangerous`; only `safe` counts as a safe tool. A missing or invalid value makes the plugin fail to load, and a failed reload keeps the old instance. Never mark a tool with side effects as safe.
 

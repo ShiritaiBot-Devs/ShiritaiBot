@@ -521,8 +521,7 @@ class PluginManager:
                 return notified
 
             for tool in context.tools:
-                if not metadata.get("multi_user") and tool.visibility in {"any", "owner_any"}:
-                    tool.visibility = "owner_private"
+                tool.multi_user = bool(metadata.get("multi_user"))
                 tool.handler = guard(tool.handler)
                 self.registry.add(tool)
             channels = [guard(handler) for handler in context.notifiers] + [
