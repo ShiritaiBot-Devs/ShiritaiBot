@@ -5,7 +5,7 @@
     "routineLimit": "You have reached the limit of {limit} active routine items.",
     "limit": "This account can have up to {limit} active conversations.",
     "rateMinute": "Too many messages. Try again in a minute.",
-    "rateDay": "Your daily allowance is used up. It resets at midnight UTC.",
+    "rateDay": "Your daily allowance on this instance is used up. It resets at {time} local time.",
     "concurrent": "Another conversation is already running. Try again when it finishes.",
     "list": "List the conversations in this chat.",
     "switch": "Switch to a conversation by number or title.",

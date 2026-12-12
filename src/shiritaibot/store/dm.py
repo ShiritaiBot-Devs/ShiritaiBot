@@ -4,9 +4,17 @@ import json
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 
 from shiritaibot.core import Context, PublicError, now, session_dir
+
+
+def reset_hint(stamp: float) -> str:
+    """Local clock time of the next UTC-midnight quota reset, e.g. 08:00."""
+    reset = stamp - stamp % 86400 + 86400
+    return datetime.fromtimestamp(reset).astimezone().strftime("%H:%M")
+
 
 ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
@@ -179,7 +187,7 @@ class DirectChats:
             if quota.max_requests_per_minute and (counts["minute"] or 0) >= quota.max_requests_per_minute:
                 raise PublicError("commands.dm.rateMinute")
             if quota.max_requests_per_day and (counts["day"] or 0) >= quota.max_requests_per_day:
-                raise PublicError("commands.dm.rateDay")
+                raise PublicError("commands.dm.rateDay", time=reset_hint(stamp))
             if quota.max_tokens_per_day:
                 used = await (await db.execute(
                     "SELECT SUM(json_extract(data,'$.total_tokens')) FROM records "
@@ -187,7 +195,7 @@ class DirectChats:
                     (midnight, user_id),
                 )).fetchone()
                 if (used[0] or 0) >= quota.max_tokens_per_day:
-                    raise PublicError("commands.dm.rateDay")
+                    raise PublicError("commands.dm.rateDay", time=reset_hint(stamp))
             await db.execute("INSERT INTO dm_requests VALUES(?,?)", (user_id, stamp))
 
     def workspace(self, ctx: Context) -> Path:
