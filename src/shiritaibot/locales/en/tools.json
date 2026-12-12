@@ -71,7 +71,7 @@
     "description": "Start a configured instance by ID from subagent_instances. Give it the full task in prompt and end this turn once it starts. Results arrive automatically."
   },
   "subagent_spawn": {
-    "description": "Start a temporary built-in subagent with a self-contained task and get its ID immediately. It inherits permissions limited by read_only, tools and skills. End this turn after starting it. Results arrive automatically and subagent_send continues the task."
+    "description": "Start a temporary built-in subagent with a self-contained task and get its ID immediately. It inherits permissions. Full access overrides read_only, tools and skills. End this turn after starting it. Results arrive automatically and subagent_send continues the task."
   },
   "subagent_instances": {
     "description": "List enabled subagent instances with their models and permissions. Pass an instance ID to subagent_start."

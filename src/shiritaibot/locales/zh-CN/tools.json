@@ -71,7 +71,7 @@
     "description": "用 subagent_instances 返回的 id 异步启动已配置实例。prompt 写明完整任务，启动后结束本轮，结果自动送达。"
   },
   "subagent_spawn": {
-    "description": "异步启动免配置内置子代理并返回 ID。默认继承权限，read_only、tools、skills 只能收紧；用 subagent_send 续接。写明完整任务，启动后结束本轮，结果自动送达。"
+    "description": "异步启动免配置内置子代理并返回 ID。默认继承权限。普通策略下 read_only、tools、skills 可收紧范围，完全放行时忽略这些限制；用 subagent_send 续接。写明完整任务，启动后结束本轮，结果自动送达。"
   },
   "subagent_instances": {
     "description": "列出已启用的子代理实例、模型和权限，返回的 id 可用于 subagent_start。"

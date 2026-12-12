@@ -119,7 +119,7 @@ class NativeRunner:
         bundle = ToolBundle.for_turn(self.registry, ctx, cfg.context)
         execution.tool_bundle = bundle
         if any(t["function"]["name"] == "skill_read" for t in bundle.specs):
-            execution.skill_prompt = await self.skills.prompt(ctx.allowed_skills)
+            execution.skill_prompt = await self.skills.prompt(None if ctx.full_access else ctx.allowed_skills)
             system += execution.skill_prompt
         system += bundle.catalog_prompt
 

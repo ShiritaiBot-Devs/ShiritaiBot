@@ -344,6 +344,7 @@ def question_in(text: str) -> str | None:
 class SubagentManager:
     def __init__(self, config, store, home: Path, emit, native: NativeRunner | None = None):
         self.native = native
+        self.resolve_context: Callable[[Context], Context] = lambda ctx: ctx
         self.resume_lock = asyncio.Lock()
         self.config, self.store, self.home, self.emit = config, store, home, emit
         self.tasks: dict[str, asyncio.Task] = {}
@@ -397,11 +398,11 @@ class SubagentManager:
                 self.tasks.pop(key, None)
         task.add_done_callback(cleanup)
 
-    def _validate_dynamic_model(self, model: str) -> str:
+    def _validate_dynamic_model(self, model: str, *, full_access: bool = False) -> str:
         model = model.strip()
         if not model:
             return ""
-        if not self.config.value.policy.dynamic_subagent_model_override:
+        if not full_access and not self.config.value.policy.dynamic_subagent_model_override:
             raise PublicError("subagent.noModelOverride")
         available = self.config.value.text_generation_models()
         if model not in available:
@@ -409,7 +410,7 @@ class SubagentManager:
             raise PublicError("subagent.modelInvalid", model=model, hint=hint)
         return model
 
-    def _dynamic_spec(self, row: dict):
+    def _dynamic_spec(self, row: dict, *, full_access: bool = False):
         from shiritaibot.subagent.native import DynamicSubagentSpec
 
         if not self.config.value.policy.dynamic_subagent:
@@ -417,7 +418,7 @@ class SubagentManager:
         raw = row.get("dynamic_spec")
         if not isinstance(raw, dict):
             raise PublicError("subagent.dynamicConfigMissing")
-        model = self._validate_dynamic_model(str(raw.get("model", "")))
+        model = self._validate_dynamic_model(str(raw.get("model", "")), full_access=full_access)
         tools = raw.get("tools")
         skills = raw.get("skills")
         return DynamicSubagentSpec(
@@ -490,7 +491,7 @@ class SubagentManager:
             raise PublicError("subagent.dynamicDisabled")
         if len(self.tasks) >= 20:
             raise PublicError("subagent.queueFull")
-        validated_model = self._validate_dynamic_model(model)
+        validated_model = self._validate_dynamic_model(model, full_access=ctx.full_access)
         label = f"dynamic:{role.strip()[:80] or 'worker'}"
         clean_tools = (
             list(dict.fromkeys(item.strip() for item in tools if item.strip()))
@@ -527,7 +528,7 @@ class SubagentManager:
             "native_session_id": key,
             "origin": self._origin_snapshot(ctx),
         }
-        spec = self._dynamic_spec(body)
+        spec = self._dynamic_spec(body, full_access=ctx.full_access)
         row = await self.store.put("subagent_run", key, body, ctx.session)
         if self.goals:
             await self.goals.bind(ctx, row)
@@ -552,7 +553,7 @@ class SubagentManager:
         if len(self.tasks) >= 20:
             raise PublicError("subagent.queueFull")
         if row.get("dynamic"):
-            config = self._dynamic_spec(row)
+            config = self._dynamic_spec(row, full_access=ctx.full_access)
         else:
             config = self.instance(row["instance"])
         if ("kind" in row and row["kind"] != config.kind) or (
@@ -561,7 +562,7 @@ class SubagentManager:
             raise PublicError("subagent.kindChanged")
         if config.kind == "shiritaibot":
             origin = Context(row["scope"], **row["origin"])
-            if not ctx.owner and (origin.owner or ctx.actor != origin.actor):
+            if not (ctx.full_access or ctx.owner) and (origin.owner or ctx.actor != origin.actor):
                 raise PublicError("subagent.resumeOwnerOnly")
             if ctx.allowed_tools is not None:
                 allowed = set(ctx.allowed_tools)
@@ -574,7 +575,9 @@ class SubagentManager:
                     skills = [s for s in skills if s in origin.allowed_skills]
                 origin = replace(origin, allowed_skills=tuple(dict.fromkeys(skills)))
         else:
-            origin = Context(row["scope"], ctx.actor, ctx.mode, ctx.owner, ctx.group)
+            origin = ctx if row["scope"] == ctx.session else Context(
+                row["scope"], ctx.actor, ctx.mode, ctx.owner, ctx.group
+            )
         if config.kind == "generic":
             raise PublicError("subagent.genericNoResume")
         row.update(status="queued", round=row.get("round", 0) + 1, reply=message[:4000])
@@ -594,6 +597,7 @@ class SubagentManager:
         key = row["id"]
         try:
             async with self.semaphore:
+                ctx = self.resolve_context(ctx)
                 row["status"] = "running"
                 await self.store.put("subagent_run", key, row, ctx.session)
                 log.log(Text("subagent.log.started", id=config.id), key[:8])
@@ -608,7 +612,7 @@ class SubagentManager:
                         status="needs_input" if question else "completed", result=clip(summary)
                     )
                 else:
-                    if not ctx.owner or ctx.group:
+                    if not ctx.full_access and (not ctx.owner or ctx.group):
                         raise PublicError("commands.ownerPrivateOnly")
                     question = await self.run_cli(row, config, workspace, prompt, resume)
                 if row["status"] == "needs_input" and question:

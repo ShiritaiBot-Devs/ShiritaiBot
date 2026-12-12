@@ -149,6 +149,7 @@ class Application:
         self.plugins.llm, self.plugins.adapters = self.llm, self.adapters
         self.plugins.hooks.send = self.adapters.enqueue
         self.adapters.hooks = self.proactive.hooks = self.plugins.hooks
+        self.subagents.resolve_context = self.permissions.context
         self.subagents.env = self.plugins.child_env
         self.mcp = McpManager(self.config, self.registry, self.vault, self.store)
         self.subagents.notes = self.plugins.subagent_notes
