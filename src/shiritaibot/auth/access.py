@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable
 
 from shiritaibot.auth.guards import FileAccess
+from shiritaibot.config import is_feishu_session
 from shiritaibot.core import Context, PublicError, Visibility, delegated_workspace
 
 if TYPE_CHECKING:
@@ -133,6 +134,8 @@ class Services:
         self.memory_read = Service(lambda ctx: ctx.access.memory(app.config.value))
         self.memory_write = Service(lambda ctx: ctx.access.memory(app.config.value, write=True))
         self.memory_admin = Service(self.memory_write.available, visibility="owner_private")
+        self.memes = Service(lambda ctx: app.config.value.meme.enabled and not is_feishu_session(ctx.channel))
+        self.meme_edit = Service(self.memes.available, visibility="owner_private")
         self.instances = Service(lambda _: any(row.enabled for row in app.config.value.subagents), visibility="owner_private")
         self.dynamic = Service(lambda _: app.config.value.policy.dynamic_subagent, visibility="owner_private")
         self.group_history = Service(lambda ctx: (
