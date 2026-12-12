@@ -186,6 +186,7 @@ def collect(plugin: str, instance: object, counter: Callable[[], int]) -> list[H
 
 class HookBus:
     def __init__(self, store, alive: Callable[[Handler], bool]):
+        self.full_access: Callable[[Context], bool] | None = None
         self.watch_message: Callable[[MessageEvent], None] | None = None
         self.store = store
         self.alive = alive
@@ -235,7 +236,19 @@ class HookBus:
             platform = "qq_official"
         elif ctx.background:
             return []
-        return self.available_commands(platform, group=ctx.group, owner=ctx.owner, tier=ctx.user_tier)
+        return self.available_commands(
+            platform, group=ctx.group, owner=ctx.owner, tier=ctx.user_tier,
+            full_access=self.full_access(ctx) if self.full_access else ctx.full_access,
+        )
+
+    def command_access(self, event: MessageEvent) -> bool:
+        # 插件命令可能早于 Agent 分发。复用同一个会话解析器，保留真实发送人。
+        if self.full_access is None:
+            return False
+        return self.full_access(Context(
+            event.session, event.sender_id, owner=event.is_owner, group=event.is_group,
+            user_id=event.user_id, user_tier=event.user_tier, channel_ref=event.channel_ref,
+        ))
 
     def describe(self, plugin: str) -> tuple[list[dict], list[dict]]:
         """(commands, hooks) of a plugin for the WebUI listing."""
@@ -315,12 +328,14 @@ class HookBus:
             or not group and permission is Permission.TRUSTED and tier == "trusted"
         )
 
-    def available_commands(self, platform: str, *, group: bool, owner: bool, tier: str = "") -> list[Handler]:
+    def available_commands(
+        self, platform: str, *, group: bool, owner: bool, tier: str = "", full_access: bool = False,
+    ) -> list[Handler]:
         return [
             h
             for h in self.of("command")
             if self.matches_channel(h, platform, group=group)
-            and self.permitted(h.permission, group=group, owner=owner, tier=tier)
+            and (full_access or self.permitted(h.permission, group=group, owner=owner, tier=tier))
         ]
 
     def match_command(self, text: str) -> tuple[Handler, str] | None:
@@ -340,7 +355,10 @@ class HookBus:
         tokens = text[1:].split()
         lines = [
             f"{usage(h)} — {t(h.description)}" if h.description else usage(h)
-            for h in self.available_commands(event.platform, group=event.is_group, owner=event.is_owner, tier=event.user_tier)
+            for h in self.available_commands(
+                event.platform, group=event.is_group, owner=event.is_owner,
+                tier=event.user_tier, full_access=self.command_access(event),
+            )
             if tokens
             and len(h.path) > 1
             and tokens[0] in h.path[0]
@@ -417,7 +435,9 @@ class HookBus:
                 log.log(
                     Text("plugins.log.command", value=t("plugins.hooks.owner") if event.is_owner else event.sender_id, brief=brief(event.text, 80), plugin=handler.plugin)
                 )
-                if not self.permitted(handler.permission, group=event.is_group, owner=event.is_owner, tier=event.user_tier):
+                if not self.command_access(event) and not self.permitted(
+                    handler.permission, group=event.is_group, owner=event.is_owner, tier=event.user_tier,
+                ):
                     await event.send(t("plugins.hooks.ownerOnly"))
                     return True
                 try:

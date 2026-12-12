@@ -849,7 +849,7 @@ class AgentRuntime:
         route = "agent" if attempt else await self.route(ctx, cfg, text)
         selected = await self.store.get("session_model", ctx.session)
         selected_model = selected.get("model") if selected else None
-        if not ctx.owner and selected_model not in cfg.tier_for(ctx.user_tier).allowed_models:
+        if not (ctx.owner or ctx.full_access) and selected_model not in cfg.tier_for(ctx.user_tier).allowed_models:
             selected_model = None
         if selected_model:
             cfg.routes[route] = [selected_model]

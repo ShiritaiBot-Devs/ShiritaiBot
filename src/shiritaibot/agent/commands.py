@@ -81,7 +81,7 @@ def identity_text(actor: str, session: str) -> str:
 
 
 def can_manage_context(ctx: Context) -> bool:
-    return not ctx.background and (ctx.owner or (not ctx.group and ctx.channel.startswith("private:")))
+    return not ctx.background and (ctx.full_access or ctx.owner or (not ctx.group and ctx.channel.startswith("private:")))
 
 
 def can_manage_dm(ctx: Context) -> bool:
@@ -89,6 +89,9 @@ def can_manage_dm(ctx: Context) -> bool:
 
 
 def permitted_command(ctx: Context, name: str, settings) -> bool:
+    # 会话管理命令需要实际存在的私聊线程，其余命令复用工具授权。
+    if ctx.full_access and not ctx.background and name not in DM_COMMANDS:
+        return True
     owner_private = ctx.owner and not ctx.group and not ctx.background
     if name in PRIVATE_COMMANDS | {"mode", "permissions"}:
         return owner_private
@@ -198,7 +201,7 @@ async def command(runtime, ctx, text):
     name, argument = name.lower(), argument.strip()
     name = ALIASES.get(name, name)
     cfg = runtime.config.value
-    private = ctx.owner and not ctx.group and not ctx.background
+    private = not ctx.background and (ctx.full_access or (ctx.owner and not ctx.group))
     actor = runtime.actors.get(ctx.session)
     image = None
     try:
@@ -211,8 +214,8 @@ async def command(runtime, ctx, text):
             raise PublicError("commands.lang.owner_only")
         if name in CONTEXT_COMMANDS and not can_manage_context(ctx):
             raise PublicError("commands.compact.unavailable" if name == "compact" else "commands.new.unavailable")
-        allowed_models = None if ctx.owner else cfg.tier_for(ctx.user_tier).allowed_models
-        allowed_personas = None if ctx.owner else cfg.public_personas
+        allowed_models = None if ctx.owner or ctx.full_access else cfg.tier_for(ctx.user_tier).allowed_models
+        allowed_personas = None if ctx.owner or ctx.full_access else cfg.public_personas
         if name == "help":
             sections = help_sections(runtime, ctx)
             body = "\n\n".join(
@@ -413,7 +416,7 @@ async def command(runtime, ctx, text):
                     else:
                         raise PublicError("commands.tools.unknownGroup", category=target_cat)
                 else:
-                    if not ctx.owner or ctx.background:
+                    if not (ctx.owner or ctx.full_access) or ctx.background:
                         raise PublicError("commands.tools.ownerOnly")
                     if args == ["reset"]:
                         profile = await permissions.set_session(ctx, lambda _: None)
@@ -462,8 +465,10 @@ async def command(runtime, ctx, text):
                                 target, value = args
                                 if target == "mode" and value in {"agent", "chat"}:
                                     data["mode"] = value
+                                    if current.full_access and value == "chat":
+                                        data["risks"] = preset_risks("balanced")
                                 elif target == "preset" and (mapped := preset_risks(value)) is not None:
-                                    # 破坏性护栏回到该预设的默认值（完全放行关闭，其余开启）
+                                    # 预设切换清空自定义覆盖，完全放行优先于所有操作限制。
                                     data.update(
                                         risks=mapped,
                                         tools={},
@@ -486,7 +491,11 @@ async def command(runtime, ctx, text):
                                     raise PublicError("commands.tools.invalid")
                             else:
                                 raise PublicError(usage)
-                            return SessionPolicy.model_validate(data)
+                            updated = SessionPolicy.model_validate(data)
+                            if updated.full_access and not current.full_access:
+                                updated.mode = "agent"
+                                updated.shell_workspace_isolation = False
+                            return updated
 
                         profile = await permissions.set_session(ctx, update)
                         mutated = True
@@ -591,6 +600,8 @@ async def command(runtime, ctx, text):
                         lines.append(line)
                     if lines:
                         answer += "\n" + "\n".join(lines) + t("commands.tools.groupHint")
+            if profile.full_access:
+                answer += t("commands.tools.fullAccess")
             if profile.mode == "chat":
                 answer += t("commands.tools.chatHint")
             if mutated:

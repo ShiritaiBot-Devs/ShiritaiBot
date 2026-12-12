@@ -144,6 +144,7 @@ class Application:
         self.watch = WatchManager(self)
         self.plugins.watch = self.watch
         self.proactive.watch_observer = self.watch.enqueue
+        self.plugins.hooks.full_access = self.permissions.full_access
         self.plugins.hooks.watch_message = self.watch.message
         self.plugins.llm, self.plugins.adapters = self.llm, self.adapters
         self.plugins.hooks.send = self.adapters.enqueue

@@ -172,6 +172,7 @@
     "groupUnavailable": "，{count} 项不可用",
     "groupEmpty": "该分组当前没有已加载的工具。",
     "groupHint": "\n查看分组详情：/tools 分组名；按组设置：/tools group 分组名 deny|manual|auto|allow|inherit",
+    "fullAccess": "\n完全放行已启用。所有可用工具和命令免审，忽略单独限制及 Shell 隔离。切换其他预设可恢复限制，/mode chat 将切换到平衡。",
     "chatHint": "\nChat 模式仅开放基础对话工具，扩展功能需切换为 Agent。",
     "summary": "当前会话：{session}\n模式：{mode}\n预设：{preset_name}（{risk_summary}）",
     "description": "按分组查看工具权限；/tools 分组名 展开详情；/tools group 分组名 权限；/tools 工具名 权限；/tools preset 预设",

@@ -175,6 +175,7 @@
     "groupUnavailable": ", {count} unavailable",
     "groupEmpty": "No loaded tools in this group.",
     "groupHint": "\nDetails: /tools <group>; group policy: /tools group <group> deny|manual|auto|allow|inherit",
+    "fullAccess": "\nFull access is active. Available tools and commands run without approval, overrides or shell isolation. Choose another preset to restore restrictions. /mode chat switches to Balanced.",
     "chatHint": "\nChat mode only offers basic conversation tools; switch to Agent for the rest.",
     "summary": "Session: {session}\nMode: {mode}\nPreset: {preset_name} ({risk_summary})",
     "description": "List tool permissions by group; /tools <group> for details; /tools group <group> <permission>; /tools <tool> <permission>; /tools preset <preset>",
