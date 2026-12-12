@@ -463,7 +463,14 @@ async def command(runtime, ctx, text):
                                 if target == "mode" and value in {"agent", "chat"}:
                                     data["mode"] = value
                                 elif target == "preset" and (mapped := preset_risks(value)) is not None:
-                                    data.update(risks=mapped, tools={}, categories={}, rules=[])
+                                    # 破坏性护栏回到该预设的默认值（完全放行关闭，其余开启）
+                                    data.update(
+                                        risks=mapped,
+                                        tools={},
+                                        categories={},
+                                        rules=[],
+                                        guard_destructive="preset",
+                                    )
                                 elif target in runtime.registry.tools and value in {
                                     "deny",
                                     "manual",

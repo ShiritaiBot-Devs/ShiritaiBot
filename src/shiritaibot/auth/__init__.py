@@ -561,7 +561,7 @@ class Permissions:
                 )
 
         # L4：硬资源守卫、破坏指令护栏与强制单次人工审批收口
-        active_destructive = destructive if (destructive and profile.guard_destructive) else ""
+        active_destructive = destructive if (destructive and profile.guards_destructive()) else ""
         if guard:
             if tool.name == "shell" or (
                 assessment is not None and assessment.delegate_tool == "shell"
@@ -933,7 +933,7 @@ class Permissions:
             tool.name == "shell" and command_touches_sensitive(str(args.get("command", "")))
         ):
             return None
-        if info.destructive_guard and self.tool_policy(ctx).guard_destructive:
+        if info.destructive_guard and self.tool_policy(ctx).guards_destructive():
             return None
         self._prune_leases()
         for lease in self.leases.values():
@@ -1108,7 +1108,7 @@ class Permissions:
             )
             if scope_kind == "session" and not action_prefix:
                 self.quick[(session, tool)] = lease.expires_at
-        guard_dest = self.session_policy(await self.stored_target_context(session)).guard_destructive
+        guard_dest = self.session_policy(await self.stored_target_context(session)).guards_destructive()
         for row in await self.store.list("approval", scope=session):
             if row.get("status") != "pending" or row.get("tool") != tool:
                 continue
@@ -1212,7 +1212,7 @@ class Permissions:
             t("approvals.grant.memoryTitle", tool=display),
             t("approvals.grant.memoryBody", session=session, tool=display, now=now()),
         )
-        guard_dest = self.session_policy(ctx).guard_destructive
+        guard_dest = self.session_policy(ctx).guards_destructive()
         for row in await self.store.list("approval", scope=session):
             if row.get("status") != "pending" or row.get("tool") != tool:
                 continue
@@ -1270,7 +1270,7 @@ class Permissions:
             tool_name == "shell" and command_touches_sensitive(str(args.get("command", "")))
         ):
             raise PublicError("approvals.policyDenied")
-        if self.session_policy(scope_ctx).guard_destructive and (
+        if self.session_policy(scope_ctx).guards_destructive() and (
             row.get("destructive_guard") or assessment.destructive_guard
         ):
             raise PublicError("approvals.policyDenied")

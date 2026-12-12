@@ -243,6 +243,15 @@ export function matchPreset(
   return found ? found.value : "custom";
 }
 
+/** 破坏性护栏是否生效：preset 跟随预设（完全放行默认关闭，其余默认开启），on / off 为显式设置。 */
+export function guardDestructive(
+  policy?: Pick<ToolPolicy, "guard_destructive" | "risks">,
+): boolean {
+  if (policy?.guard_destructive === "on") return true;
+  if (policy?.guard_destructive === "off") return false;
+  return matchPreset(policy?.risks) !== "full_access";
+}
+
 export function toolRisk(tool?: ToolInfo): ToolRisk {
   const risk = tool?.risk;
   if (
