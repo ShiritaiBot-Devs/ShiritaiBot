@@ -54,11 +54,17 @@ export function UserSettings({
       await client.updateDirectUser(user, tier);
       await cache.invalidateQueries({ queryKey: ["dm-users"] });
     });
-  const updateQuota = (tier: (typeof quotaTiers)[number], patch: Partial<DmQuota>) => {
+  const updateQuota = (
+    tier: (typeof quotaTiers)[number],
+    patch: Partial<DmQuota>,
+  ) => {
     const current = config.tiers?.[tier] ?? defaultTier;
     setConfig({
       ...config,
-      tiers: { ...config.tiers, [tier]: { ...current, quota: { ...current.quota, ...patch } } },
+      tiers: {
+        ...config.tiers,
+        [tier]: { ...current, quota: { ...current.quota, ...patch } },
+      },
     });
   };
 
@@ -118,26 +124,49 @@ export function UserSettings({
                 <select
                   aria-label={t(`tiers.${tier}`)}
                   value={quota.limit_kind}
-                  onChange={(event) => updateQuota(tier, { limit_kind: event.target.value as DmQuota["limit_kind"] })}
+                  onChange={(event) =>
+                    updateQuota(tier, {
+                      limit_kind: event.target.value as DmQuota["limit_kind"],
+                    })
+                  }
                 >
-                  {quotaKinds.map((kind) => <option key={kind} value={kind}>{t(`quotaKinds.${kind}`)}</option>)}
+                  {quotaKinds.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {t(`quotaKinds.${kind}`)}
+                    </option>
+                  ))}
                 </select>
-                {quota.limit_kind !== "unlimited" && <>
-                  <input
-                    type="number"
-                    min={0}
-                    aria-label={t("quotaValue")}
-                    value={quota.limit_value}
-                    onChange={(event) => updateQuota(tier, { limit_value: Number(event.target.value) })}
-                  />
-                  <select
-                    aria-label={t("quotaPeriod")}
-                    value={quota.limit_period}
-                    onChange={(event) => updateQuota(tier, { limit_period: event.target.value as DmQuota["limit_period"] })}
-                  >
-                    {quotaPeriods.map((period) => <option key={period} value={period}>{t(`quotaPeriods.${period}`)}</option>)}
-                  </select>
-                </>}
+                {quota.limit_kind !== "unlimited" && (
+                  <>
+                    <input
+                      type="number"
+                      min={0}
+                      aria-label={t("quotaValue")}
+                      value={quota.limit_value}
+                      onChange={(event) =>
+                        updateQuota(tier, {
+                          limit_value: Number(event.target.value),
+                        })
+                      }
+                    />
+                    <select
+                      aria-label={t("quotaPeriod")}
+                      value={quota.limit_period}
+                      onChange={(event) =>
+                        updateQuota(tier, {
+                          limit_period: event.target
+                            .value as DmQuota["limit_period"],
+                        })
+                      }
+                    >
+                      {quotaPeriods.map((period) => (
+                        <option key={period} value={period}>
+                          {t(`quotaPeriods.${period}`)}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
               </SettingRow>
             </div>
           );
@@ -175,13 +204,24 @@ export function UserSettings({
               ))}
             </SettingRow>
             <SettingRow label={t("usage")}>
-              <div>{t("tokens", { today: user.tokens_today.toLocaleString(), month: user.tokens_month.toLocaleString() })}</div>
-              {user.quota.kind !== "unlimited" && <div className="muted">{t("quotaStatus", {
-                used: user.quota.used.toLocaleString(),
-                limit: user.quota.limit.toLocaleString(),
-                period: t(`quotaPeriods.${user.quota.period}`),
-                reset: user.quota.reset_at ? new Date(user.quota.reset_at).toLocaleString() : "-",
-              })}</div>}
+              <div>
+                {t("tokens", {
+                  today: user.tokens_today.toLocaleString(),
+                  month: user.tokens_month.toLocaleString(),
+                })}
+              </div>
+              {user.quota.kind !== "unlimited" && (
+                <div className="muted">
+                  {t("quotaStatus", {
+                    used: user.quota.used.toLocaleString(),
+                    limit: user.quota.limit.toLocaleString(),
+                    period: t(`quotaPeriods.${user.quota.period}`),
+                    reset: user.quota.reset_at
+                      ? new Date(user.quota.reset_at).toLocaleString()
+                      : "-",
+                  })}
+                </div>
+              )}
             </SettingRow>
             <SettingRow label={t("sessions", { count: user.sessions.length })}>
               {user.sessions.map((session) => (

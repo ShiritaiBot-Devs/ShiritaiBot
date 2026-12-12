@@ -3,6 +3,11 @@
 - All agents should make the requested changes and leave them uncommitted in default.
 - Follow any task-specific instructions from the user about committing or pushing.
 
+## WebUI 格式检查
+
+- 修改 `web/src/` 下的 `.ts`、`.tsx` 或 `.css` 文件后，在 `web/` 目录运行 `npm run format`，再运行与 CI 一致的 `npm run format:check`。
+- 交付、提交或推送前，确保最终改动已通过格式检查。若检查失败，修复后重新检查。
+
 ## 测试文件仅用于本地验证
 
 - 可以在本地编写和运行自动化测试。提交、推送和 PR 均不得包含测试文件的新增、修改或删除。此规则涵盖 pytest、unittest 和端到端测试，包括 `tests/`、`web/tests/` 以及放在源码旁的测试文件。
