@@ -377,6 +377,13 @@ class AdapterConfig(Instance):
                 raise ValueError(t("config.qqAppIdDigits"))
             if self.enabled and not self.app_id:
                 raise ValueError(t("config.qqAppIdRequired"))
+            # 新版 QQ 开放平台已废弃「沙箱群」配置，沙箱域名只会让群事件永远收不到。
+            # 该开关留着只会误导用户，因此在官方通道上强制关闭（正式域名的接口用法一致）。
+            if self.qq_sandbox:
+                self.qq_sandbox = False
+            # 群白名单为空又关闭「自动启用新群」等于群聊功能全关，几乎不可能是本意。
+            if not self.groups and not self.auto_enable_new_groups:
+                self.auto_enable_new_groups = True
             if any(
                 not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value)
                 for value in [self.owner_id, *self.groups, *self.friends, *self.ignore_users]
