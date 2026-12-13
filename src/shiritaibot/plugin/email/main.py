@@ -209,6 +209,19 @@ def received(mails: list[dict]) -> dict:
     return {"occurred_at": max(stamps)} if stamps else {}
 
 
+def response_text(data) -> str:
+    """Flatten an IMAP response payload into one readable, bounded line."""
+    parts = []
+    for item in data or ():
+        if isinstance(item, tuple):
+            item = item[0]
+        if isinstance(item, bytes):
+            item = item.decode("utf-8", "replace")
+        if item:
+            parts.append(" ".join(str(item).split()))
+    return " ".join(parts)[:300] or "no server response"
+
+
 class EmailPlugin(Plugin):
     def __init__(self, context: Context, config: PluginSettings):
         super().__init__(context, config)
@@ -341,9 +354,12 @@ class EmailPlugin(Plugin):
                 except imaplib.IMAP4.error:
                     # Some servers advertise ID but reject it. Still try EXAMINE.
                     pass
-            status, _ = client.select(cfg.mailbox, readonly=True)
+            status, data = client.select(cfg.mailbox, readonly=True)
             if status != "OK":
-                raise imaplib.IMAP4.error("mailbox selection failed")
+                # Keep the server reason: NetEase reports policy rejections here.
+                raise imaplib.IMAP4.error(
+                    f"mailbox selection failed: {response_text(data)}"
+                )
             validity = int(client.response("UIDVALIDITY")[1][0])
             fresh = state is None or state.get("uidvalidity") != validity
             last = 0 if fresh else int(state["last_uid"])
