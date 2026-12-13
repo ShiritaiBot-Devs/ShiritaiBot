@@ -115,6 +115,7 @@ class Store:
         for path in sorted((Path(__file__).parent / "migrations").glob("*.sql")):
             await self.db.executescript(await asyncio.to_thread(path.read_text, encoding="utf-8"))
         await self.db.commit()
+        await self.dm.load_labels()
         if not recover:
             return
         for kind in ["turn", "subagent_run", "approval"]:

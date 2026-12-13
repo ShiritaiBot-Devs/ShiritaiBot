@@ -1,4 +1,4 @@
-import type { AdapterConfig, TurnRecord } from "../api/types";
+import type { AdapterConfig, DirectUser, TurnRecord } from "../api/types";
 import { accessInstanceKey } from "./access";
 import i18n from "../i18n";
 import { dateFormat } from "./utils";
@@ -16,6 +16,7 @@ export type SessionGroupKey =
   | "group"
   | "feishu-private"
   | "feishu-group"
+  | "unresolved"
   | "background";
 
 export interface SessionItem {
@@ -25,6 +26,7 @@ export interface SessionItem {
   workspace?: string | null;
   user?: { id: string; label: string };
   channel?: string;
+  number?: number;
 }
 
 export interface SessionGroup {
@@ -40,6 +42,7 @@ const GROUP_ORDER: SessionGroupKey[] = [
   "group",
   "feishu-private",
   "feishu-group",
+  "unresolved",
   "background",
 ];
 
@@ -61,6 +64,9 @@ const GROUP_LABELS: Record<SessionGroupKey, string> = {
   },
   get "feishu-group"() {
     return i18n.t("sessions:groups.feishuGroup");
+  },
+  get unresolved() {
+    return i18n.t("sessions:groups.unresolved");
   },
   get background() {
     return i18n.t("sessions:groups.background");
@@ -87,6 +93,7 @@ export function sessionRole(id: string): SessionGroupKey {
   if (feishu)
     return feishu[1] === "private" ? "feishu-private" : "feishu-group";
   if (id.startsWith("private:")) return "private";
+  if (id.startsWith("sess:")) return "unresolved";
   if (id.startsWith("group:")) return "group";
   if (id.startsWith("background:")) return "background";
   return "local";
@@ -117,6 +124,8 @@ function day(timestamp: number): string {
 
 export function sessionTitle(id: string): string {
   if (id === "web:owner") return i18n.t("sessions:defaultChat");
+  if (id.startsWith("sess:"))
+    return i18n.t("sessions:unknownChat", { id: id.slice(-6) });
   if (id.startsWith("web:")) {
     const rest = id.slice(4);
     if (/^\d+$/.test(rest) && Number.isFinite(new Date(Number(rest)).getTime()))
@@ -149,6 +158,40 @@ export function sessionTitle(id: string): string {
   if (background)
     return i18n.t("sessions:background", { id: background[1].slice(0, 6) });
   return id;
+}
+
+export function directSessionItem(
+  user: DirectUser,
+  session: DirectUser["sessions"][number],
+): SessionItem {
+  const channel = session.channel_ref;
+  const identity = user.identities.find((row) => row.channel_ref === channel);
+  const label =
+    identity?.nickname_cache?.trim() ||
+    user.display_name?.trim() ||
+    identity?.platform_user_id ||
+    sessionTitle(channel);
+  const title =
+    session.title.trim() ||
+    i18n.t("adapters:dm.untitled", { number: session.number });
+  return {
+    id: session.id,
+    title: session.active
+      ? `${title} · ${i18n.t("adapters:dm.active")}`
+      : title,
+    channel,
+    number: session.number,
+    user: { id: user.id, label },
+  };
+}
+
+export function sessionOwner(item: SessionItem): string | undefined {
+  if (!item.user || !item.channel) return;
+  const platform = sessionTitle(item.channel);
+  const { label } = item.user;
+  return platform === label || platform.endsWith(" " + label)
+    ? platform
+    : `${label} · ${platform}`;
 }
 
 export function relativeTime(at: number, now: number = Date.now()): string {

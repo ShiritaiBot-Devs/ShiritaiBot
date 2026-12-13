@@ -141,7 +141,7 @@ class ToolRegistry:
         except Exception as exc:
             log.error(
                 Text("tools.log.raised", name=name, name2=describe_error(exc)),
-                describe_session(ctx.session),
+                describe_session(ctx.session, self.store),
                 exc=exc,
             )
             await self.store.activity("tool.failed", f"{name}: {describe_error(exc)}", ctx.session)

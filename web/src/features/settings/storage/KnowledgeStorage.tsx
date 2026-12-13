@@ -6,6 +6,7 @@ import type { SessionConfigPageProps } from "../../../pages/common";
 import { ActionDialog, IconButton, SettingRow } from "../../../ui/workspace";
 import { SettingSection, SettingsFields } from "../SettingsFields";
 import { SessionPicker } from "../../../components/SessionPicker";
+import { useSessionDirectory } from "../../../hooks/useSessionDirectory";
 import { KNOWLEDGE_FIELDS } from "../../../config/schema";
 import { isMainSession, sessionTitle } from "../../../lib/sessions";
 
@@ -17,6 +18,7 @@ export function KnowledgeStorage({
   draftSessions,
 }: SessionConfigPageProps) {
   const { t } = useTranslation(["knowledge", "common"]);
+  const { names: sessionNames } = useSessionDirectory(client);
   const [id, setId] = useState(""),
     [name, setName] = useState(""),
     [open, setOpen] = useState(false);
@@ -176,8 +178,9 @@ export function KnowledgeStorage({
           icon={Database}
           items={sessionIds.map((key) => ({
             id: key,
-            name: sessionTitle(key),
-            subtitle: names[bindings[key]] ?? bindings[key] ?? key,
+            name: sessionNames.get(key) ?? sessionTitle(key),
+            subtitle:
+              names[bindings[key]] ?? bindings[key] ?? t("bindings.default"),
             status: { tone: "neutral", label: key },
           }))}
         >

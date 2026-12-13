@@ -347,12 +347,12 @@ class ContextManager:
                             raise
                         summary = ""
                         log.warning(
-                            "agent.context.log.compressFailed", describe_session(session)
+                            "agent.context.log.compressFailed", describe_session(session, self.store)
                         )
                     if summary:
                         log.log(
                             Text("agent.context.log.compressed", count=split, chars=len(summary)),
-                            describe_session(session),
+                            describe_session(session, self.store),
                         )
             else:
                 summary = ""

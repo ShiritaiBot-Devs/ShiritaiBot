@@ -10,6 +10,7 @@ import {
   sessionTitle,
 } from "../../../lib/sessions";
 import { SessionPicker } from "../../../components/SessionPicker";
+import { useSessionDirectory } from "../../../hooks/useSessionDirectory";
 import { MEMORY_FIELDS } from "../../../config/schema";
 import { SettingsFields, SettingSection } from "../SettingsFields";
 import { IconButton, SettingRow, ActionDialog } from "../../../ui/workspace";
@@ -23,6 +24,7 @@ export function MemoryStorage({
   client,
 }: SessionConfigPageProps) {
   const { t } = useTranslation(["memory", "settings", "common"]);
+  const { names: sessionNames } = useSessionDirectory(client);
   const [session, setSession] = useState(() =>
     isMainSession(currentSession) ? currentSession : "web:owner",
   );
@@ -224,8 +226,11 @@ export function MemoryStorage({
           icon={Database}
           items={sessionIds.map((key) => ({
             id: key,
-            name: sessionTitle(key),
-            subtitle: profiles[bindings[key]]?.name ?? bindings[key] ?? key,
+            name: sessionNames.get(key) ?? sessionTitle(key),
+            subtitle:
+              profiles[bindings[key]]?.name ??
+              bindings[key] ??
+              t("profiles.default"),
             status: { tone: "neutral", label: key },
           }))}
         >

@@ -222,7 +222,7 @@ class MemoryRecall:
         delivery.items.update(delivered)
         if not defer:
             await self.record_delivery(ctx, delivery)
-        log.debug(Text("memory.recall.log.injected", count=len(body)), describe_session(ctx.session))
+        log.debug(Text("memory.recall.log.injected", count=len(body)), describe_session(ctx.session, self.memory.history_store))
         return "\n".join(
             [
                 f'<memory retrieved_at="{minute(stamp, memory.zone)}">',

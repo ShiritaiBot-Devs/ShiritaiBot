@@ -734,7 +734,9 @@ def create_app(
     @api.get("/api/logs", dependencies=protected)
     async def structured_logs(limit: int = 500, level: str = "", source: str = "", q: str = ""):
         limit = max(1, min(limit, 5000))
-        return await asyncio.to_thread(manager.entries, limit, level[:10], source[:200], q[:200])
+        return await asyncio.to_thread(
+            manager.entries, limit, level[:10], source[:200], q[:200], store=runtime.store
+        )
 
     @api.get("/api/logs/level", dependencies=protected)
     async def log_level_get():

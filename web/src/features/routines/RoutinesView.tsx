@@ -4,6 +4,7 @@ import { CalendarDays, List } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { SessionOptions } from "../../components/SessionPicker";
+import { useSessionDirectory } from "../../hooks/useSessionDirectory";
 import { isMainSession } from "../../lib/sessions";
 import { DEFAULT_SESSION, LEGACY_SCOPE } from "../../lib/routineCalendar";
 import type { PageProps } from "../../pages/common";
@@ -29,11 +30,7 @@ export function RoutinesView({ client, act }: PageProps) {
     queryFn: () => client.records("session"),
     refetchInterval: 10000,
   });
-  const chats = useQuery({
-    queryKey: ["web-chats"],
-    queryFn: () => client.webChats(),
-  });
-  const names = new Map(chats.data?.map((chat) => [chat.id, chat.title]));
+  const { directory, names } = useSessionDirectory(client);
   names.set(LEGACY_SCOPE, t("legacy"));
   const all = routines.data ?? [];
   const scopes = [
@@ -73,7 +70,7 @@ export function RoutinesView({ client, act }: PageProps) {
               session={session}
               onSession={setSession}
               destinations={destinations}
-              names={names}
+              directory={directory}
               onCreated={(id) =>
                 setFilter((current) =>
                   current === filter && current ? id : current,
@@ -99,7 +96,7 @@ export function RoutinesView({ client, act }: PageProps) {
           ) : null}
           <SessionOptions
             ids={[...scopes, filter].filter((id) => id && id !== LEGACY_SCOPE)}
-            titles={names}
+            directory={directory}
           />
         </select>
       </label>

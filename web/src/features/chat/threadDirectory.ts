@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiClient } from "../../api/client";
 import type { WebChat } from "../../api/types";
 import {
+  directSessionItem,
   sessionActivity,
   sessionGroups,
   runningSessions,
@@ -62,20 +63,8 @@ export function useThreadDirectory(
   }
   const activity = sessionActivity(turns.data ?? []);
   for (const user of users.data ?? []) {
-    const label =
-      user.display_name || user.identities[0]?.platform_user_id || user.id;
     for (const session of user.sessions) {
-      const title =
-        session.title ||
-        i18n.t("adapters:dm.untitled", { number: session.number });
-      titles.set(session.id, {
-        id: session.id,
-        title: session.active
-          ? `${title} · ${i18n.t("adapters:dm.active")}`
-          : title,
-        user: { id: user.id, label },
-        channel: session.channel_ref,
-      });
+      titles.set(session.id, directSessionItem(user, session));
       activity[session.id] = Math.max(
         activity[session.id] ?? 0,
         session.last_message_at * 1000,

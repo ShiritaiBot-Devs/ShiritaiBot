@@ -370,7 +370,7 @@ class Application:
         models = {model.id: model for model in settings.models}
         routes = [(route, refs, "") for route, refs in settings.routes.items()]
         routes.extend(
-            (route, refs, f"{describe_session(session)} · ")
+            (route, refs, f"{describe_session(session, self.store)} · ")
             for session, overrides in settings.session_routes.items()
             for route, refs in overrides.items()
         )

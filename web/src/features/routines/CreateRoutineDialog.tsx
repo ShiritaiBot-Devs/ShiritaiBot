@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react";
 import { ActionDialog } from "../../ui/workspace";
 import { SessionOptions } from "../../components/SessionPicker";
+import type { SessionItem } from "../../lib/sessions";
 import { localInputToIso, ownerTimeZone } from "../../lib/utils";
 import type { RoutineKind } from "../../api/types";
 import type { PageProps } from "../../pages/common";
@@ -13,13 +14,13 @@ export function CreateRoutineDialog({
   session,
   onSession,
   destinations,
-  names,
+  directory,
   onCreated,
 }: PageProps & {
   session: string;
   onSession: (id: string) => void;
   destinations: string[];
-  names: ReadonlyMap<string, string>;
+  directory: ReadonlyMap<string, SessionItem>;
   onCreated: (id: string) => void;
 }) {
   const { t } = useTranslation(["routine", "common"]);
@@ -70,7 +71,7 @@ export function CreateRoutineDialog({
         <label>
           {t("new.session")}
           <select value={session} onChange={(e) => onSession(e.target.value)}>
-            <SessionOptions ids={destinations} titles={names} />
+            <SessionOptions ids={destinations} directory={directory} />
           </select>
         </label>
         <label>

@@ -6,6 +6,7 @@
     "group": "QQ 群聊",
     "feishuPrivate": "飞书私聊",
     "feishuGroup": "飞书群聊",
+    "unresolved": "私聊（平台未知）",
     "background": "后台任务"
   },
   "feishu": "飞书",
@@ -14,6 +15,7 @@
   "qqOfficialPrivate": "QQ 官方私聊 {id}",
   "qqOfficialGroup": "QQ 官方群聊 {id}",
   "newChat": "新对话",
+  "unknownChat": "私聊会话 · {id}",
   "hoursAgo_other": "{count} 小时前",
   "minutesAgo_other": "{count} 分钟前",
   "justNow": "刚刚",

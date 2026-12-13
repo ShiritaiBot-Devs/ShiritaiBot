@@ -63,7 +63,7 @@ class MemeHooker:
         self.task = asyncio.create_task(self.collect(session, urls[0]))
 
     async def collect(self, session: str, url: str) -> dict | None:
-        where = describe_session(session)
+        where = describe_session(session, self.core.store)
         data = await download(self.core.llm.client, url)
         if data is None:
             return None

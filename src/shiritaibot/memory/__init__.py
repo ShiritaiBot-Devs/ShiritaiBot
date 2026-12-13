@@ -199,7 +199,7 @@ class ShortTermMemory:
             row["memory_scope"],
         )
         await self.store.delete("memory_summary", row["id"])
-        log.debug(Text("memory.log.summarized", brief=brief(summary, 100)), describe_session(row["session"]))
+        log.debug(Text("memory.log.summarized", brief=brief(summary, 100)), describe_session(row["session"], self.store))
 
     async def tick(self) -> None:
         async with self.lock:
@@ -211,7 +211,7 @@ class ShortTermMemory:
                 except Exception as exc:
                     log.warning(
                         Text("memory.log.summaryFailed", name=describe_error(exc)),
-                        describe_session(row["session"]),
+                        describe_session(row["session"], self.store),
                     )
                     row.update(retry_at=now().timestamp() + 60, error=describe_error(exc))
                     await self.store.put("memory_summary", row["id"], row)

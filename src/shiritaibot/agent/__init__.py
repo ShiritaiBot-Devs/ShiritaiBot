@@ -76,12 +76,12 @@ def obvious_work(text: str) -> bool:
     return len(text) > OBVIOUS_WORK_CHARS or bool(_OBVIOUS_WORK.search(text))
 
 
-def loop_logger(ctx: Context) -> Logger:
+def loop_logger(ctx: Context, store) -> Logger:
     if ctx.routine_event or ctx.session.startswith(PREPARE_SESSION):
         source = "Proactive Agent"
     else:
         source = t("agent.log.background") if ctx.background else t("agent.log.mainLoop")
-    return get_logger(source, describe_session(ctx.session))
+    return get_logger(source, describe_session(ctx.session, store))
 
 
 def runtime_session(ctx: Context) -> str:
@@ -235,7 +235,7 @@ class SessionActor:
         # Only a whole message counts, so "stop" inside a sentence never cancels.
         if text.strip().casefold() in STOP_MESSAGES:
             if self.current and self.context and (ctx.owner or ctx.actor == self.context.actor):
-                loop_logger(ctx).log(Text("agent.log.cancelled", actor=ctx.actor))
+                loop_logger(ctx, self.runtime.store).log(Text("agent.log.cancelled", actor=ctx.actor))
                 perms = self.runtime.registry.permissions
                 if self.context.turn:
                     perms.revoke_scope_leases("turn", self.context.turn)
@@ -268,7 +268,7 @@ class SessionActor:
             self.steering.append((ctx, text))
             if self.goal_judge:
                 self.goal_judge.cancel()
-            loop_logger(ctx).log(Text("agent.log.steered", brief=brief(text, 80)))
+            loop_logger(ctx, self.runtime.store).log(Text("agent.log.steered", brief=brief(text, 80)))
             return "steering"
         policy = self.runtime.config.value.policy
         if (
@@ -297,14 +297,14 @@ class SessionActor:
             )
             wait = 0 if immediate else policy.debounce_seconds
             self.deadline = min(at + wait, first + policy.debounce_max_seconds)
-            loop_logger(ctx).debug(
+            loop_logger(ctx, self.runtime.store).debug(
                 Text("agent.log.mergeWindow", count=len(self.buffered), max=max(0.0, self.deadline - at))
             )
             self.wake.set()
             return "buffering"
         # Apply the current limit to new submissions without discarding queued work on reload.
         if self.queue.qsize() >= self.runtime.config.value.limits.session_queue:
-            loop_logger(ctx).warning("agent.log.queueFull")
+            loop_logger(ctx, self.runtime.store).warning("agent.log.queueFull")
             raise PublicError("agent.queueFull")
         self.queue.put_nowait((ctx, text))
         self.wake.set()
@@ -382,7 +382,7 @@ class SessionActor:
                     if task and task.cancelling():
                         raise
                 except Exception as exc:
-                    loop_logger(ctx).error(Text("agent.log.sessionError", name=describe_error(exc)), exc=exc)
+                    loop_logger(ctx, self.runtime.store).error(Text("agent.log.sessionError", name=describe_error(exc)), exc=exc)
                     await self.runtime.store.activity(
                         "actor.failed", describe_error(exc), self.session
                     )
@@ -507,7 +507,7 @@ class AgentRuntime:
             if not self.config.value.adapter_context_valid(ctx):
                 return "ignored"
         if not ctx.routine_event and text.strip().startswith("/"):
-            loop_logger(ctx).log(Text("agent.log.command", value=prompt_text("ROLE_OWNER") if ctx.owner else ctx.actor, brief=brief(text, 80)))
+            loop_logger(ctx, self.store).log(Text("agent.log.command", value=prompt_text("ROLE_OWNER") if ctx.owner else ctx.actor, brief=brief(text, 80)))
             locale, _ = await self.session_locale(ctx.session)
             with record_usage_for(ctx.session, ctx.user_id), use_locale(locale):
                 return await command(self, ctx, text)
@@ -615,7 +615,7 @@ class AgentRuntime:
                 user_id="" if ctx.owner else ctx.user_id,
             )
         except Exception as exc:  # A missing hint must never cost the turn.
-            loop_logger(ctx).warning(Text("agent.log.historyHintFailed", name=describe_error(exc)))
+            loop_logger(ctx, self.store).warning(Text("agent.log.historyHintFailed", name=describe_error(exc)))
             return ""
         shown.update((str(seq), ctx.turn) for seq in seqs)
         return block
@@ -670,12 +670,12 @@ class AgentRuntime:
             answer = answers["route"] if isinstance(answers["route"], dict) else {}
             chat = (answer.get("probabilities") or {}).get("chat", 0)
             route = "agent_chat" if chat >= ROUTER_CHAT_THRESHOLD else "agent"
-            loop_logger(ctx).log(
+            loop_logger(ctx, self.store).log(
                 Text("agent.log.routerDecision", value=ROUTE_NAMES[route], float=float(chat))
             )
             return route
         if obvious_work(text):
-            loop_logger(ctx).log(Text("agent.log.routerRule", value=ROUTE_NAMES["agent"]))
+            loop_logger(ctx, self.store).log(Text("agent.log.routerRule", value=ROUTE_NAMES["agent"]))
             return "agent"
         try:
             reply = await self.llm.complete(
@@ -686,14 +686,14 @@ class AgentRuntime:
                 settings=cfg,
             )
         except Exception as exc:
-            loop_logger(ctx).warning(
+            loop_logger(ctx, self.store).warning(
                 Text("agent.log.routerFailed", name=describe_error(exc))
             )
             await self.store.activity("router.failed", describe_error(exc), ctx.session)
             return "agent"
         answer = reply.text.strip().lower()
         route = "agent_chat" if "chat" in answer and "work" not in answer else "agent"
-        loop_logger(ctx).log(Text("agent.log.routerAnswer", value=ROUTE_NAMES[route], brief=brief(answer, 20)))
+        loop_logger(ctx, self.store).log(Text("agent.log.routerAnswer", value=ROUTE_NAMES[route], brief=brief(answer, 20)))
         return route
 
     async def turn(self, actor: SessionActor, ctx: Context, text: str) -> None:
@@ -853,7 +853,7 @@ class AgentRuntime:
             selected_model = None
         if selected_model:
             cfg.routes[route] = [selected_model]
-        log = loop_logger(ctx)
+        log = loop_logger(ctx, self.store)
         started = time.monotonic()
         log.log(
             Text("agent.log.start", route=ROUTE_NAMES.get(route, route), models=brief(cfg.routes.get(route) or [t("agent.notConfigured")], 60), brief=brief(text, 80))

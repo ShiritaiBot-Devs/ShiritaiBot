@@ -30,11 +30,6 @@ export function ModelRoutes({
   const perSession = scope === "session";
   const sessions = config.session_routes ?? {};
   const overrides = sessions[session] ?? {};
-  const chats = useQuery({
-    queryKey: ["web-chats"],
-    queryFn: () => client.webChats(),
-    enabled: perSession,
-  });
   const status = useQuery({
     queryKey: ["memory-status"],
     queryFn: () => client.memoryStatus(),
@@ -70,25 +65,21 @@ export function ModelRoutes({
           </select>
         </SettingRow>
         {perSession ? (
-          <>
-            <SessionPicker
-              client={client}
-              config={config}
-              suggestions={[
-                ...Object.keys(config.policy.sessions),
-                ...Object.keys(sessions),
-              ]}
-              session={session}
-              onChange={setSession}
-              onReset={
-                Object.keys(overrides).length
-                  ? () => updateOverrides({})
-                  : undefined
-              }
-              titles={new Map(chats.data?.map((c) => [c.id, c.title]))}
-            />
-            {chats.error && <p role="alert">{chats.error.message}</p>}
-          </>
+          <SessionPicker
+            client={client}
+            config={config}
+            suggestions={[
+              ...Object.keys(config.policy.sessions),
+              ...Object.keys(sessions),
+            ]}
+            session={session}
+            onChange={setSession}
+            onReset={
+              Object.keys(overrides).length
+                ? () => updateOverrides({})
+                : undefined
+            }
+          />
         ) : (
           <>
             {(["agent_split", "agent_chat_handoff"] as const).map((key, i) => {

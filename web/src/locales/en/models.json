@@ -55,7 +55,7 @@
   "vectorStatus": "Memory vector status",
   "chatsFailed": "Couldn't load web chats: {error}",
   "sessionHint": "Routes you don't set follow the global default. A reply model chosen in the session with /model takes priority.",
-  "scopeSession": "A specific Main session",
+  "scopeSession": "Main session",
   "scopeGlobal": "Global default",
   "scope": "Scope",
   "routeList": {

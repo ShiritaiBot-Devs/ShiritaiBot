@@ -29,7 +29,7 @@ from shiritaibot.api.hook import FILTERS, HANDLERS, MessageType, Names, Permissi
 from shiritaibot.config import is_feishu_session, is_qq_official_session
 from shiritaibot.core import Context, PublicError, uid
 from shiritaibot.core.errors import describe_error
-from shiritaibot.core.logs import brief, get_logger
+from shiritaibot.core.logs import brief, describe_session, get_logger
 from shiritaibot.i18n import Text, t
 
 log = get_logger("plugins.log.hooksSource")
@@ -497,7 +497,7 @@ class HookBus:
             if not isinstance(message.text, str):
                 message.text = before
             if message.cancelled:
-                log.debug(Text("plugins.log.sendCancelled", plugin=handler.plugin, session=session))
+                log.debug(Text("plugins.log.sendCancelled", plugin=handler.plugin, session=describe_session(session, self.store)))
                 return None
         return message.text if message.text.strip() else None
 

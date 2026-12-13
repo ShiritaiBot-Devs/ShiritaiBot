@@ -69,10 +69,36 @@ def brief(value: Any, limit: int = 80) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def describe_session(session: str) -> str:
+def _label_part(value: str) -> str:
+    text = brief(value, 60).replace("[", "(").replace("]", ")")
+    return "".join(char for char in text if char.isprintable())
+
+
+def describe_session(session: str, store=None) -> str:
     """Human label for a session key such as ``group:qq:123``."""
     kind, _, rest = session.partition(":")
     adapter, _, target = rest.partition(":")
+    if kind in {"private", "sess"}:
+        dm = getattr(store, "dm", None)
+        row = dm.session_labels.get(session) if dm else None
+        locale = instance_locale()
+        if row:
+            platform = row["platform"]
+            adapter = row["adapter_id"]
+            if platform == "onebot11":
+                platform = "QQ"
+            elif platform in {"feishu", "qq_official"}:
+                platform = t(f"logs.{platform}", locale=locale)
+            if platform.casefold() != adapter.casefold():
+                platform = f"{platform} ({adapter})"
+            target = row["platform_user_id"]
+            name = _label_part(row["nickname_cache"])
+            if name and name != target:
+                target = f"{name} ({target})"
+            chat = t("logs.privateChat", locale=locale, adapter=platform, target=target)
+            return f"{chat} · #{row['number']} {_label_part(row['title'])}".rstrip()
+        if kind == "sess":
+            return t("logs.unknownPrivateChat", locale=locale, id=rest[-6:])
     if kind == "private" and target:
         return t("logs.privateChat", locale=instance_locale(), adapter=adapter, target=target)
     if kind == "group" and target:
@@ -299,16 +325,23 @@ class LogManager:
             rows = [row for row in rows if needle in row.lower()]
         return rows[-lines:]
 
-    def entries(self, limit: int = 500, level: str = "", source: str = "", query: str = "") -> dict:
+    def entries(
+        self, limit: int = 500, level: str = "", source: str = "", query: str = "", *, store=None
+    ) -> dict:
         """Recent structured entries plus the sources seen, for the WebUI log viewer."""
         filtered = bool(source or query or RANKS.get(level.upper(), 0))
         rows = []
+        labels: dict[str, str] = {}
         for line in _tail(self.directory / FEED_NAME, limit, 8 if filtered else 1):
             try:
                 entry = json.loads(line)
             except ValueError:
                 continue
             if isinstance(entry, dict) and "message" in entry:
+                # Older logs stored the raw private thread ID as a tag.
+                for tag in entry.get("tags", []):
+                    if isinstance(tag, str) and tag.startswith("sess:") and tag not in labels:
+                        labels[tag] = describe_session(tag, store)
                 rows.append(entry)
         sources = sorted({row.get("source", "") for row in rows} - {""})
         minimum = RANKS.get(level.upper(), 0)
@@ -321,7 +354,13 @@ class LogManager:
             and (
                 not needle
                 or needle in row["message"].lower()
-                or any(needle in str(tag).lower() for tag in row.get("tags", []))
+                or any(
+                    needle in str(tag).lower() or needle in labels.get(str(tag), "").lower()
+                    for tag in row.get("tags", [])
+                )
             )
-        ]
-        return {"entries": rows[-limit:], "sources": sources}
+        ][-limit:]
+        if labels:
+            for row in rows:
+                row["tags"] = [labels.get(str(tag), tag) for tag in row.get("tags", [])]
+        return {"entries": rows, "sources": sources}

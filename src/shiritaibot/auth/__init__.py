@@ -798,7 +798,7 @@ class Permissions:
         elapsed = t("approvals.elapsed", elapsed=body['elapsed']) if "elapsed" in body else ""
         (log.log if body["status"] == "approved" else log.warning)(
             t("approvals.autoResult", verdict=t("approvals.verdict.approved") if body['status'] == 'approved' else t("approvals.verdict.denied"), name=tool.name, args=brief(args, 80), reason=brief(body['reason'], 120), elapsed=elapsed),
-            describe_session(ctx.session),
+            describe_session(ctx.session, self.store),
         )
         if body["status"] != "approved":
             raise PublicError(t("approvals.autoDenied") + body["reason"])
@@ -914,15 +914,15 @@ class Permissions:
         if trace.destructive_guard and not assessment.destructive_guard:
             assessment = replace(assessment, destructive_guard=trace.destructive_guard)
         if trace.sensitive_guard:
-            log.log("approvals.log.secretFile", describe_session(ctx.session))
+            log.log("approvals.log.secretFile", describe_session(ctx.session, self.store))
         elif is_unparsed_guard(trace.destructive_guard):
-            log.log("approvals.log.unparsedCommand", describe_session(ctx.session))
+            log.log("approvals.log.unparsedCommand", describe_session(ctx.session, self.store))
         elif trace.destructive_guard:
-            log.log("approvals.log.destructiveCommand", describe_session(ctx.session))
+            log.log("approvals.log.destructiveCommand", describe_session(ctx.session, self.store))
         if not (trace.sensitive_guard or trace.destructive_guard) and self.lease_granted(
             ctx, tool, args, assessment=assessment
         ):
-            log.log(Text("approvals.log.quickGrant", name=tool.name), describe_session(ctx.session))
+            log.log(Text("approvals.log.quickGrant", name=tool.name), describe_session(ctx.session, self.store))
             return
         if decision == "auto":
             await self.auto_review(ctx, tool, args, assessment=assessment)
@@ -978,7 +978,7 @@ class Permissions:
                 else {}
             ),
         }
-        where = describe_session(ctx.session)
+        where = describe_session(ctx.session, self.store)
         try:
             await self.store.put("approval", key, body, ctx.session)
             log.log(Text("approvals.log.waiting", key=key, name=tool.name, brief=brief(args, 80)), where)
@@ -1521,7 +1521,7 @@ class Permissions:
             await self.memory_for(profile).save_fact(ctx, content, note)
             return True
         except Exception:
-            log.warning(Text("approvals.log.grantMemoryFailed", note=note), describe_session(session))
+            log.warning(Text("approvals.log.grantMemoryFailed", note=note), describe_session(session, self.store))
             return False
 
     def approval_target(self, ctx: Context | None = None) -> str:

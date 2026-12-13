@@ -267,7 +267,7 @@ class MemoryExtractor:
                     self.backoff[session] = (stamp + delay, delay)
                     log.warning(
                         Text("memory.extract.log.sessionFailed", name=describe_error(exc), delay=delay),
-                        describe_session(session),
+                        describe_session(session, self.store),
                     )
 
     async def run(self) -> None:

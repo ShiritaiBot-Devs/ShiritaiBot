@@ -23,6 +23,7 @@ import {
 import { configuredModelName, modelName } from "../../lib/models";
 import { LoadingBar } from "../../components/LoadingBar";
 import { SessionOptions } from "../../components/SessionPicker";
+import { useSessionDirectory } from "../../hooks/useSessionDirectory";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { EmptyState } from "../../ui/EmptyState";
 import { HelpPopover } from "../../ui/workspace";
@@ -154,10 +155,7 @@ export function UsageStatistics({
     queryFn: () => client.statsSessions(),
     refetchInterval: 30000,
   });
-  const chats = useQuery({
-    queryKey: ["web-chats"],
-    queryFn: () => client.webChats(),
-  });
+  const { directory } = useSessionDirectory(client);
   const exchange = useQuery({
     queryKey: ["exchange-rate"],
     queryFn: () => client.exchangeRate(),
@@ -168,9 +166,6 @@ export function UsageStatistics({
   const data = stats.data,
     totals = data?.totals,
     rate = exchange.data?.usd_cny ?? null;
-  const sessionNames = new Map(
-    chats.data?.map((chat) => [chat.id, chat.title]),
-  );
   const names = new Map(
     models.map((model) => [model.id, configuredModelName(model)]),
   );
@@ -248,10 +243,10 @@ export function UsageStatistics({
               ids={[
                 "web:owner",
                 ...(sessions.data ?? []),
-                ...sessionNames.keys(),
+                ...directory.keys(),
                 ...(session && session !== "unattributed" ? [session] : []),
               ]}
-              titles={sessionNames}
+              directory={directory}
             />
           </select>
           <SegmentedControl

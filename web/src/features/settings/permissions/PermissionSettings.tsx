@@ -23,6 +23,7 @@ import {
 import { POLICY_FIELDS } from "../../../config/schema";
 import { useFullAccessConfirmation } from "../../../components/FullAccessConfirmation";
 import { SessionOptions } from "../../../components/SessionPicker";
+import { useSessionDirectory } from "../../../hooks/useSessionDirectory";
 import {
   SettingRow,
   IconButton,
@@ -55,6 +56,7 @@ export function PermissionSettings(
     queryFn: () => props.client.shells(),
   });
   const state = usePolicyTarget(props);
+  const { directory, names } = useSessionDirectory(props.client);
   const {
     target,
     setTarget,
@@ -117,7 +119,7 @@ export function PermissionSettings(
         </SettingRow>
         {target === "session" && (
           <>
-            <SettingRow label={t("session")}>
+            <SettingRow label={t("session")} help={names.get(session)}>
               <div className="flex min-w-0 items-center gap-1">
                 <select
                   className="min-w-0 flex-1"
@@ -125,7 +127,11 @@ export function PermissionSettings(
                   aria-label={t("session")}
                   onChange={(e) => setSession(e.target.value)}
                 >
-                  <SessionOptions ids={knownSessions} />
+                  <SessionOptions
+                    ids={[...knownSessions, ...directory.keys()]}
+                    directory={directory}
+                    showOwner={false}
+                  />
                 </select>
                 {policy.sessions[session] && (
                   <IconButton
