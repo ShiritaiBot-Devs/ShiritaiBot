@@ -9,6 +9,7 @@
   },
   "log": {
     "noNew": "Mail checked; nothing new",
+    "idFailed": "IMAP client identification failed ({error}). Continuing to check mail.",
     "failed": "Checking mail failed ({error})",
     "forwarded_one": "Forwarded the notification by email to {count} recipient: {value}",
     "forwarded_other": "Forwarded the notification by email to {count} recipients: {value}"

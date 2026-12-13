@@ -222,6 +222,11 @@ def response_text(data) -> str:
     return " ".join(parts)[:300] or "no server response"
 
 
+def check_imap_response(operation: str, status: str, data: list) -> None:
+    if status != "OK":
+        raise imaplib.IMAP4.error(f"{operation} failed: {status} {response_text(data)}")
+
+
 class EmailPlugin(Plugin):
     def __init__(self, context: Context, config: PluginSettings):
         super().__init__(context, config)
@@ -348,18 +353,16 @@ class EmailPlugin(Plugin):
             # NetEase Mail requires an RFC 2971 ID before opening the mailbox.
             if "ID" in client.capabilities:
                 try:
-                    client.xatom("ID", f'("name" "ShiritaiBot" "version" "{BOT_VERSION}")')
+                    status, data = client.xatom(
+                        "ID", f'("name" "ShiritaiBot" "version" "{BOT_VERSION}")'
+                    )
+                    check_imap_response("ID", status, data)
                 except imaplib.IMAP4.abort:
                     raise
-                except imaplib.IMAP4.error:
-                    # Some servers advertise ID but reject it. Still try EXAMINE.
-                    pass
+                except imaplib.IMAP4.error as exc:
+                    self.logger.warning(Text("emailPlugin.log.idFailed", error=describe_error(exc)))
             status, data = client.select(cfg.mailbox, readonly=True)
-            if status != "OK":
-                # Keep the server reason: NetEase reports policy rejections here.
-                raise imaplib.IMAP4.error(
-                    f"mailbox selection failed: {response_text(data)}"
-                )
+            check_imap_response("mailbox selection", status, data)
             validity = int(client.response("UIDVALIDITY")[1][0])
             fresh = state is None or state.get("uidvalidity") != validity
             last = 0 if fresh else int(state["last_uid"])
@@ -385,14 +388,14 @@ class EmailPlugin(Plugin):
                 )[day.month - 1]
                 query += f" SINCE {day.day:02d}-{month}-{day.year}"
             status, data = client.uid("SEARCH", query)
-            if status != "OK":
-                raise imaplib.IMAP4.error("mailbox search failed")
+            check_imap_response("mailbox search", status, data)
             uids = sorted(int(x) for x in (data[0] or b"").split() if int(x) > last)
             mails = []
             for uid in uids[: cfg.max_per_poll]:
                 status, data = client.uid("FETCH", str(uid), "(INTERNALDATE BODY.PEEK[])")
+                check_imap_response("message fetch", status, data)
                 part = next((part for part in data if isinstance(part, tuple)), None)
-                if status != "OK" or part is None:
+                if part is None:
                     raise imaplib.IMAP4.error("message fetch failed")
                 received_at = parse_internaldate(part[0])
                 if cutoff is not None and received_at is None:
@@ -414,15 +417,15 @@ class EmailPlugin(Plugin):
             try:
                 await self.sync_once()
             except Exception as exc:
-                # Server replies (e.g. "[AUTHENTICATIONFAILED] ...") carry no credentials.
-                self.logger.warning(Text("emailPlugin.log.failed", error=describe_error(exc)))
+                error = describe_error(exc)
+                self.logger.warning(Text("emailPlugin.log.failed", error=error))
                 await self.context.emit(
                     ExternalEvent(
                         source="email",
                         kind="email.sync.failed",
                         dedup_key=f"sync:{type(exc).__name__}:{date.today().isoformat()}",
                         title=t("emailPlugin.event.failed"),
-                        payload={"error": describe_error(exc)},
+                        payload={"error": error},
                     )
                 )
             await asyncio.sleep(self.settings.poll_seconds)

@@ -8,6 +8,7 @@
   },
   "log": {
     "noNew": "收件完成，没有新邮件",
+    "idFailed": "IMAP 客户端标识发送失败，继续尝试收件（{error}）",
     "failed": "收件失败（{error}）",
     "forwarded_other": "已通过邮件转发通知给 {count} 个收件人：{value}"
   },
