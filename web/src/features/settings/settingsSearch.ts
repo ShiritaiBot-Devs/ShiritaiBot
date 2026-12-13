@@ -27,21 +27,40 @@ const domains: Record<string, string[]> = {
   memes: ["meme"],
   search: ["webSearch", "webSearchProvider"],
 };
-const extraFields: Record<string, string[]> = {
-  users: [
-    "adapters:dm.autoBank",
-    "adapters:dm.personalMemory",
-    "adapters:dm.allowedModels",
-    "adapters:dm.allowGoal",
-    "adapters:dm.publicPersonas",
-    "adapters:dm.quotaTitle",
-    "adapters:dm.limits.max_sessions",
-    "adapters:dm.limits.max_routines",
-    "adapters:dm.limits.max_concurrent_turns",
-    "adapters:dm.limits.max_requests_per_minute",
-    "adapters:dm.limits.max_requests_per_day",
-    "adapters:dm.limits.max_tokens_per_day",
+const userTabs = {
+  private: ["tabs.private", "allowlist", "ignore"],
+  group: ["tabs.group"],
+  tiers: [
+    "tabs.tiers",
+    "personalMemory",
+    "allowedModels",
+    "allowGoal",
+    "limits.max_sessions",
+    "limits.max_routines",
+    "limits.max_concurrent_turns",
+    "limits.max_requests_per_minute",
+    "limits.max_requests_per_day",
+    "limits.max_tokens_per_day",
   ],
+  access: [
+    "tabs.access",
+    "autoGroups",
+    "mode",
+    "defaultTier",
+    "autoFriends",
+    "welcome_message",
+    "reject_reply",
+    "autoBank",
+    "publicPersonas",
+  ],
+};
+const legacyAccessFields: Record<string, string> = {
+  "tabs.group": "groups",
+  allowlist: "friends",
+  ignore: "ignore_users",
+  autoGroups: "auto_enable_new_groups",
+};
+const extraFields: Record<string, string[]> = {
   general: [
     "common:language.label",
     "settings:language.botLabel",
@@ -120,6 +139,27 @@ export function settingsIndex(): SettingResult[] {
         }
       }
     }
+    if (id === "users") {
+      for (const [tab, keys] of Object.entries(userTabs)) {
+        for (const key of keys) {
+          const field = "adapters:dm." + key;
+          const legacy = legacyAccessFields[key];
+          const aliases = legacy
+            ? [legacy, words("fields:onebot." + legacy + ".label")]
+            : [];
+          if (legacy && key !== "autoGroups")
+            aliases.push(words("fields:adapter." + legacy + ".label"));
+          results.push({
+            id,
+            path,
+            tab,
+            field,
+            label: tx(field),
+            keywords: [words(field), ...aliases].join(" "),
+          });
+        }
+      }
+    }
     for (const field of extraFields[id] ?? []) {
       results.push({
         id,
@@ -142,6 +182,11 @@ export function settingsIndex(): SettingResult[] {
         if (!field.label || (domain === "basicSettings" && name === "persona"))
           continue;
         const key = "fields:" + domain + "." + name + ".label";
+        if (
+          id === "channels" &&
+          Object.values(legacyAccessFields).includes(name)
+        )
+          continue;
         const tab =
           id === "persona"
             ? ["identity", "persona"].includes(domain)

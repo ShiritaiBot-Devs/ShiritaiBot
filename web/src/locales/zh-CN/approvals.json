@@ -58,6 +58,21 @@
     "name": "工具名"
   },
   "toolTable": "工具权限",
+  "accessSource": {
+    "session": "会话单独设置",
+    "channel": "当前账号或群聊",
+    "tier": "用户档位",
+    "private_default": "私聊默认",
+    "group_default": "群聊默认",
+    "owner_default": "主人默认"
+  },
+  "sourceLabel": "权限来源",
+  "sourceHelp": "修改任一项后，当前范围会保留一份独立的权限配置。恢复继承后，权限随上级设置变化。",
+  "restoreInherited": "恢复继承",
+  "storedHelp": "私聊中单独设置的权限优先生效。撤销后，已有的会话配置或上级权限立即生效。",
+  "removeStored": "撤销私聊中的单独设置",
+  "confirmRemoveStored": "立即撤销",
+  "detailsLabel": "详细工具权限与规则",
   "allRisks": "全部风险等级",
   "riskFilter": "按风险等级筛选",
   "search": {

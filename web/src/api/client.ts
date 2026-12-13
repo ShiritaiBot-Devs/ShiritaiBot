@@ -1,5 +1,7 @@
 import type {
   ApprovalGrantMode,
+  AccessDirectory,
+  AccessDraft,
   DirectUser,
   DirectUserTier,
   SessionLocale,
@@ -195,6 +197,8 @@ export interface ApiClient {
   history(session: string): Promise<HistoryMessage[]>;
   taskPlan(session: string): Promise<PlanStep[]>;
   directUsers(): Promise<DirectUser[]>;
+  accessDirectory(draft?: AccessDraft): Promise<AccessDirectory>;
+  removeAccessPolicy(session: string): Promise<unknown>;
   updateDirectUser(id: string, tier: DirectUserTier): Promise<unknown>;
   webChats(): Promise<WebChat[]>;
   onebotGroups(): Promise<OneBotGroup[]>;
@@ -520,6 +524,12 @@ export function createClient(getToken: () => string): ApiClient {
     helpMenuImage: (id) =>
       requestBlob("/help-images/" + encodeURIComponent(id)),
     directUsers: () => request<DirectUser[]>("/users"),
+    accessDirectory: (draft) =>
+      draft
+        ? request<AccessDirectory>("/access/preview", "POST", draft)
+        : request<AccessDirectory>("/access"),
+    removeAccessPolicy: (session) =>
+      request("/access/policy?" + new URLSearchParams({ session }), "DELETE"),
     updateDirectUser: (id, tier) =>
       request("/users/" + encodeURIComponent(id), "PUT", { tier }),
     webChats: () => request<WebChat[]>("/web-chats"),

@@ -241,19 +241,19 @@
     },
     "owner_id": {
       "label": "Owner QQ number",
-      "help": "The owner's private chat gets full Agent access. Everyone else, and all group chats, can only use Chat mode."
+      "help": "Private chats with this account use the owner's default permissions."
     },
     "groups": {
       "label": "Enabled groups",
-      "help": "One group number per line. Only groups on this list get replies."
+      "help": "The bot replies only in enabled groups."
     },
     "auto_enable_new_groups": {
       "label": "Automatically enable newly joined groups",
-      "help": "When OneBot reports that this bot has joined a group, add that group number to the list above. Groups the bot already belongs to keep their current settings."
+      "help": "Enable groups when the bot receives a notification that it has joined them. Existing groups keep their current settings."
     },
     "friends": {
       "label": "Enabled friends",
-      "help": "One QQ number per line. Friends other than the owner must be listed here to use Chat mode."
+      "help": "These accounts are on the private chat allowlist. Access depends on the current policy."
     },
     "ignore_users": {
       "label": "Ignored accounts",
@@ -284,7 +284,7 @@
       "label": "Owner OpenID",
       "help": "Your one-on-one chat OpenID under this App.",
       "label2": "Owner Open ID",
-      "help2": "In private chats, the Feishu bot only replies to the owner, who can use Agent tools."
+      "help2": "Enter the owner's Open ID for this app. Under the legacy channel policy, only the owner can start private chats on Feishu."
     },
     "groups": {
       "label": "Allowed group OpenIDs",

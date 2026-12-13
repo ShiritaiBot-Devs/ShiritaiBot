@@ -249,6 +249,7 @@ class OneBot:
         self.events: asyncio.Queue = asyncio.Queue(maxsize=256)
         self.log = get_logger(config.id)
         self._friends: tuple[float, frozenset[str]] = (0.0, frozenset())
+        self._friend_names: dict[str, str] = {}
         self._group_names: tuple[str, dict[str, str]] = ("", {})
         self._group_names_lock = asyncio.Lock()
         # Auto-start bookkeeping: when the failure streak began and the next allowed attempt.
@@ -311,10 +312,17 @@ class OneBot:
     async def friend_ids(self) -> frozenset[str]:
         """协议端好友列表，缓存 300 秒；拉取失败时沿用旧缓存。"""
         ts, ids = self._friends
-        if monotonic() - ts >= 300:
+        if not ts or monotonic() - ts >= 300:
+            account = self.self_id
             try:
                 data = await self.call("get_friend_list", {})
-                ids = frozenset(str(row.get("user_id")) for row in data or () if row.get("user_id"))
+                if self.self_id != account:
+                    return frozenset()
+                self._friend_names = {
+                    str(row["user_id"]): str(row.get("remark") or row.get("nickname") or "").strip()
+                    for row in data or () if isinstance(row, dict) and row.get("user_id")
+                }
+                ids = frozenset(self._friend_names)
                 self._friends = (monotonic(), ids)
             except Exception as exc:
                 self.log.warning("adapters.log.friendsFailed", exc=exc)
@@ -322,9 +330,22 @@ class OneBot:
 
     def invalidate_friends(self) -> None:
         self._friends = (0.0, frozenset())
+        self._friend_names = {}
 
-    async def group_names(self) -> dict[str, str]:
+    async def friend_names(self, *, refresh: bool = True) -> dict[str, str]:
+        if refresh and self.status == "connected":
+            try:
+                async with asyncio.timeout(5):
+                    await self.friend_ids()
+            except TimeoutError:
+                pass
+        return self._friend_names
+
+    async def group_names(self, *, refresh: bool = True) -> dict[str, str]:
         """Read group membership for the dashboard, keeping the last successful list per login."""
+        if not refresh:
+            account, groups = self._group_names
+            return groups if account == self.self_id else {}
         refresh_in_progress = self._group_names_lock.locked()
         async with self._group_names_lock:
             account = self.self_id
@@ -373,6 +394,8 @@ class OneBot:
             if self.ws:
                 await self.ws.close(code=1008, reason="self_id mismatch")
             return
+        if self.self_id != actual:
+            self.invalidate_friends()
         self.self_id = actual
         self.status = "connected"
         self.failed_since = None
@@ -740,7 +763,7 @@ class AdapterHub:
         self, bot: QQOfficial, session: str, name: str = "", *, full: bool = False
     ) -> None:
         row = await self.store.get("qq_official_chat", session) or {}
-        updates = {"present": True}
+        updates: dict[str, str | bool] = {"present": True}
         if name:
             updates["name"] = name
         if full:

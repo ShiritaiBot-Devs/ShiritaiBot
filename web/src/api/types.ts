@@ -547,6 +547,13 @@ export interface ToolCatalog {
   session: string;
   policy: SessionPolicy;
   source: "session" | "default";
+  policy_source?:
+    | "session"
+    | "channel"
+    | "tier"
+    | "private_default"
+    | "owner_default"
+    | "group_default";
   tools: ToolInfo[];
   revision?: string;
   platform?: "feishu" | "web" | "qq" | "qq_official";
@@ -619,6 +626,50 @@ export interface SessionLocale {
 }
 
 export type DirectUserTier = "trusted" | "standard" | "guest" | "blocked";
+export interface AccessRow {
+  adapter_id: string;
+  kind: "private" | "group";
+  id: string;
+  channel: string;
+  session: string;
+  name: string;
+  user_id: string;
+  tier: DirectUser["tier"] | "";
+  owner: boolean;
+  friend: boolean;
+  allowed: boolean;
+  reason:
+    | "adapter_disabled"
+    | "blocked"
+    | "ignored"
+    | "owner"
+    | "owner_only"
+    | "open"
+    | "allowlist"
+    | "friend"
+    | "not_allowed"
+    | "group_enabled"
+    | "group_disabled";
+}
+export interface AccessDirectory {
+  rows: AccessRow[];
+  dm_policies: Record<string, SessionPolicy>;
+}
+export interface AccessDraft {
+  adapters: Pick<
+    AdapterConfig,
+    | "id"
+    | "type"
+    | "owner_id"
+    | "groups"
+    | "friends"
+    | "ignore_users"
+    | "enabled"
+    | "app_id"
+    | "domain"
+  >[];
+  dm_access: DmAccess;
+}
 export interface DmAccess {
   mode: "legacy" | "owner_only" | "allowlist" | "friends" | "open";
   default_tier: Exclude<DirectUserTier, "blocked">;

@@ -7,7 +7,8 @@ import {
   SettingsCollection,
   useInstanceDraft,
 } from "../../../ui/SettingsCollection";
-import { Switch } from "../../../ui/workspace";
+import { OpenSettingsButton, SettingRow, Switch } from "../../../ui/workspace";
+import { usersPath } from "../../../router/workspaceNavigation";
 import { SettingsFields } from "../SettingsFields";
 import { createAdapter, adapterFields } from "../../../config/schema";
 import { ChannelRegistration } from "./ChannelRegistration";
@@ -24,7 +25,7 @@ export function ChannelSettings({
   setConfig,
   client,
 }: ConfigPageProps) {
-  const { t } = useTranslation(["adapters", "common"]);
+  const { t } = useTranslation(["adapters", "common", "shell"]);
   const { dirty, saved } = useWorkspaceDraft();
   const { warn, succeed } = useNotice(),
     cache = useQueryClient();
@@ -174,6 +175,14 @@ export function ChannelSettings({
         {editor && (
           <>
             <div className="settings-rows">
+              <SettingRow label={t("shell:workspace.users")}>
+                <OpenSettingsButton
+                  name={t("shell:workspace.users")}
+                  onClick={() => {
+                    location.hash = "/" + usersPath(editor.id, "private");
+                  }}
+                />
+              </SettingRow>
               <SettingsFields
                 value={editor}
                 fields={adapterFields(

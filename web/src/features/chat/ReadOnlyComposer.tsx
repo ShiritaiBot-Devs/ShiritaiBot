@@ -6,7 +6,7 @@ import type { ApiClient } from "../../api/client";
 import { PRESETS } from "../../lib/composer";
 import { matchPreset } from "../../lib/permissions";
 import { ContextGauge } from "./Composer";
-import { useModernWorkspace } from "../../ui/workspace";
+import { usersPath } from "../../router/workspaceNavigation";
 
 export function ReadOnlyComposer({
   client,
@@ -17,8 +17,7 @@ export function ReadOnlyComposer({
   session: string;
   groupEnabled?: boolean;
 }) {
-  const { t } = useTranslation(["composer", "chat", "shell", "fields"]);
-  const modern = useModernWorkspace();
+  const { t } = useTranslation(["composer", "chat", "shell", "adapters"]);
   const { data, error, isPending } = useQuery({
     queryKey: ["session-composer", session],
     queryFn: () => client.sessionComposer(session),
@@ -41,14 +40,10 @@ export function ReadOnlyComposer({
           {t("groupDisabled", {
             adapter: session.split(":")[1],
             id: session.split(":")[2],
-            settings: t("shell:pages.settings.label"),
-            channels: t(
-              modern
-                ? "shell:workspace.channels"
-                : "shell:pages.adapters.label",
-            ),
-            field: t("fields:onebot.groups.label"),
-          })}
+          })}{" "}
+          <a href={"#/" + usersPath(session.split(":")[1], "group")}>
+            {t("shell:workspace.users")} → {t("adapters:dm.tabs.group")}
+          </a>
         </p>
       )}
       <textarea

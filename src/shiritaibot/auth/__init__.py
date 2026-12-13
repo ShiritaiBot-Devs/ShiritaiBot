@@ -274,23 +274,28 @@ class Permissions:
         return upgraded
 
     def session_policy(self, ctx: Context) -> SessionPolicy:
+        return self.resolve_session_policy(ctx)[0]
+
+    def resolve_session_policy(self, ctx: Context) -> tuple[SessionPolicy, str]:
         policy = self.config.value.policy
-        tier = self.config.value.tier_for(ctx.user_tier)
-        result = self.dm_policies.get(ctx.session) or policy.sessions.get(ctx.session) or policy.sessions.get(ctx.channel) or (
-            tier.policy if tier.policy is not None and not ctx.group else
-            policy.group_default
-            if ctx.group or ctx.session.startswith("group:")
-            else policy.owner_default
-            if ctx.owner or ctx.session.startswith("web:")
-            else policy.private_default
-        )
+        if override := self.dm_policies.get(ctx.session) or policy.sessions.get(ctx.session):
+            result, source = override, "session"
+        elif channel := policy.sessions.get(ctx.channel):
+            result, source = channel, "channel"
+        elif not ctx.group and (tier_policy := self.config.value.tier_for(ctx.user_tier).policy):
+            result, source = tier_policy, "tier"
+        elif ctx.group or ctx.session.startswith("group:"):
+            result, source = policy.group_default, "group_default"
+        elif ctx.owner or ctx.session.startswith("web:"):
+            result, source = policy.owner_default, "owner_default"
+        else:
+            result, source = policy.private_default, "private_default"
         if result.full_access:
             if result.mode != "agent" or result.shell_workspace_isolation:
-                return result.model_copy(update={"mode": "agent", "shell_workspace_isolation": False})
-            return result
-        if ctx.session.startswith("group:") and self.caps(ctx.channel).force_chat_in_group:
-            return result.model_copy(update={"mode": "chat"})
-        return result
+                result = result.model_copy(update={"mode": "agent", "shell_workspace_isolation": False})
+        elif ctx.session.startswith("group:") and self.caps(ctx.channel).force_chat_in_group:
+            result = result.model_copy(update={"mode": "chat"})
+        return result, source
 
     def full_access(self, ctx: Context) -> bool:
         return self.tool_policy(ctx).full_access
@@ -306,6 +311,15 @@ class Permissions:
 
     def context(self, ctx: Context) -> Context:
         return self._context_for(ctx, self.tool_policy(ctx))
+
+    async def _delete_dm_policy(self, session: str) -> None:
+        await self.store.execute("DELETE FROM dm_policy_overrides WHERE session=?", (session,))
+        self.dm_policies.pop(session, None)
+
+    async def clear_dm_policy(self, session: str) -> None:
+        """The dashboard can clear a chat override even after its channel is disabled."""
+        async with self.policy_lock:
+            await self._delete_dm_policy(session)
 
     async def set_session(
         self,
@@ -323,8 +337,7 @@ class Permissions:
                         raise PublicError("approvals.bindingChanged")
                     update = value(self.session_policy(ctx)) if callable(value) else value
                     if update is None:
-                        await self.store.execute("DELETE FROM dm_policy_overrides WHERE session=?", (ctx.session,))
-                        self.dm_policies.pop(ctx.session, None)
+                        await self._delete_dm_policy(ctx.session)
                     else:
                         await self.store.execute(
                             "INSERT INTO dm_policy_overrides VALUES(?,?) ON CONFLICT(session) DO UPDATE SET data=excluded.data",

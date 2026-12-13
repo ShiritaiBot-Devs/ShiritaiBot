@@ -276,30 +276,6 @@ const ONEBOT_FIELDS: FieldSpec[] = [
     help: "fields:onebot.owner_id.help",
   },
   {
-    key: "groups",
-    label: "fields:onebot.groups.label",
-    kind: "list",
-    help: "fields:onebot.groups.help",
-  },
-  {
-    key: "auto_enable_new_groups",
-    label: "fields:onebot.auto_enable_new_groups.label",
-    kind: "boolean",
-    help: "fields:onebot.auto_enable_new_groups.help",
-  },
-  {
-    key: "friends",
-    label: "fields:onebot.friends.label",
-    kind: "list",
-    help: "fields:onebot.friends.help",
-  },
-  {
-    key: "ignore_users",
-    label: "fields:onebot.ignore_users.label",
-    kind: "list",
-    help: "fields:onebot.ignore_users.help",
-  },
-  {
     key: "auto_start",
     label: "fields:onebot.auto_start.label",
     kind: "list",
@@ -355,12 +331,6 @@ export function adapterFields(
         kind: "text",
         help: "fields:adapter.owner_id.help",
       },
-      { key: "groups", label: "fields:adapter.groups.label", kind: "list" },
-      {
-        key: "auto_enable_new_groups",
-        label: "fields:onebot.auto_enable_new_groups.label",
-        kind: "boolean",
-      },
       {
         key: "qq_group_management",
         label: "fields:adapter.qqGroupManagement.label",
@@ -388,12 +358,6 @@ export function adapterFields(
         key: "qq_stream",
         label: "fields:adapter.qqStream.label",
         kind: "boolean",
-      },
-      { key: "friends", label: "fields:adapter.friends.label", kind: "list" },
-      {
-        key: "ignore_users",
-        label: "fields:adapter.ignore_users.label",
-        kind: "list",
       },
     ];
   }
@@ -437,12 +401,6 @@ export function adapterFields(
         default: "fields:adapter.memory_profile.options.default",
       },
       help: "fields:adapter.memory_profile.help",
-    },
-    {
-      key: "groups",
-      label: "fields:adapter.groups.label2",
-      kind: "list",
-      help: "fields:adapter.groups.help",
     },
     {
       key: "wake_keywords",

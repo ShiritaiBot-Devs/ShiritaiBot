@@ -381,8 +381,8 @@ class AdapterConfig(Instance):
             # 该开关留着只会误导用户，因此在官方通道上强制关闭（正式域名的接口用法一致）。
             if self.qq_sandbox:
                 self.qq_sandbox = False
-            # 群白名单为空又关闭「自动启用新群」等于群聊功能全关，几乎不可能是本意。
-            if not self.groups and not self.auto_enable_new_groups:
+            # Keep the legacy onboarding default, but respect an explicit opt-out.
+            if not self.groups and "auto_enable_new_groups" not in self.model_fields_set:
                 self.auto_enable_new_groups = True
             if any(
                 not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value)
@@ -1428,21 +1428,28 @@ class Settings(Model):
         return target.owner_session() if target else "web:owner"
 
     def tier_for(self, tier: str) -> UserTierConfig:
-        return self.tiers.get(tier, UserTierConfig())
+        if tier in ("owner", "trusted", "standard", "guest"):
+            return self.tiers.get(tier) or UserTierConfig()
+        return UserTierConfig()
 
     def dm_allowed(self, adapter: AdapterConfig, actor: str, *, friend: bool = False) -> bool:
+        return self.dm_admission(adapter, actor, friend=friend)[0]
+
+    def dm_admission(self, adapter: AdapterConfig, actor: str, *, friend: bool = False) -> tuple[bool, str]:
         if not actor or actor in adapter.ignore_users:
-            return False
+            return False, "ignored"
         if actor == adapter.owner_id:
-            return True
+            return True, "owner"
         mode = self.dm_access.mode
         if mode == "owner_only" or (mode == "legacy" and adapter.type == "feishu"):
-            return False
-        return (
-            mode == "open"
-            or actor in adapter.friends
-            or (friend and (mode == "friends" or mode == "legacy" and adapter.type == "onebot11"))
-        )
+            return False, "owner_only"
+        if mode == "open":
+            return True, "open"
+        if actor in adapter.friends:
+            return True, "allowlist"
+        if friend and (mode == "friends" or mode == "legacy" and adapter.type == "onebot11"):
+            return True, "friend"
+        return False, "not_allowed"
 
     def context_memory(self, ctx: Context) -> str:
         profile = self.session_memory(ctx.session, ctx.channel)

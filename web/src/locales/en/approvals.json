@@ -60,6 +60,21 @@
     "name": "Tool"
   },
   "toolTable": "Tool permissions",
+  "accessSource": {
+    "session": "Session override",
+    "channel": "Current account or group",
+    "tier": "User tier",
+    "private_default": "Private chat default",
+    "group_default": "Group default",
+    "owner_default": "Owner default"
+  },
+  "sourceLabel": "Permission source",
+  "sourceHelp": "Editing any setting creates a separate policy for this scope. Restore inheritance to follow changes to the parent policy.",
+  "restoreInherited": "Restore inheritance",
+  "storedHelp": "An override set in the private chat takes priority. Removing it immediately restores the saved session policy or inherited permissions.",
+  "removeStored": "Remove private chat override",
+  "confirmRemoveStored": "Remove now",
+  "detailsLabel": "Detailed tool permissions and rules",
   "allRisks": "All risk levels",
   "riskFilter": "Filter by risk level",
   "search": {

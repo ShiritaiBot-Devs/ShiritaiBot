@@ -1,20 +1,13 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import type {
-  DirectUserTier,
-  DmAccess,
-  DmQuota,
-  UserTierConfig,
-} from "../../../api/types";
-import { LoadingBar } from "../../../components/LoadingBar";
-import { QueryErrorNotice } from "../../../components/QueryErrorNotice";
+import type { DmAccess, DmQuota, UserTierConfig } from "../../../api/types";
 import type { ConfigPageProps } from "../../../pages/common";
-import { chatPath } from "../../../router/workspaceNavigation";
 import { EnumControl, SegmentedControl } from "../../../ui/SegmentedControl";
 import { Control } from "../../../ui/FieldControl";
 import { SettingRow, Switch } from "../../../ui/workspace";
 import { SettingSection, SettingsFields } from "../SettingsFields";
+import { AccessList } from "./AccessList";
+import { AccessPolicyEditor } from "../permissions/AccessPolicyEditor";
 import "./user-settings.css";
 
 const modes = ["legacy", "owner_only", "allowlist", "friends", "open"] as const;
@@ -49,50 +42,75 @@ const limits = [
   ["max_tokens_per_day", undefined],
 ] as const;
 
-export function UserSettings({
-  client,
-  config,
-  setConfig,
-  act,
-}: ConfigPageProps) {
+const tabs = ["private", "group", "tiers", "access"] as const;
+
+export function UserSettings(props: ConfigPageProps) {
   const { t } = useTranslation("adapters", { keyPrefix: "dm" });
-  const cache = useQueryClient();
-  const users = useQuery({
-    queryKey: ["dm-users"],
-    queryFn: () => client.directUsers(),
-    refetchInterval: 10000,
-  });
+  const query = new URLSearchParams(location.hash.split("?")[1]);
+  const [tab, setTab] = useState<(typeof tabs)[number]>(
+    () => tabs.find((key) => key === query.get("view")) ?? "private",
+  );
+  const [adapter, setAdapter] = useState(() => query.get("adapter") ?? "");
+  const filter = props.config.adapters.some((item) => item.id === adapter)
+    ? adapter
+    : "";
+  return (
+    <div className="settings-stack dm-user-settings">
+      <SegmentedControl
+        label={t("title")}
+        value={tab}
+        options={tabs.map((value) => ({ value, label: t(`tabs.${value}`) }))}
+        onChange={setTab}
+      />
+      {tab === "access" ? (
+        <AccessSettings {...props} />
+      ) : tab === "tiers" ? (
+        <TierSettings {...props} />
+      ) : (
+        <AccessList
+          {...props}
+          key={tab}
+          kind={tab}
+          adapter={filter}
+          setAdapter={setAdapter}
+        />
+      )}
+    </div>
+  );
+}
+
+function AccessSettings({ config, setConfig }: ConfigPageProps) {
+  const { t } = useTranslation("adapters", { keyPrefix: "dm" });
   const access = config.dm_access;
   const update = (patch: Partial<DmAccess>) =>
     setConfig({ ...config, dm_access: { ...access, ...patch } });
-  const changeTier = (user: string, tier: DirectUserTier) =>
-    void act(async () => {
-      await client.updateDirectUser(user, tier);
-      await cache.invalidateQueries({ queryKey: ["dm-users"] });
-    });
-  const [tier, selectTier] = useState<(typeof quotaTiers)[number]>("standard");
-  const current = config.tiers?.[tier] ?? defaultTier;
-  const quota = current.quota;
-  const updateTier = (patch: Partial<UserTierConfig>) => {
-    setConfig({
-      ...config,
-      tiers: {
-        ...config.tiers,
-        [tier]: { ...current, ...patch },
-      },
-    });
-  };
-  const updateQuota = (patch: Partial<DmQuota>) =>
-    updateTier({ quota: { ...quota, ...patch } });
-  const dailyTokens =
-    quota.limit_kind === "tokens" && quota.limit_period === "day";
-  const effectiveLimit =
-    quota.limit_value || (dailyTokens ? quota.max_tokens_per_day : 0);
-  const models = config.models.filter((model) => model.kind !== "embedding");
   const sharedPersonas = config.public_personas ?? [];
-
+  const qq = config.adapters.filter((a) => a.type !== "feishu");
   return (
-    <div className="settings-stack dm-user-settings">
+    <>
+      {qq.length > 0 && (
+        <SettingSection title={t("autoGroups")} help={t("autoGroupsHelp")}>
+          {qq.map((item) => (
+            <SettingRow key={item.id} label={item.id}>
+              <Switch
+                label={item.id}
+                value={
+                  item.auto_enable_new_groups ??
+                  (item.type === "qq_official" && !item.groups.length)
+                }
+                onChange={(auto_enable_new_groups) =>
+                  setConfig({
+                    ...config,
+                    adapters: config.adapters.map((a) =>
+                      a === item ? { ...a, auto_enable_new_groups } : a,
+                    ),
+                  })
+                }
+              />
+            </SettingRow>
+          ))}
+        </SettingSection>
+      )}
       <SettingSection title={t("access")}>
         <SettingRow label={t("mode")} help={t("modeHelp")}>
           <EnumControl
@@ -182,6 +200,34 @@ export function UserSettings({
           </SettingRow>
         )}
       </SettingSection>
+    </>
+  );
+}
+
+function TierSettings(props: ConfigPageProps) {
+  const { config, setConfig } = props;
+  const { t } = useTranslation("adapters", { keyPrefix: "dm" });
+  const [tier, selectTier] = useState<(typeof quotaTiers)[number]>("standard");
+  const current = config.tiers?.[tier] ?? defaultTier;
+  const quota = current.quota;
+  const updateTier = (patch: Partial<UserTierConfig>) => {
+    setConfig({
+      ...config,
+      tiers: {
+        ...config.tiers,
+        [tier]: { ...current, ...patch },
+      },
+    });
+  };
+  const updateQuota = (patch: Partial<DmQuota>) =>
+    updateTier({ quota: { ...quota, ...patch } });
+  const dailyTokens =
+    quota.limit_kind === "tokens" && quota.limit_period === "day";
+  const effectiveLimit =
+    quota.limit_value || (dailyTokens ? quota.max_tokens_per_day : 0);
+  const models = config.models.filter((model) => model.kind !== "embedding");
+  return (
+    <>
       <SettingSection title={t("quotaTitle")} help={t("quotaHelp")}>
         <div className="dm-tier-picker">
           <SegmentedControl
@@ -332,70 +378,12 @@ export function UserSettings({
           </SettingRow>
         )}
       </SettingSection>
-      {users.isPending && <LoadingBar label={t("title")} />}
-      {users.isError && <QueryErrorNotice message={users.error.message} />}
-      {users.data?.length === 0 && <p className="muted">{t("empty")}</p>}
-      {users.data?.map((user) => {
-        const title =
-          user.display_name || user.identities[0]?.platform_user_id || user.id;
-        return (
-          <SettingSection key={user.id} title={title}>
-            <SettingRow label={t("tier")}>
-              {user.tier === "owner" ? (
-                t("tiers.owner")
-              ) : (
-                <EnumControl
-                  label={t("tier")}
-                  value={user.tier}
-                  options={tiers.map((value) => ({
-                    value,
-                    label: t(`tiers.${value}`),
-                  }))}
-                  onChange={(tier) => changeTier(user.id, tier)}
-                />
-              )}
-            </SettingRow>
-            <SettingRow label={t("identities")}>
-              {user.identities.map((identity) => (
-                <div key={identity.channel_ref}>
-                  {identity.adapter_id} ·{" "}
-                  {identity.nickname_cache || identity.platform_user_id}
-                </div>
-              ))}
-            </SettingRow>
-            <SettingRow label={t("usage")}>
-              <div>
-                {t("tokens", {
-                  today: user.tokens_today.toLocaleString(),
-                  month: user.tokens_month.toLocaleString(),
-                })}
-              </div>
-              {user.quota.kind !== "unlimited" && user.quota.limit > 0 && (
-                <div className="muted">
-                  {t("quotaStatus", {
-                    used: user.quota.used.toLocaleString(),
-                    limit: user.quota.limit.toLocaleString(),
-                    period: t(`quotaPeriods.${user.quota.period}`),
-                    reset: user.quota.reset_at
-                      ? new Date(user.quota.reset_at).toLocaleString()
-                      : "-",
-                  })}
-                </div>
-              )}
-            </SettingRow>
-            <SettingRow label={t("sessions", { count: user.sessions.length })}>
-              {user.sessions.map((session) => (
-                <div key={session.id}>
-                  <a href={"#/" + chatPath(session.id)}>
-                    {session.title || t("untitled", { number: session.number })}
-                  </a>
-                  {Boolean(session.active) && <> · {t("active")}</>}
-                </div>
-              ))}
-            </SettingRow>
-          </SettingSection>
-        );
-      })}
-    </div>
+      <AccessPolicyEditor
+        key={tier}
+        {...props}
+        tier={tier}
+        defaultTier={defaultTier}
+      />
+    </>
   );
 }

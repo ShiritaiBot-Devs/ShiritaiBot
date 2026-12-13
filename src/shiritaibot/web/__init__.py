@@ -71,6 +71,7 @@ from shiritaibot.store.statistics import (
 from shiritaibot.tools.builtin import register_builtin
 from shiritaibot.updater import Updater
 from shiritaibot.watch.web import register_watch_routes
+from shiritaibot.web.access import AccessPreview, access_directory
 from shiritaibot.web.chat_files import upload_attachment, workspace_for, workspace_suggestions
 from shiritaibot.web.exchange_rates import ExchangeRates
 from shiritaibot.web.feishu_qr import FeishuQrApply, FeishuQrRegistration, FeishuQrStart
@@ -644,6 +645,7 @@ def create_app(
         if not MAIN_SESSION.fullmatch(session):
             raise HTTPException(422, t("web.mainOnly"))
         ctx, active = await main_session_context(session)
+        policy, policy_source = runtime.permissions.resolve_session_policy(ctx)
         # Keep the application revision independent of proxy ETag transformations.
         response.headers["X-Config-Revision"] = config_etag()
         response.headers["ETag"] = config_etag()
@@ -677,7 +679,8 @@ def create_app(
             else "qq",
             "active": active,
             "config_version": runtime.config.version,
-            "policy": runtime.permissions.session_policy(ctx).model_dump(),
+            "policy": policy.model_dump(),
+            "policy_source": policy_source,
             "source": "session" if session in runtime.config.value.policy.sessions else "default",
             "tools": tool_items,
         }
@@ -774,6 +777,20 @@ def create_app(
         return await read_plan(
             runtime.store, session, await stored_memory_profile(session)
         )
+
+    @api.get("/api/access", dependencies=protected)
+    async def access():
+        return await access_directory(runtime)
+
+    @api.post("/api/access/preview", dependencies=protected)
+    async def preview_access(body: AccessPreview):
+        return await access_directory(runtime, body)
+
+    @api.delete("/api/access/policy", dependencies=protected, status_code=204)
+    async def clear_access_policy(session: str):
+        if not MAIN_SESSION.fullmatch(session) or not session.startswith(("private:", "sess:")):
+            raise HTTPException(422, t("web.mainOnly"))
+        await runtime.permissions.clear_dm_policy(session)
 
     @api.get("/api/users", dependencies=protected)
     async def users():

@@ -26,6 +26,10 @@ export function chatPath(session: string) {
   return session ? "chat/" + encodeURIComponent(session) : "chat";
 }
 
+export function usersPath(adapter: string, view: "private" | "group") {
+  return "settings/users?" + new URLSearchParams({ view, adapter });
+}
+
 type Destination = [path: string, page: PageId, label?: string];
 export interface WorkspaceGroup {
   id: string;

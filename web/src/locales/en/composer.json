@@ -1,6 +1,6 @@
 {
   "readOnly": "Read-only conversation",
-  "groupDisabled": "Incoming messages are disabled for this group, so the bot ignores @mentions and commands. Under {settings} → {channels}, open OneBot instance {adapter}, add {id} to “{field}” and save.",
+  "groupDisabled": "Group {id} is disabled on {adapter}. The bot ignores @mentions and commands in this group.",
   "sessionConfig": "Session configuration",
   "budgetValue": "Context budget · {count, number} tokens",
   "noModels": "No models configured",

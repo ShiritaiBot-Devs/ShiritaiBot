@@ -9,7 +9,7 @@ import type {
   ToolPolicy,
 } from "../api/types";
 import { CONFIG_SNAPSHOT_KEY } from "./useConfigDraft";
-import { adapterSessionId, sessionRole } from "../lib/sessions";
+import { adapterSessionId, isMainSession, sessionRole } from "../lib/sessions";
 import {
   PERMISSIONS,
   inheritedPermission,
@@ -21,7 +21,6 @@ import {
 } from "../lib/permissions";
 import type { ConfigPageProps } from "../pages/common";
 import i18n from "../i18n";
-const MAIN_SESSION = /^(web|private|group):[^\s]{1,200}$/;
 export type Target =
   | "session"
   | "owner_default"
@@ -45,20 +44,34 @@ export function usePolicyTarget({
   setConfig,
   saved,
   initialSession = "web:owner",
+  fixed,
 }: Pick<ConfigPageProps, "client" | "config" | "setConfig"> & {
   saved?: ConfigSnapshot;
   initialSession?: string;
+  fixed?: {
+    session?: string;
+    profile: SessionPolicy;
+    loadTools: boolean;
+    onChange: (next: SessionPolicy) => void;
+  };
 }) {
-  const [target, setTarget] = useState<Target>("session");
-  const [session, setSession] = useState(
-    MAIN_SESSION.test(initialSession) ? initialSession : "web:owner",
+  const [selectedTarget, setTarget] = useState<Target>("session");
+  const [selectedSession, setSession] = useState(
+    isMainSession(initialSession) ? initialSession : "web:owner",
   );
+  const target = fixed
+    ? fixed.session
+      ? "session"
+      : "private_default"
+    : selectedTarget;
+  const session = fixed?.session ?? selectedSession;
   const queryClient = useQueryClient();
   const catalogSession = target === "session" ? session : "web:owner";
   const revision = saved?.revision;
   const catalog = useQuery({
     queryKey: ["tools", catalogSession, revision],
     queryFn: () => client.tools(catalogSession),
+    enabled: fixed?.loadTools ?? true,
     refetchInterval: 10000,
   });
   const refreshingConfig = Boolean(
@@ -75,11 +88,13 @@ export function usePolicyTarget({
   const sessions = useQuery({
     queryKey: ["records", "session"],
     queryFn: () => client.records("session"),
+    enabled: !fixed,
   });
   const policy = config.policy;
   const savedConfig = saved?.settings ?? config;
   const dirtyPolicy =
-    JSON.stringify(policy) !== JSON.stringify(savedConfig.policy);
+    JSON.stringify(policy) !== JSON.stringify(savedConfig.policy) ||
+    JSON.stringify(config.tiers) !== JSON.stringify(savedConfig.tiers);
   const row = sessions.data?.find((row) => row.id === session);
   const role = sessionRole(session);
   const owner =
@@ -92,15 +107,25 @@ export function usePolicyTarget({
             a.owner_id &&
             session === adapterSessionId(a, "private", a.owner_id),
         );
-  const fallback = session.startsWith("group:")
-    ? policy.group_default
+  const defaultSource = session.startsWith("group:")
+    ? "group_default"
     : owner
-      ? policy.owner_default
-      : policy.private_default;
+      ? "owner_default"
+      : "private_default";
+  const inherited =
+    effective?.policy_source === "channel" ||
+    effective?.policy_source === "tier" ||
+    (effective?.policy_source === "session" && effective.source === "default")
+      ? effective
+      : undefined;
+  const source = policy.sessions[session]
+    ? "session"
+    : (inherited?.policy_source ?? defaultSource);
   const profile: ToolPolicy | SessionPolicy =
-    target === "session"
-      ? (policy.sessions[session] ?? fallback)
-      : policy[target];
+    fixed?.profile ??
+    (target === "session"
+      ? (policy.sessions[session] ?? inherited?.policy ?? policy[defaultSource])
+      : policy[target]);
   const fullAccess = matchPreset(profile.risks) === "full_access";
   const forcedChat = target === "session" && role === "feishu-group";
   const mode = fullAccess
@@ -125,7 +150,7 @@ export function usePolicyTarget({
     ...(sessions.data ?? [])
       .filter((row) => !row.background)
       .map((row) => row.id),
-  ].filter((id) => MAIN_SESSION.test(id));
+  ].filter(isMainSession);
   const tools = (refreshingConfig ? undefined : catalog.data?.tools) ?? [];
   function update(next: ToolPolicy | SessionPolicy) {
     if (target !== "proactive_default") {
@@ -138,6 +163,10 @@ export function usePolicyTarget({
       } else if (forcedChat) {
         next = { ...next, mode: "chat" } as SessionPolicy;
       }
+    }
+    if (fixed) {
+      fixed.onChange(next as SessionPolicy);
+      return;
     }
     setConfig({
       ...config,
@@ -228,6 +257,7 @@ export function usePolicyTarget({
     catalog,
     refreshingConfig,
     effective,
+    source,
     sessions,
     policy,
     profile,

@@ -1,6 +1,6 @@
 {
   "readOnly": "当前会话只读",
-  "groupDisabled": "这个群尚未启用消息接收，机器人会忽略群里的 @ 和指令。在「{settings} → {channels}」打开 OneBot 实例 {adapter}，将 {id} 加入「{field}」并保存即可启用。",
+  "groupDisabled": "实例 {adapter} 的群聊 {id} 尚未启用，机器人会忽略群里的 @ 和指令。",
   "sessionConfig": "会话配置",
   "budgetValue": "上下文预算 · {count, number} tokens",
   "noModels": "未配置模型",

@@ -63,6 +63,7 @@ export function SettingsCollection({
   index,
   onSelect,
   add,
+  toolbar,
   actions,
   onRemove,
   empty,
@@ -82,6 +83,7 @@ export function SettingsCollection({
   index: number;
   onSelect: (index: number) => void;
   add?: ReactNode;
+  toolbar?: ReactNode;
   actions?: ReactNode;
   onRemove?: () => void;
   empty: string;
@@ -140,6 +142,7 @@ export function SettingsCollection({
             <h2>{title}</h2>
             {add}
           </header>
+          {toolbar}
           {items.length ? (
             <ul className="collection-list" aria-label={title}>
               {items.map((item, i) => (

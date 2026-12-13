@@ -38,3 +38,82 @@
     border-bottom: 1px solid var(--border);
   }
 }
+
+.access-directory {
+  container-type: inline-size;
+}
+.access-directory .instance-tools button[aria-pressed="true"] {
+  color: var(--accent);
+}
+.access-toolbar,
+.access-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.access-toolbar input[type="search"] {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.access-toolbar select {
+  width: auto;
+  max-width: 170px;
+}
+.access-toolbar :is(input, select) {
+  height: 34px;
+  padding-block: 0;
+  border-radius: 8px;
+  line-height: normal;
+}
+.access-bulk strong {
+  margin-right: auto;
+}
+.access-select,
+.access-bulk,
+.access-summary {
+  font-size: 12px;
+}
+.access-directory input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.access-summary {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.access-summary small {
+  color: var(--muted);
+  display: block;
+  font-size: 12px;
+}
+.access-directory .collection-detail .setting-value {
+  overflow-wrap: anywhere;
+}
+.access-directory .settings-collection > [role="status"] {
+  display: block;
+  margin-bottom: 10px;
+}
+@container (max-width:510px) {
+  .access-toolbar input[type="search"] {
+    flex-basis: 100%;
+  }
+  .access-toolbar select {
+    flex: 1;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .access-summary small {
+    display: none;
+  }
+  .access-directory .collection-copy {
+    min-width: 65px;
+  }
+  .access-directory .collection-list .instance-tools {
+    margin-left: auto;
+  }
+}
