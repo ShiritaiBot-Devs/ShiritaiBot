@@ -69,7 +69,7 @@ class Application:
         self.desktop = desktop
         self.bus = EventBus()
         self.config = ConfigService(self.home)
-        self.store = Store(self.home, self.bus)
+        self.store = Store(self.home, self.bus, config=self.config)
         self.tasks: list[asyncio.Task] = []
         self.configure_lock = asyncio.Lock()
         self.memories: dict[str, MemoryManager] = {}
@@ -126,7 +126,7 @@ class Application:
         self.proactive.memory_sink = self.extractor.enqueue_event
         self.adapters.emit = self.proactive.emit
         self.maintenance = MemoryMaintenance(self.memory, self.store, self.proactive.emit)
-        self.routine = RoutineManager(self.store, self.proactive.emit)
+        self.routine = RoutineManager(self.store, self.proactive.emit, config=self.config)
         self.skills = SkillManager(self.home, self.config)
         self.plugins = PluginManager(
             self.home,
@@ -516,6 +516,13 @@ class Application:
         await self.open_memory_profiles(settings)
         await self.open_knowledge_libraries(settings)
         await self.config.save(settings, expected_version=expected_version)
+        if previous.limits.routine_retention_days != settings.limits.routine_retention_days:
+            self.routine.pruned = 0
+        if previous.limits != settings.limits:
+            self.routine.wake.set()
+            await self.subagents.reconfigured()
+        if previous.watch != settings.watch:
+            await self.watch.reconfigured()
         subscription_ids = {
             provider.id
             for provider in settings.providers

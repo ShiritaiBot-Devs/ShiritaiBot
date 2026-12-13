@@ -16,6 +16,7 @@ import {
   Radio,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Users,
 } from "lucide-react";
 import { pageFromHash, type PageId } from "../navigation";
@@ -56,7 +57,7 @@ export const features: WorkspaceGroup[] = [
   },
 ];
 export const settingsSections = [
-  { id: "application", pages: ["general", "appearance", "persona"] },
+  { id: "application", pages: ["general", "appearance", "persona", "limits"] },
   {
     id: "abilities",
     pages: [
@@ -88,6 +89,11 @@ export const settingsGroups: WorkspaceGroup[] = [
     entries: [["settings/persona", "settings"]],
   },
   { id: "models", icon: Bot, entries: [["settings/models", "models"]] },
+  {
+    id: "limits",
+    icon: SlidersHorizontal,
+    entries: [["settings/limits", "settings"]],
+  },
   { id: "users", icon: Users, entries: [["settings/users", "users"]] },
   { id: "channels", icon: Cable, entries: [["settings/channels", "adapters"]] },
   {

@@ -21,10 +21,11 @@ DOCUMENT = {
 
 def knowledge_tools(app, services=None) -> list[Tool]:
     services = services or Services(app)
+    max_results = app.config.value.limits.knowledge_search_results
 
     async def kb_search(ctx, args):
         results = await services.library(ctx).search(
-            args["query"], args.get("limit", 5), args.get("document", "")
+            args["query"], args.get("limit", min(5, max_results)), args.get("document", "")
         )
         return {
             "results": results,
@@ -92,7 +93,7 @@ def knowledge_tools(app, services=None) -> list[Tool]:
             schema(
                 {
                     "query": {"type": "string", "minLength": 1, "maxLength": 500},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": max_results},
                     "document": {**DOCUMENT, "description": "knowledge.tools.param.onlyDocument"},
                 },
                 ["query"],

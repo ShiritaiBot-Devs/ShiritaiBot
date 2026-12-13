@@ -9,6 +9,11 @@ const owners: Partial<Record<keyof Settings, string>> = {
   agent_split: "models",
   agent_chat_handoff: "models",
   adapters: "channels",
+  tiers: "users",
+  dm_access: "users",
+  public_personas: "users",
+  limits: "limits",
+  watch: "limits",
   subagents: "agents",
   plugins: "plugins",
   skills: "capabilities",
@@ -27,7 +32,12 @@ export function dirtySettings(config: Settings | null, saved?: Settings) {
     return a !== b && JSON.stringify(a) !== JSON.stringify(b);
   }
   for (const key of Object.keys(config) as (keyof Settings)[]) {
-    if (key === "policy") {
+    if (key === "memory" && config.memory !== saved.memory) {
+      const { auto_provision_user_bank: current, ...memory } = config.memory;
+      const { auto_provision_user_bank: previous, ...oldMemory } = saved.memory;
+      if (current !== previous) groups.add("users");
+      if (changed(memory, oldMemory)) groups.add("memory");
+    } else if (key === "policy") {
       for (const name of Object.keys(
         config.policy,
       ) as (keyof Settings["policy"])[]) {

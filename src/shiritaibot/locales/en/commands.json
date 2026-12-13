@@ -72,6 +72,7 @@
     "unavailable": "This goal cannot be managed from your current session context.",
     "empty": "There is no goal for this session.",
     "status": "{objective}\n{status} · {steps} steps, {seconds}s, {tokens} tokens, {continuations} automatic continuations left.",
+    "unlimited": "unlimited",
     "states": {
       "active": "Active",
       "evaluating": "Evaluating",

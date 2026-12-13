@@ -118,6 +118,10 @@ export function ChannelSettings({
     ...item,
     type: item.type ?? "onebot11",
     domain: item.domain ?? "feishu",
+    qq_group_reply_limit:
+      item.type === "qq_official"
+        ? (item.qq_group_reply_limit ?? 5)
+        : undefined,
     memory_profile: item.memory_profile ?? "feishu",
     wake_keywords:
       item.wake_keywords ?? createAdapter([], "feishu").wake_keywords,
@@ -129,7 +133,15 @@ export function ChannelSettings({
     sameConnection(item, savedAdapter) &&
     health.data?.adapter_diagnostics?.[item.id];
   function update(next: AdapterConfig) {
-    selection.edit(updateAdapterCredentials(next, editor));
+    const normalized: AdapterConfig =
+      next.type === "qq_official"
+        ? {
+            ...next,
+            qq_group_reply_limit:
+              Number(next.qq_group_reply_limit) === 50 ? 50 : 5,
+          }
+        : next;
+    selection.edit(updateAdapterCredentials(normalized, editor));
   }
   return (
     <>

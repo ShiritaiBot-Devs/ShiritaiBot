@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Literal
 
 from shiritaibot.core import (
     ActionAssessment,
@@ -72,7 +72,7 @@ class PluginContext:
         parameters: dict,
         handler: Callable[[Context, dict], Awaitable[Any]],
         risk: str,
-        timeout: int | None = 60,
+        timeout: float | Literal["default"] | None = "default",
         chat: bool = False,
         interactive: bool = False,
         tier: str = "deferred",

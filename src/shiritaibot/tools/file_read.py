@@ -14,6 +14,7 @@ from PIL import Image
 
 from shiritaibot.auth.access import Services
 from shiritaibot.auth.guards import WORKSPACE_PROTECTED_PARTS, FileAccess, is_sensitive_relative
+from shiritaibot.config import RuntimeLimits
 from shiritaibot.core import ActionAssessment, PublicError, Tool, uid
 from shiritaibot.core.logs import brief
 from shiritaibot.i18n import t
@@ -52,7 +53,10 @@ def page(text: str, start: int, end: int) -> dict:
     }
 
 
-def read(workspace: Path, args: dict, media: Path, access: FileAccess = FileAccess()) -> tuple[dict, str | None]:
+def read(
+    workspace: Path, args: dict, media: Path, access: FileAccess = FileAccess(),
+    *, directory_entries: int = RuntimeLimits().directory_entries,
+) -> tuple[dict, str | None]:
     root = workspace.absolute()
     path = access.workspace_path(root, args["path"])
     result = {
@@ -70,7 +74,7 @@ def read(workspace: Path, args: dict, media: Path, access: FileAccess = FileAcce
             for item in items:
                 if not access.listable(item):
                     continue
-                if len(entries) == 100:
+                if len(entries) >= directory_entries:
                     result["truncated"] = True
                     break
                 info = item.stat(follow_symlinks=False)
@@ -143,7 +147,10 @@ def file_read_tool(app, services=None) -> Tool:
         files = ctx.files(app.home)
         media = app.store.home / "media"
         try:
-            result, key = await asyncio.to_thread(read, files.workspace, args, media, files.access)
+            result, key = await asyncio.to_thread(
+                read, files.workspace, args, media, files.access,
+                directory_entries=app.config.value.limits.directory_entries,
+            )
         except (OSError, RuntimeError, ValueError):
             raise PublicError("tools.fileRead.unreadable") from None
         if key:

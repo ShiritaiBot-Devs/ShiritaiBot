@@ -141,6 +141,7 @@
     "library": "Library",
     "monitor": "Monitor",
     "general": "General",
+    "limits": "Runtime limits",
     "models": "Models and routing",
     "users": "Users",
     "channels": "Channels",
@@ -178,6 +179,7 @@
     "advanced": "Advanced",
     "intro": {
       "general": "Choose languages, desktop behavior and runtime options.",
+      "limits": "Manage tasks, chat, retrieval and watch limits.",
       "appearance": "Choose a color scheme.",
       "persona": "Adjust identity, conversations and proactive behavior.",
       "models": "Configure providers, models and task routing.",

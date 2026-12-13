@@ -96,7 +96,7 @@ class MessageInput(Model):
     text: str = Field(max_length=32000)
     session: str = Field(default="web:owner", pattern=r"^web:[a-zA-Z0-9_-]{1,80}$")
     attachments: list[Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]] = Field(
-        default_factory=list, max_length=20
+        default_factory=list
     )
 
 
@@ -762,6 +762,7 @@ def create_app(
     ):
         rows = await runtime.store.history(
             session,
+            limit=runtime.config.value.limits.web_history,
             memory_profile=profile or await stored_memory_profile(session),
             timeline=timeline,
             hide_settings_commands=session.startswith("web:"),
@@ -912,7 +913,7 @@ def create_app(
     @api.post("/api/web-chats/{session}/attachments", dependencies=protected)
     async def add_chat_attachment(session: WebChatId, request: Request, name: str = Query(max_length=250)):
         workspace = await workspace_for(runtime.store, runtime.home, session)
-        document = await upload_attachment(request, workspace, name)
+        document = await upload_attachment(request, workspace, name, runtime.config.value.limits.web_attachment_mb)
         return await runtime.store.put("web_attachment", document["id"], document, session)
 
     @api.get("/api/web-chats/{session}/context", dependencies=protected)
@@ -1010,11 +1011,16 @@ def create_app(
                 raise HTTPException(422, t("web.chatEmptyMessage"))
             files = []
             if body.attachments:
+                limits = runtime.config.value.limits
+                if len(body.attachments) > limits.web_attachments:
+                    raise HTTPException(422, t("web.chatAttachmentCount", limit=limits.web_attachments))
                 workspace = await workspace_for(runtime.store, runtime.home, session)
                 for file_id in dict.fromkeys(body.attachments):
                     row = await runtime.store.get("web_attachment", file_id)
                     if not row or row["scope"] != session or row["workspace"] != str(workspace):
                         raise HTTPException(422, t("web.chatAttachmentUnavailable"))
+                    if row["size"] > limits.web_attachment_mb * 1024 * 1024:
+                        raise HTTPException(413, t("web.chatUploadTooLarge", limit=limits.web_attachment_mb))
                     files.append({
                         "id": file_id, "name": row["name"],
                         "path": Path(row["path"]).relative_to(workspace).as_posix(),
@@ -1215,10 +1221,10 @@ def create_app(
     @api.get("/api/knowledge/search", dependencies=protected)
     async def knowledge_search(
         q: str = Query(min_length=1, max_length=500),
-        limit: int = Query(default=10, ge=1, le=20),
+        limit: int = Query(default=10, ge=1),
         library: str = "default",
     ):
-        return await runtime.knowledge_for(library).search(q, limit)
+        return await runtime.knowledge_for(library).search(q, min(limit, runtime.config.value.limits.knowledge_search_results))
 
     @api.get("/api/knowledge/{key}", dependencies=protected)
     async def knowledge_detail(

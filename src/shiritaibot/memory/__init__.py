@@ -5,6 +5,7 @@ import json
 from datetime import timedelta
 
 from shiritaibot.agent.context import clip_tool_records, transcript
+from shiritaibot.config import RuntimeLimits
 from shiritaibot.core import Context, PublicError, canonical, now, record_usage_for
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import brief, describe_session, get_logger
@@ -43,11 +44,19 @@ def direct_summary(status: str, records: list[dict]) -> str | None:
 class ShortTermMemory:
     """Model-compressed turns; proactive stage traces are kept separately for audit."""
 
-    def __init__(self, store, llm, days: int = 7, config=None):
-        self.store, self.llm, self.days = store, llm, days
+    def __init__(self, store, llm, days: int | None = None, config=None):
+        self.store, self.llm, self._days = store, llm, days
         self.config = config
         self.wake = asyncio.Event()
         self.lock = asyncio.Lock()
+
+    @property
+    def limits(self) -> RuntimeLimits:
+        return self.config.value.limits if self.config else RuntimeLimits()
+
+    @property
+    def days(self) -> int:
+        return self._days if self._days is not None else self.limits.short_term_days
 
     async def record(self, key: str, stage: str, detail: str, **fields) -> dict:
         stamp = now().isoformat()
@@ -228,7 +237,7 @@ class ShortTermMemory:
         self, query: str = "", limit: int = 20, *, memory_profile: str = "default"
     ) -> list[dict]:
         rows = await self.store.list(
-            "short_term", scope=owner_memory_scope(memory_profile), limit=200
+            "short_term", scope=owner_memory_scope(memory_profile), limit=self.limits.short_term_candidates
         )
         cutoff = (now() - timedelta(days=self.days)).isoformat()
         rows = [r for r in rows if r.get("summary") and r["created"] >= cutoff]

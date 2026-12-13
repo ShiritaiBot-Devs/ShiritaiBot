@@ -62,7 +62,7 @@ class Context(PluginContext):
                 tool.handler,
                 risk=tool.risk,
                 read_only=tool.read_only,
-                timeout=int(tool.timeout) if tool.timeout is not None else None,
+                timeout=tool.timeout,
                 chat=tool.chat,
                 interactive=tool.interactive,
                 visibility=tool.visibility,

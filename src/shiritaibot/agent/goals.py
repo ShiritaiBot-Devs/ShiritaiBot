@@ -26,11 +26,13 @@ BUDGETS = {
 
 def remaining(goal, unit):
     budget, used = BUDGETS[unit]
+    if goal[budget] is None:
+        return None
     return max(0, goal[budget] - goal[used])
 
 
 def available(goal, *, automatic=False):
-    return all(remaining(goal, unit) > 0 for unit in BUDGETS if automatic or unit != "continuations")
+    return all(remaining(goal, unit) != 0 for unit in BUDGETS if automatic or unit != "continuations")
 
 
 def goal_context(ctx):
@@ -91,11 +93,13 @@ class Goals:
             if not action or action == "status":
                 if not goal or not self.authorized(goal, ctx):
                     return t("commands.goal.empty")
+                tokens = remaining(goal, "tokens")
                 return t(
                     "commands.goal.status", objective=goal["objective"],
                     status=t(f"commands.goal.states.{goal['status']}"),
                     steps=remaining(goal, "steps"), seconds=int(remaining(goal, "seconds")),
-                    tokens=remaining(goal, "tokens"), continuations=remaining(goal, "continuations"),
+                    tokens=t("commands.goal.unlimited") if tokens is None else tokens,
+                    continuations=remaining(goal, "continuations"),
                 )
             if action in {"pause", "clear", "resume"}:
                 if not goal or goal["status"] in TERMINAL:
@@ -107,7 +111,9 @@ class Goals:
                         unit, _, value = option.partition("=")
                         if unit not in BUDGETS or not value.isascii() or not value.isdecimal() or len(value) > 9:
                             raise PublicError("commands.goal.budgetSyntax")
-                        goal[BUDGETS[unit][0]] += int(value)
+                        budget = BUDGETS[unit][0]
+                        if goal[budget] is not None:
+                            goal[budget] += int(value)
                     if not available(goal):
                         raise PublicError("commands.goal.budgetSyntax")
                     goal["status"] = "continuing"
@@ -125,15 +131,18 @@ class Goals:
                     raise PublicError("commands.goal.agentMode")
                 if goal and goal["status"] not in TERMINAL:
                     raise PublicError("commands.goal.exists")
-                policy = self.runtime.config.value.policy
+                cfg = self.runtime.config.value
+                policy = cfg.policy
+                continuations = cfg.limits.goal_continuations
+                turns = continuations + 1
                 goal = {
                     "goal_id": uid(), "objective": argument, "status": "continuing",
                     "origin": goal_context(ctx), "manual": True, "feedback": "",
                     "pending_subagents": {}, "subagent_inbox": {},
-                    "max_continuations": 8, "continuations_used": 0,
-                    "step_budget": (policy.max_steps or 50) * 9, "total_steps_used": 0,
-                    "time_budget": policy.max_turn_seconds * 9, "total_seconds_used": 0,
-                    "token_budget": 1_000_000, "tokens_used": 0,
+                    "max_continuations": continuations, "continuations_used": 0,
+                    "step_budget": (policy.max_steps or 50) * turns, "total_steps_used": 0,
+                    "time_budget": policy.max_turn_seconds * turns, "total_seconds_used": 0,
+                    "token_budget": None, "tokens_used": 0,
                 }
                 await clear_plan(self.store, session, ctx.memory_profile)
                 await self.save(session, goal)

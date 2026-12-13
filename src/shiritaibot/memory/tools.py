@@ -21,6 +21,7 @@ DATE = {
 
 def memory_tools(app, services=None) -> list[Tool]:
     services = services or Services(app)
+    max_results = app.config.value.limits.memory_search_results
 
     async def search(ctx, args):
         return await app.memory_for(ctx.memory_profile).search(
@@ -32,7 +33,7 @@ def memory_tools(app, services=None) -> list[Tool]:
             since=args.get("since", ""),
             until=args.get("until", ""),
             include_history=args.get("include_history", False),
-            limit=args.get("limit", 10),
+            limit=args.get("limit", min(10, max_results)),
         )
 
     async def get(ctx, args):
@@ -101,7 +102,7 @@ def memory_tools(app, services=None) -> list[Tool]:
                     "since": DATE,
                     "until": DATE,
                     "include_history": {"type": "boolean"},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": max_results},
                 }
             ),
             search,

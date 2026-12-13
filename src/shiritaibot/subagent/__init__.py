@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 from collections import deque
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -345,11 +346,12 @@ class SubagentManager:
     def __init__(self, config, store, home: Path, emit, native: NativeRunner | None = None):
         self.native = native
         self.resolve_context: Callable[[Context], Context] = lambda ctx: ctx
-        self.resume_lock = asyncio.Lock()
+        self.enqueue_lock = asyncio.Lock()
         self.config, self.store, self.home, self.emit = config, store, home, emit
         self.tasks: dict[str, asyncio.Task] = {}
         self.goals: Goals | None = None
-        self.semaphore = asyncio.Semaphore(3)
+        self.slots = asyncio.Condition()
+        self.running = 0
         # Environment for child CLIs (plugin-provided git identity); None inherits the host.
         self.env: Callable[[Context | None], dict[str, str] | None] = lambda _ctx: None
         # Plugin instructions for fresh runs (e.g. commit trailers); empty string for none.
@@ -445,15 +447,43 @@ class SubagentManager:
             "tool_policy": ctx.tool_policy,
         }
 
+    async def reconfigured(self) -> None:
+        async with self.slots:
+            self.slots.notify_all()
+
+    @asynccontextmanager
+    async def _running_slot(self):
+        async with self.slots:
+            await self.slots.wait_for(lambda: self.running < self.config.value.limits.subagent_concurrency)
+            self.running += 1
+        try:
+            yield
+        finally:
+            async with self.slots:
+                self.running -= 1
+                self.slots.notify_all()
+
+    def _check_capacity(self) -> None:
+        if len(self.tasks) >= self.config.value.limits.subagent_capacity:
+            raise PublicError("subagent.queueFull")
+
+    async def _enqueue(self, ctx, key, body, config, workspace, prompt):
+        # Serialize admission through launch so concurrent starts and resumes share one cap.
+        async with self.enqueue_lock:
+            self._check_capacity()
+            await asyncio.to_thread(workspace.mkdir, parents=True, exist_ok=True)
+            row = await self.store.put("subagent_run", key, body, ctx.session)
+            if self.goals:
+                await self.goals.bind(ctx, row)
+            self.launch(row, ctx, config, workspace, prompt)
+            return row
+
     async def start(self, ctx: Context, instance: str, prompt: str) -> dict:
         config = self.instance(instance)
-        if len(self.tasks) >= 20:
-            raise PublicError("subagent.queueFull")
         key = uid()
         workspace = self.home / "workspaces" / key
         if ctx.user_id and ctx.channel_ref and config.kind == "shiritaibot":
             workspace = self.store.dm.workspace(ctx) / "subtasks" / key
-        await asyncio.to_thread(workspace.mkdir, parents=True, exist_ok=True)
         body = {
             "instance": instance,
             "kind": config.kind,
@@ -465,10 +495,7 @@ class SubagentManager:
         if config.kind == "shiritaibot":
             body["native_session_id"] = key
             body["origin"] = self._origin_snapshot(ctx)
-        row = await self.store.put("subagent_run", key, body, ctx.session)
-        if self.goals:
-            await self.goals.bind(ctx, row)
-        self.launch(row, ctx, config, workspace, prompt)
+        row = await self._enqueue(ctx, key, body, config, workspace, prompt)
         log.log(Text("subagent.log.queued", instance=instance, kind=config.kind, brief=brief(prompt, 80)), key[:8])
         return row
 
@@ -484,8 +511,6 @@ class SubagentManager:
         read_only: bool = False,
         model: str = "",
     ) -> dict:
-        if len(self.tasks) >= 20:
-            raise PublicError("subagent.queueFull")
         label = f"dynamic:{role.strip()[:80] or 'worker'}"
         clean_tools = (
             list(dict.fromkeys(item.strip() for item in tools if item.strip()))
@@ -509,7 +534,6 @@ class SubagentManager:
         workspace = self.home / "workspaces" / key
         if ctx.user_id and ctx.channel_ref:
             workspace = self.store.dm.workspace(ctx) / "subtasks" / key
-        await asyncio.to_thread(workspace.mkdir, parents=True, exist_ok=True)
         body = {
             "instance": label,
             "kind": "shiritaibot",
@@ -523,16 +547,13 @@ class SubagentManager:
             "origin": self._origin_snapshot(ctx),
         }
         spec = self._dynamic_spec(ctx, body)
-        row = await self.store.put("subagent_run", key, body, ctx.session)
-        if self.goals:
-            await self.goals.bind(ctx, row)
-        self.launch(row, ctx, spec, workspace, prompt)
+        row = await self._enqueue(ctx, key, body, spec, workspace, prompt)
         log.log(Text("subagent.log.queuedDynamic", label=label, brief=brief(prompt, 80)), key[:8])
         return row
 
     async def send(self, ctx: Context, key: str, message: str) -> dict:
         """Continue a finished or waiting run once, even with concurrent replies."""
-        async with self.resume_lock:
+        async with self.enqueue_lock:
             return await self._send(ctx, key, message)
 
     async def _send(self, ctx: Context, key: str, message: str) -> dict:
@@ -541,8 +562,7 @@ class SubagentManager:
             raise PublicError("subagent.stillRunning")
         if not row.get("native_session_id"):
             raise PublicError("subagent.noResume")
-        if len(self.tasks) >= 20:
-            raise PublicError("subagent.queueFull")
+        self._check_capacity()
         if row.get("dynamic"):
             config = self._dynamic_spec(ctx, row)
         else:
@@ -575,7 +595,7 @@ class SubagentManager:
     ) -> None:
         key = row["id"]
         try:
-            async with self.semaphore:
+            async with self._running_slot():
                 ctx = self.resolve_context(ctx)
                 row["status"] = "running"
                 await self.store.put("subagent_run", key, row, ctx.session)

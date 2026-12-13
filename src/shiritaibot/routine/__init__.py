@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from croniter import croniter
 from pydantic import AwareDatetime, Field, model_validator
 
+from shiritaibot.config import RuntimeLimits
 from shiritaibot.core import EVENT_TITLE_LIMIT, ExternalEvent, Model, PublicError, now, uid
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import brief, get_logger
@@ -18,8 +19,6 @@ log = get_logger("routine.log.source")
 KINDS = {"todo": "routine.kinds.todo", "event": "routine.kinds.event", "course": "routine.kinds.course", "reminder": "routine.kinds.reminder", "job": "routine.kinds.job"}
 FINISHED = ("completed", "cancelled", "fired")
 DAY = 86400
-# Finished items and past events stay visible this long, then are deleted automatically.
-KEEP_FINISHED = 30 * DAY
 
 
 class RoutineItem(Model):
@@ -60,12 +59,17 @@ def schedule(item: RoutineItem) -> float | None:
 
 
 class RoutineManager:
-    def __init__(self, store, emit):
+    def __init__(self, store, emit, *, config=None):
         self.store, self.emit = store, emit
+        self.config = config
         self.lock = asyncio.Lock()
         self.wake = asyncio.Event()
         self.pruned = 0.0
         self.retries: dict[tuple[str, float], tuple[float, float]] = {}
+
+    @property
+    def limits(self) -> RuntimeLimits:
+        return self.config.value.limits if self.config else RuntimeLimits()
 
     async def create(
         self, item: RoutineItem, *, session: str, actor: str = "", user_id: str = "", max_items: int = 0,
@@ -157,11 +161,12 @@ class RoutineManager:
         return {"deleted": key, "kind": row["kind"], "title": row["title"]}
 
     async def prune(self, stamp: float) -> int:
-        """Delete items finished (or, for events, ended) more than KEEP_FINISHED ago.
+        """Delete finished items and past events outside the retention period.
 
         Open todos are never pruned, however overdue: they still need doing.
         """
         async with self.lock:
+            days = self.limits.routine_retention_days
             stale = []
             for record in await self.store.query(
                 "SELECT id, data, updated FROM records WHERE kind='routine'"
@@ -173,7 +178,7 @@ class RoutineManager:
                     finished = datetime.fromisoformat(row.get("end") or row["due"]).timestamp()
                 else:
                     continue
-                if finished < stamp - KEEP_FINISHED:
+                if finished < stamp - days * DAY:
                     stale.append(record["id"])
             if stale:
                 marks = ",".join("?" * len(stale))
@@ -181,7 +186,7 @@ class RoutineManager:
                     f"DELETE FROM records WHERE kind='routine' AND id IN ({marks})", tuple(stale)
                 )
         if stale:
-            log.log(Text("routine.log.cleaned", count=len(stale), value=KEEP_FINISHED // DAY))
+            log.log(Text("routine.log.cleaned", count=len(stale), value=days))
         return len(stale)
 
     async def _fire(self, row: dict, stamp: float) -> None:
@@ -224,22 +229,33 @@ class RoutineManager:
         )
 
     async def tick(self) -> float:
-        rows = await self.store.with_status("routine", ("scheduled",), limit=10000)
-        scheduled = sorted(
-            (row["next_fire"], row["id"])
-            for row in rows
-            if row.get("next_fire") is not None and row["status"] == "scheduled"
+        batch = self.limits.routine_batch_size
+        # Reserve room for retries that are still backing off and one lookahead.
+        scheduled = await self.store.query(
+            "SELECT id, json_extract(data,'$.next_fire') AS fire FROM records "
+            "WHERE kind='routine' AND json_extract(data,'$.status')='scheduled' "
+            "AND fire IS NOT NULL ORDER BY fire,id LIMIT ?",
+            (batch + len(self.retries) + 1,),
         )
         stamp = now().timestamp()
         wake_at = stamp + 30
-        retries = {}
-        for fire, key in scheduled:
+        retries = {
+            (row["id"], row["fire"]): self.retries[(row["id"], row["fire"])]
+            for row in scheduled if (row["id"], row["fire"]) in self.retries
+        }
+        for record in scheduled:
+            fire, key = record["fire"], record["id"]
             if fire > stamp:
                 wake_at = min(wake_at, fire)
                 break
             occurrence = (key, fire)
             retry_at, backoff = self.retries.get(occurrence, (0.0, 0.0))
             if retry_at <= stamp:
+                if not batch:
+                    wake_at = stamp
+                    break
+                batch -= 1
+                retries.pop(occurrence, None)
                 try:
                     async with self.lock:
                         row = await self.store.get("routine", key)

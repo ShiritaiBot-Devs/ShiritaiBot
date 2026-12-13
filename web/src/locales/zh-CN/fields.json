@@ -1,4 +1,101 @@
 {
+  "runtimeLimits": {
+    "subagent_concurrency": {
+      "label": "子代理并发数",
+      "help": "原生和外部子代理共用运行名额。"
+    },
+    "subagent_capacity": {
+      "label": "子代理任务总数",
+      "help": "运行和排队的任务合计。到限后拒绝新任务。"
+    },
+    "session_queue": {
+      "label": "每会话排队消息数",
+      "help": "队列满时拒绝新消息。"
+    },
+    "tool_repeats": {
+      "label": "重复工具调用次数",
+      "help": "调用和结果连续相同达到该次数时，结束本轮。"
+    },
+    "goal_continuations": {
+      "label": "新目标自动续跑次数",
+      "help": "只影响新目标，可通过 /goal resume 追加。"
+    },
+    "tool_timeout_seconds": {
+      "label": "普通工具超时（秒）",
+      "help": "单独规定超时时间的工具沿用各自的设置。"
+    },
+    "routine_retention_days": {
+      "label": "已结束日程保留天数",
+      "help": "缩短会清理超期记录，未完成的待办保留。"
+    },
+    "routine_batch_size": {
+      "label": "每批检查的日程数",
+      "help": "按触发时间依次检查到期任务。"
+    },
+    "web_history": {
+      "label": "每次加载的历史消息数",
+      "help": "仅影响 Web 聊天记录的显示范围。"
+    },
+    "web_attachments": {
+      "label": "每条消息的附件数"
+    },
+    "web_attachment_mb": {
+      "label": "单个附件大小（MiB）"
+    },
+    "group_messages": {
+      "label": "每群缓存消息数",
+      "help": "按群和记忆库分别计数，下次写入时清理超量旧缓存。"
+    },
+    "short_term_days": {
+      "label": "短期记忆保留天数",
+      "help": "缩短保留期会清理超期摘要。"
+    },
+    "short_term_candidates": {
+      "label": "短期记忆候选数",
+      "help": "在最近更新的这些摘要中筛选匹配内容。"
+    },
+    "memory_search_results": {
+      "label": "长期记忆检索结果上限"
+    },
+    "knowledge_search_results": {
+      "label": "知识库检索结果上限"
+    },
+    "directory_entries": {
+      "label": "目录读取条目数"
+    },
+    "max_active_per_session": {
+      "label": "每会话监听数",
+      "help": "运行和暂停的监听都占用名额。"
+    },
+    "max_active_total": {
+      "label": "全局监听数",
+      "help": "运行和暂停的监听都占用名额。"
+    },
+    "concurrency": {
+      "label": "监听并发数",
+      "help": "监听采样与试跑共用，范围 1 至 100。"
+    },
+    "max_errors": {
+      "label": "连续失败次数",
+      "help": "达到该次数后停止自动检查。"
+    },
+    "max_l2_calls_per_day": {
+      "label": "每个监听每日模型判断次数",
+      "help": "填 0 停用二级模型判断。"
+    },
+    "script_timeout_ms": {
+      "label": "脚本超时（毫秒）",
+      "help": "范围 1 至 5,000 毫秒。"
+    },
+    "script_max_steps": {
+      "label": "脚本执行步数",
+      "help": "范围 1 至 100,000 步。"
+    },
+    "max_state_bytes": {
+      "label": "状态大小（字节）",
+      "help": "序列化后的大小，范围 2 至 131,072 字节。"
+    }
+  },
   "provider": {
     "id": {
       "label": "提供商名称",
@@ -231,6 +328,10 @@
     "qqGroupManagement": {
       "label": "群管理",
       "help": "有 QQ 平台授权后开启，用于接收入群申请和调用群管理接口。"
+    },
+    "qqGroupReplyLimit": {
+      "label": "每条群消息的被动回复上限",
+      "help": "收到群消息后 1 小时内可被动回复，长消息分段后逐条计数。仅在 QQ 已授予相应额度时选择 50。"
     },
     "qqMarkdown": {
       "label": "单聊原生 Markdown"

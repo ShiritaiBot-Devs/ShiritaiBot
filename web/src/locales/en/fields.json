@@ -1,4 +1,101 @@
 {
+  "runtimeLimits": {
+    "subagent_concurrency": {
+      "label": "Concurrent subagents",
+      "help": "Native and external subagents share these slots."
+    },
+    "subagent_capacity": {
+      "label": "Subagent capacity",
+      "help": "Running and queued tasks combined. New requests are rejected at capacity."
+    },
+    "session_queue": {
+      "label": "Queued messages per session",
+      "help": "New messages are rejected when the queue is full."
+    },
+    "tool_repeats": {
+      "label": "Repeated tool calls",
+      "help": "End the turn after this many identical calls and results in a row."
+    },
+    "goal_continuations": {
+      "label": "Continuations per new goal",
+      "help": "Only affects new goals. Use /goal resume to add continuations."
+    },
+    "tool_timeout_seconds": {
+      "label": "Default tool timeout (s)",
+      "help": "Tools with a specific timeout keep their own value."
+    },
+    "routine_retention_days": {
+      "label": "Finished routine retention (days)",
+      "help": "Shortening this can delete older records. Open to-dos are kept."
+    },
+    "routine_batch_size": {
+      "label": "Scheduled items per batch",
+      "help": "Due items are checked in order of scheduled time."
+    },
+    "web_history": {
+      "label": "History messages per load",
+      "help": "Only affects visible Web chat history."
+    },
+    "web_attachments": {
+      "label": "Attachments per message"
+    },
+    "web_attachment_mb": {
+      "label": "Size per attachment (MiB)"
+    },
+    "group_messages": {
+      "label": "Cached messages per group",
+      "help": "Each group and memory bank has a separate cache. The next write removes older entries beyond this limit."
+    },
+    "short_term_days": {
+      "label": "Short-term memory retention (days)",
+      "help": "Shorter retention can delete older summaries."
+    },
+    "short_term_candidates": {
+      "label": "Short-term memory candidates",
+      "help": "Search this many recently updated summaries."
+    },
+    "memory_search_results": {
+      "label": "Memory search result limit"
+    },
+    "knowledge_search_results": {
+      "label": "Knowledge search result limit"
+    },
+    "directory_entries": {
+      "label": "Entries per directory read"
+    },
+    "max_active_per_session": {
+      "label": "Watches per session",
+      "help": "Active and paused watches both count."
+    },
+    "max_active_total": {
+      "label": "Total watches",
+      "help": "Active and paused watches both count."
+    },
+    "concurrency": {
+      "label": "Concurrent watch checks",
+      "help": "Shared by sampling and test runs. Range 1 to 100."
+    },
+    "max_errors": {
+      "label": "Consecutive failures",
+      "help": "Stop automatic checks after this many failures."
+    },
+    "max_l2_calls_per_day": {
+      "label": "Model decisions per watch per day",
+      "help": "Set to 0 to disable second-stage model decisions."
+    },
+    "script_timeout_ms": {
+      "label": "Script timeout (ms)",
+      "help": "Range 1 to 5,000 ms."
+    },
+    "script_max_steps": {
+      "label": "Script steps",
+      "help": "Range 1 to 100,000 steps."
+    },
+    "max_state_bytes": {
+      "label": "State size (bytes)",
+      "help": "Serialized size from 2 to 131,072 bytes."
+    }
+  },
   "provider": {
     "id": {
       "label": "Provider name",
@@ -231,6 +328,10 @@
     "qqGroupManagement": {
       "label": "Group management",
       "help": "Enable once QQ grants access to group management and join request events."
+    },
+    "qqGroupReplyLimit": {
+      "label": "Replies per group message",
+      "help": "Each group message opens a one-hour reply window. Use 50 only if QQ has granted that quota. Each part of a long reply counts separately."
     },
     "qqMarkdown": {
       "label": "Native Markdown in private chats"

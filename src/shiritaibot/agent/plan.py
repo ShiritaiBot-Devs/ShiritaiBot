@@ -11,7 +11,6 @@ PLAN_STATUSES = {
 }
 PLAN_SCHEMA = {
     "type": "array",
-    "maxItems": 30,
     "items": {
         "type": "object",
         "properties": {
@@ -66,9 +65,7 @@ def attach_notes(history: list[dict], notes: list[str], sent_tail: dict | None) 
 
 async def update_plan(store, ctx, steps):
     old = {step["id"]: step["status"] for step in await read_plan(store, ctx.session, ctx.memory_profile)}
-    if len({step["id"] for step in steps}) != len(steps) or sum(
-        step["status"] == "in_progress" for step in steps
-    ) > 1:
+    if len({step["id"] for step in steps}) != len(steps):
         raise PublicError("agent.execution.planInvalid")
     for step in steps:
         previous = old.get(step["id"])

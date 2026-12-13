@@ -277,7 +277,7 @@ class DirectChats:
     async def user_routines(self, user_id: str, statuses: tuple[str, ...]) -> list[dict]:
         rows = await self.store.query(
             "SELECT r.data FROM records r JOIN chat_sessions s ON s.id=r.scope "
-            "WHERE r.kind='routine' AND s.user_id=? "
+            "WHERE r.kind='routine' AND s.user_id=? AND s.deleted=0 "
             "AND json_extract(r.data,'$.status') IN (SELECT value FROM json_each(?)) "
             "ORDER BY r.updated DESC", (user_id, json.dumps(statuses)),
         )

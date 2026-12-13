@@ -1,4 +1,20 @@
 {
+  "limits": {
+    "tasks": "任务",
+    "chat": "聊天",
+    "retrieval": "检索",
+    "watch": "监听",
+    "execution": "执行与工具",
+    "agents": "子代理",
+    "routines": "日程调度",
+    "web": "Web 聊天",
+    "group": "群聊缓存",
+    "memory": "记忆",
+    "files": "知识库与目录",
+    "sampling": "监听与判断",
+    "script": "脚本",
+    "retention": "缩短保留期或调低缓存条数会清理超出范围的旧记录。"
+  },
   "transfer": {
     "title": "配置迁移",
     "export": "导出配置",

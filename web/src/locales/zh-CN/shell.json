@@ -138,6 +138,7 @@
     "library": "资料库",
     "monitor": "运行监控",
     "general": "通用",
+    "limits": "运行限制",
     "models": "模型与路由",
     "users": "用户",
     "channels": "通道连接",
@@ -175,6 +176,7 @@
     "advanced": "高级",
     "intro": {
       "general": "设置语言、桌面行为与运行参数。",
+      "limits": "设置任务、聊天、检索与监听的运行限制。",
       "appearance": "选择工作台配色。",
       "persona": "调整助手的身份、对话风格与主动行为。",
       "models": "管理提供商、模型与任务路由。",

@@ -12,8 +12,6 @@ from fastapi import HTTPException, Request
 from shiritaibot.core import session_dir, uid
 from shiritaibot.i18n import t
 
-MAX_UPLOAD = 250 * 1024 * 1024
-
 
 def workspace_suggestions(path: Path) -> list[str]:
     for missing in (path, *path.parents):
@@ -41,7 +39,7 @@ async def workspace_for(store, home: Path, session: str) -> Path:
     return Path(selection["path"]) if selection else session_dir(home, "workspaces", session)
 
 
-async def upload_attachment(request: Request, workspace: Path, name: str) -> dict:
+async def upload_attachment(request: Request, workspace: Path, name: str, limit_mb: int) -> dict:
     key = uid()
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")[:120].rstrip(" .")
     if not name or PureWindowsPath(name).is_reserved():
@@ -67,8 +65,8 @@ async def upload_attachment(request: Request, workspace: Path, name: str) -> dic
         try:
             async for chunk in request.stream():
                 size += len(chunk)
-                if size > MAX_UPLOAD:
-                    raise HTTPException(413, t("web.chatUploadTooLarge"))
+                if size > limit_mb * 1024 * 1024:
+                    raise HTTPException(413, t("web.chatUploadTooLarge", limit=limit_mb))
                 await asyncio.to_thread(stream.write, chunk)
         finally:
             await asyncio.to_thread(stream.close)

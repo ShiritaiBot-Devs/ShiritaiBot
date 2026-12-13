@@ -1,5 +1,6 @@
 import i18n, { LOCALES, tx } from "../../i18n";
 import { settingsGroups } from "../../router/workspaceNavigation";
+import { limitSections, limitTabs } from "./limitFields";
 
 const domains: Record<string, string[]> = {
   general: ["basicSettings"],
@@ -27,6 +28,20 @@ const domains: Record<string, string[]> = {
   search: ["webSearch", "webSearchProvider"],
 };
 const extraFields: Record<string, string[]> = {
+  users: [
+    "adapters:dm.autoBank",
+    "adapters:dm.personalMemory",
+    "adapters:dm.allowedModels",
+    "adapters:dm.allowGoal",
+    "adapters:dm.publicPersonas",
+    "adapters:dm.quotaTitle",
+    "adapters:dm.limits.max_sessions",
+    "adapters:dm.limits.max_routines",
+    "adapters:dm.limits.max_concurrent_turns",
+    "adapters:dm.limits.max_requests_per_minute",
+    "adapters:dm.limits.max_requests_per_day",
+    "adapters:dm.limits.max_tokens_per_day",
+  ],
   general: [
     "common:language.label",
     "settings:language.botLabel",
@@ -87,6 +102,24 @@ export function settingsIndex(): SettingResult[] {
           words("shell:workspace.intro." + id),
       },
     ];
+    if (id === "limits") {
+      for (const tab of limitTabs) {
+        for (const field of Object.values(limitSections[tab]).flat()) {
+          results.push({
+            id,
+            path,
+            field: field.label,
+            tab,
+            label: tx(field.label),
+            keywords: [
+              field.key,
+              words(field.label),
+              words("settings:limits." + tab),
+            ].join(" "),
+          });
+        }
+      }
+    }
     for (const field of extraFields[id] ?? []) {
       results.push({
         id,

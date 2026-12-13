@@ -1,6 +1,6 @@
 {
   "update_plan": {
-    "description": "全量更新当前会话的任务清单。提交完整步骤数组，保持 ID 稳定，且最多一项为进行中。active_form 描述该步骤执行时显示的文字。"
+    "description": "全量更新当前会话的任务清单。提交完整步骤数组，保持 ID 唯一且稳定。可将多个并行步骤标记为进行中。active_form 描述该步骤执行时显示的文字。"
   },
   "weekdays": {
     "0": "周一",
@@ -39,7 +39,7 @@
     "description": "删除当前会话的一条待办、日程、课程、提醒或定时任务（id 来自 routine_list），删除后不可恢复，也不会再提醒；只想标记完成时不要删除。"
   },
   "proactive_recall": {
-    "description": "查询短期记忆：最近 7 天 Main / Proactive Loop 的模型压缩摘要，包括请求、事件、工具结果、最终答复和未完成事项；可按关键词过滤"
+    "description": "查询最近 {value} 天 Main / Proactive Loop 的短期记忆摘要，包括请求、事件、工具结果、最终答复和未完成事项，可按关键词过滤"
   },
   "group_context_query": {
     "description": "查询当前群的近期聊天记录（包括未 @ 你的消息），按时间正序返回。可按关键词过滤，用 next_before_seq 作为 before_seq 向前翻页。"

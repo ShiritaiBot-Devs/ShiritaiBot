@@ -12,7 +12,7 @@ import enum
 import inspect
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 HANDLERS = "__shiritai_handlers__"
 FILTERS = "__shiritai_filters__"
@@ -169,7 +169,7 @@ class _Hook:
         description: str | None = None,
         parameters: dict | None = None,
         chat: bool = False,
-        timeout: int = 60,
+        timeout: int | Literal["default"] = "default",
         read_only: bool = False,
         tier: str = "deferred",
         visibility: str = "any",

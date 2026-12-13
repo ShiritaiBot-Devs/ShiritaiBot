@@ -1,6 +1,6 @@
 {
   "update_plan": {
-    "description": "Replace the current session's task plan. Send the full step list with stable IDs and at most one in-progress step. Use present-progressive wording for active_form."
+    "description": "Replace the current session's task plan. Send the full step list with unique, stable IDs. Multiple parallel steps may be in progress. Use present-progressive wording for active_form."
   },
   "weekdays": {
     "0": "Monday",
@@ -39,7 +39,7 @@
     "description": "Delete one to-do, event, class, reminder, or scheduled task in this session (id from routine_list). This can't be undone and it won't remind again; to just mark it done, don't delete it."
   },
   "proactive_recall": {
-    "description": "Query short-term memory: the model's compressed summaries of the last 7 days of the Main and Proactive Loops, including requests, events, tool results, final answers, and unfinished items. Can filter by keywords."
+    "description": "Search short-term memory for the last {value} days of Main and Proactive Loop summaries, including requests, events, tool results, final answers, and unfinished items. Can filter by keywords."
   },
   "group_context_query": {
     "description": "Query the current group's recent messages (including ones that don't @ you), oldest first. Filter by keywords; page back by passing next_before_seq as before_seq."

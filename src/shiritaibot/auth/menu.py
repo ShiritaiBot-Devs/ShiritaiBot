@@ -19,7 +19,6 @@ WINDOW = 2.0
 REASON_BUDGET = 2.0
 QUICK_SECONDS = 300
 GOAL_LEASE_SECONDS = 900
-PAGE_SIZE = 5
 RISK_LABELS = {level: f"approvals.risk.{level}" for level in ("safe", "normal", "sensitive", "dangerous")}
 RISK_ORDER = {"dangerous": 0, "sensitive": 1, "normal": 2, "safe": 3}
 SHORT_CMD_LIMIT = 140
@@ -282,9 +281,12 @@ class _ChatMenu:
 
     def _parse_reply(self, text: str) -> tuple[int, str] | None:
         match = re.fullmatch(
-            r"([1-9]\d?)(?:(?:\s+|[:：,，]\s*)(.+))?", text.strip(), re.S
+            r"([1-9]\d*)(?:(?:\s+|[:：,，]\s*)(.+))?", text.strip(), re.S
         )  # i18n: ok
-        if not match:
+        if not match or self.batch is None:
+            return None
+        # Reject impossible option numbers before converting arbitrary-length user input.
+        if len(match.group(1)) > len(str(2 * len(self.batch.requests) + 1)):
             return None
         return int(match.group(1)), (match.group(2) or "").strip()
 
@@ -346,8 +348,11 @@ class _ChatMenu:
         if parsed is None or batch is None or not batch.shown:
             return False
         number, feedback = parsed
+        shown, stage = batch.shown, batch.stage
         async with self.refresh_lock:
-            if self.batch is not batch or not self._current() or not self._valid(number, feedback):
+            if self.batch is not batch or batch.shown != shown or batch.stage != stage:
+                return False
+            if not self._current() or not self._valid(number, feedback):
                 return False
             remaining = await self._sync()
             if not self._current():
@@ -599,16 +604,9 @@ class _ChatMenu:
 
     async def _finish(self) -> None:
         self.batch = None
-        while self.queue and self._current():
-            live = []
-            while self.queue and len(live) < PAGE_SIZE:
-                req = self.queue.pop(0)
-                if await self._is_pending(req):
-                    live.append(req)
-            if live:
-                await self._open(live)
-                if self.batch:
-                    return
+        if self.queue and self._current():
+            requests, self.queue = self.queue, []
+            await self._open(requests)
 
     async def _resolve(
         self, req: Request, allow: bool, approver: Context | None, *, feedback: str = ""

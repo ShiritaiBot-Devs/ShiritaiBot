@@ -131,18 +131,22 @@ class TurnExecution:
             raise TurnLimit("steps")
         self.steps += 1
 
+    @property
+    def repeat_limit_reached(self) -> bool:
+        return self.repeat_count >= self.cfg.limits.tool_repeats
+
     def observe_result(self, function, output):
         signature = fingerprint([function, output])
         self.repeat_count = self.repeat_count + 1 if signature == self.last_repeat else 1
         self.last_repeat = signature
-        if self.repeat_count == 3:
+        if self.repeat_count == min(3, self.cfg.limits.tool_repeats - 1) and self.repeat_count > 1:
             try:
                 value = json.loads(output)
             except ValueError:
                 value = output
             if not isinstance(value, dict):
                 value = {"output": value}
-            return canonical({**value, "warning": t("agent.execution.repeat")})
+            return canonical({**value, "warning": t("agent.execution.repeat", count=self.repeat_count)})
         return output
 
     async def reduce(self, history, start, anchors, checkpoint, *, window=None):

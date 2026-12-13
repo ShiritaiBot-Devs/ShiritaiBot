@@ -70,7 +70,8 @@
     "description": "启动长程目标，或用 status、pause、resume、clear 管理目标。",
     "unavailable": "当前会话身份无法管理这个目标。",
     "empty": "当前会话没有目标。",
-    "status": "{objective}\n{status} · 剩余 {steps} 步、{seconds} 秒、{tokens} token、{continuations} 次自动续跑。",
+    "status": "{objective}\n{status} · 剩余 {steps} 步、{seconds} 秒、{continuations} 次自动续跑，剩余 token {tokens}。",
+    "unlimited": "不限",
     "states": {
       "active": "执行中",
       "evaluating": "检查完成条件",

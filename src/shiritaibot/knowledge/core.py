@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import re
 from contextlib import suppress
 from pathlib import Path
@@ -329,9 +330,9 @@ class KnowledgeBase:
         ]
         if not document or not hits:
             return hits[:limit]
-        marks = ",".join("?" * len(hits))
         rows = await self.store.query(
-            f"SELECT id FROM kb_chunk WHERE document=? AND id IN ({marks})", (document, *hits)
+            "SELECT id FROM kb_chunk WHERE document=? AND id IN (SELECT value FROM json_each(?))",
+            (document, json.dumps(hits)),
         )
         kept = {row["id"] for row in rows}
         return [key for key in hits if key in kept][:limit]
@@ -339,8 +340,9 @@ class KnowledgeBase:
     async def search(self, query: str, limit: int = 5, document: str = "") -> list[dict]:
         """Reciprocal rank fusion of BM25 and cosine; either side alone still works."""
         scope = self.document_key(document) if document else 0
+        pool = max(POOL, limit)
         keyword, semantic = await asyncio.gather(
-            self.keyword_hits(query, scope, POOL), self.vector_hits(query, scope, POOL)
+            self.keyword_hits(query, scope, pool), self.vector_hits(query, scope, pool)
         )
         scores: dict[int, float] = {}
         for ranked in (keyword, semantic):
@@ -349,12 +351,11 @@ class KnowledgeBase:
         best = sorted(scores, key=lambda key: (-scores[key], key))[:limit]
         if not best:
             return []
-        marks = ",".join("?" * len(best))
         # Vectors may outlive their chunk for a moment; the join drops those.
         rows = await self.store.query(
             "SELECT c.id,c.document,c.seq,c.label,c.text,d.title FROM kb_chunk c "
-            f"JOIN kb_document d ON d.id=c.document WHERE c.id IN ({marks})",
-            tuple(best),
+            "JOIN kb_document d ON d.id=c.document WHERE c.id IN (SELECT value FROM json_each(?))",
+            (json.dumps(best),),
         )
         by_id = {row["id"]: row for row in rows}
         keyword_set, semantic_set = set(keyword), set(semantic)

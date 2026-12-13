@@ -20,7 +20,7 @@ from shiritaibot.meme.tools import meme_tools
 from shiritaibot.memory.history import HistoryIndex, message_text, query_words, snippet
 from shiritaibot.memory.times import minute
 from shiritaibot.memory.tools import memory_tools
-from shiritaibot.routine import FINISHED, KEEP_FINISHED, RoutineItem
+from shiritaibot.routine import FINISHED, RoutineItem
 from shiritaibot.skill.tools import skill_tools
 from shiritaibot.store import MEMORY_PROFILE_FILTER
 from shiritaibot.tools import TEXT, schema
@@ -34,6 +34,7 @@ from shiritaibot.watch.tools import watch_tools
 
 async def register_builtin(app) -> None:
     registry = app.registry
+    limits = app.config.value.limits
     services = Services(app)
     registry.remove_plugin("builtin")
 
@@ -404,7 +405,7 @@ async def register_builtin(app) -> None:
         ),
         Tool(
             "proactive_recall",
-            "tools.proactive_recall.description",
+            Text("tools.proactive_recall.description", value=limits.short_term_days),
             schema(
                 {
                     "query": {"type": "string", "maxLength": 200},
@@ -418,7 +419,7 @@ async def register_builtin(app) -> None:
         ),
         Tool(
             "routine_list",
-            Text("tools.routine_list.description", value=KEEP_FINISHED // 86400),
+            Text("tools.routine_list.description", value=limits.routine_retention_days),
             schema({"include_finished": {"type": "boolean"}}),
             routine_list,
             risk="safe",

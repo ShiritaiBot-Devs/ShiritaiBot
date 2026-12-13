@@ -1,0 +1,40 @@
+.dm-user-settings .settings-choice {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.dm-tier-picker {
+  padding-block: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dm-tier-limits {
+  display: grid;
+  column-gap: 28px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border);
+}
+
+.studio-page .dm-tier-limits .setting-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(42%, 118px));
+  gap: 8px;
+}
+
+.studio-page .dm-tier-limits .setting-row:nth-last-child(-n + 2) {
+  border-bottom: none;
+}
+
+.dm-tier-limits input {
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 630px) {
+  .dm-tier-limits {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .studio-page .dm-tier-limits .setting-row:not(:last-child) {
+    border-bottom: 1px solid var(--border);
+  }
+}

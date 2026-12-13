@@ -7,6 +7,7 @@ from typing import Any
 
 import aiosqlite
 
+from shiritaibot.config import RuntimeLimits
 from shiritaibot.core import EventBus, PublicError, canonical, now, session_dir, uid
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import Locale, Text, normalize, t
@@ -14,7 +15,7 @@ from shiritaibot.store.dm import DirectChats
 
 # Call sites log a readable line themselves; this keeps the raw activity kind for debugging.
 log = get_logger("chats.log.source")
-GROUP_MESSAGES_KEPT = 2000
+GROUP_MESSAGES_KEPT = RuntimeLimits().group_messages
 MEMORY_PROFILE_FILTER = "COALESCE(json_extract(data,'$._memory_profile'),'default')=?"
 FINISH_WEB_RECEIPTS = (
     "UPDATE records SET data=json_remove(json_set(data,'$.status',?),'$.payload'),updated=? "
@@ -91,11 +92,16 @@ def web_input_text(payload: dict, *, locale: Locale | None = None) -> str:
 
 
 class Store:
-    def __init__(self, home: Path, bus: EventBus):
+    def __init__(self, home: Path, bus: EventBus, *, config=None):
         self.home, self.bus = home, bus
+        self.config = config
         self.lock = asyncio.Lock()
         self.dm = DirectChats(self)
         self.db: aiosqlite.Connection
+
+    @property
+    def group_messages_kept(self) -> int:
+        return self.config.value.limits.group_messages if self.config else GROUP_MESSAGES_KEPT
 
     async def open(self, *, recover: bool = True) -> None:
         await asyncio.to_thread(self.home.mkdir, parents=True, exist_ok=True)
@@ -570,7 +576,7 @@ class Store:
                 await self.db.execute(
                     "DELETE FROM group_messages WHERE session=? AND seq<=(SELECT seq FROM group_messages "
                     "WHERE session=? ORDER BY seq DESC LIMIT 1 OFFSET ?)",
-                    (session, session, GROUP_MESSAGES_KEPT),
+                    (session, session, self.group_messages_kept),
                 )
                 await self.db.commit()
                 return seq
@@ -579,9 +585,11 @@ class Store:
                 raise
 
     async def group_messages_since(
-        self, session: str, after_seq: int, *, limit: int = GROUP_MESSAGES_KEPT,
+        self, session: str, after_seq: int, *, limit: int | None = None,
         through_seq: int = 0, memory_profile: str = "default",
     ) -> list[dict]:
+        if limit is None:
+            limit = self.group_messages_kept
         return await self.query(
             "SELECT seq,message_id,sender,name,text,triggered,created FROM group_messages "
             "WHERE session=? AND seq>? AND (?=0 OR seq<=?) ORDER BY seq LIMIT ?",

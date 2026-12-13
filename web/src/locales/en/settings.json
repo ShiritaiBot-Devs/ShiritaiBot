@@ -1,4 +1,20 @@
 {
+  "limits": {
+    "tasks": "Tasks",
+    "chat": "Chat",
+    "retrieval": "Retrieval",
+    "watch": "Watches",
+    "execution": "Execution and tools",
+    "agents": "Subagents",
+    "routines": "Scheduled items",
+    "web": "Web chat",
+    "group": "Group cache",
+    "memory": "Memory",
+    "files": "Knowledge and directories",
+    "sampling": "Watches and decisions",
+    "script": "Scripts",
+    "retention": "Shorter retention periods or smaller caches can delete older records."
+  },
   "transfer": {
     "title": "Configuration transfer",
     "export": "Export configuration",

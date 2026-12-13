@@ -218,7 +218,7 @@ STOP_MESSAGES = {"/stop", "/cancel", "停", "取消", "stop", "cancel"}  # i18n:
 class SessionActor:
     def __init__(self, runtime, session: str):
         self.runtime, self.session = runtime, session
-        self.queue: asyncio.Queue = asyncio.Queue(maxsize=20)
+        self.queue: asyncio.Queue = asyncio.Queue()
         self.steering: deque[tuple[Context, str]] = deque()
         self.buffered: list[tuple[Context, str]] = []
         self.ready: deque[list[tuple[Context, str]]] = deque()
@@ -302,11 +302,11 @@ class SessionActor:
             )
             self.wake.set()
             return "buffering"
-        try:
-            self.queue.put_nowait((ctx, text))
-        except asyncio.QueueFull:
+        # Apply the current limit to new submissions without discarding queued work on reload.
+        if self.queue.qsize() >= self.runtime.config.value.limits.session_queue:
             loop_logger(ctx).warning("agent.log.queueFull")
-            raise PublicError("agent.queueFull") from None
+            raise PublicError("agent.queueFull")
+        self.queue.put_nowait((ctx, text))
         self.wake.set()
         return "queued"
 
@@ -911,7 +911,7 @@ class AgentRuntime:
             context_session=execution_session if actor is not None else "",
             steps=remaining(attempt.goal, "steps") if attempt else None,
             seconds=remaining(attempt.goal, "seconds") if attempt else None,
-            exhausted=(lambda: not remaining(attempt.goal, "tokens")) if attempt else None,
+            exhausted=(lambda: remaining(attempt.goal, "tokens") == 0) if attempt else None,
         )
         history: list[dict] = []
         current_start = 0
@@ -1483,7 +1483,7 @@ class AgentRuntime:
                         if stream:
                             self.store.bus.emit({"kind": "chat_history", "session": ctx.session})
                         history.append(result)
-                        if execution.repeat_count >= 5:
+                        if execution.repeat_limit_reached:
                             raise TurnLimit("repeat")
                     if report is not None:
                         log.log(

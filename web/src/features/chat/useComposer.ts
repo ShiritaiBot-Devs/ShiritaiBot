@@ -179,11 +179,20 @@ export function useComposer({
     setUploading(true);
     try {
       await act(async () => {
-        if (attachments.length + files.length > 20)
-          throw new Error(i18n.t("composer:attachmentCount"));
+        const limits = (config.data ?? (await client.config())).limits;
+        if (attachments.length + files.length > limits.web_attachments)
+          throw new Error(
+            i18n.t("composer:attachmentCount", {
+              limit: limits.web_attachments,
+            }),
+          );
         for (const file of files) {
-          if (file.size > 250 * 1024 * 1024)
-            throw new Error(i18n.t("composer:attachmentSize"));
+          if (file.size > limits.web_attachment_mb * 1024 * 1024)
+            throw new Error(
+              i18n.t("composer:attachmentSize", {
+                limit: limits.web_attachment_mb,
+              }),
+            );
           const item = await client.uploadChatAttachment(session, file);
           setAttachments((items) => [...items, item]);
         }

@@ -1545,6 +1545,9 @@ class MemoryManager:
             return page(rows, limit, offset)
         fact_dates, date_args = date_filter("as_of", bounds)
         event_dates, _ = date_filter("occurred_at", bounds)
+        # Grow each candidate pool for larger searches without shrinking the
+        # set used to rank and deduplicate small searches.
+        pool = max(50, limit)
         ranked: dict[str, float] = {}
 
         def add(refs: list[str]) -> None:
@@ -1556,8 +1559,8 @@ class MemoryManager:
             add(
                 [
                     ref("e", key),
-                    *await self.card_facts(key, 50, bounds=bounds),
-                    *await self.entity_events([key], 50, bounds=bounds),
+                    *await self.card_facts(key, pool, bounds=bounds),
+                    *await self.entity_events([key], pool, bounds=bounds),
                 ]
             )
             if include_history:
@@ -1569,39 +1572,42 @@ class MemoryManager:
         if query:
             linked = self.link(query)
             add([ref("e", e) for e in linked])
-            add(await self.entity_events(linked, 20, bounds=bounds))
+            semantic_pool = max(20, limit)
+            add(await self.entity_events(linked, semantic_pool, bounds=bounds))
             candidates = dated_refs(bounds, kind, include_history) if bounds != (None, None) else None
             words = keywords(await self.tokens(query))
-            add([key for key, _ in await self.bm25(words, candidates=candidates)])
+            add([key for key, _ in await self.bm25(words, max(30, limit), candidates=candidates)])
+            allowed = None
             if candidates is not None and self.vectors.key() is not None:
                 allowed = {row["ref"] for row in await self.rows(*candidates)}
-                vectors = await self.vectors.search(query, allowed=allowed)
-            else:
-                vectors = await self.vectors.search(query)
+            vectors = await self.vectors.search(query, limit=semantic_pool, allowed=allowed)
             add([key for key, score in vectors if score >= 0.3])
             if include_history:
                 pattern = f"%{query.strip()}%"
                 for prefix, dates in (("f", fact_dates), ("v", event_dates)):
                     rows = await self.rows(
                         f"SELECT id FROM {TABLES[prefix]} WHERE status IN ('superseded','archived') "
-                        f"AND content LIKE ?{dates} ORDER BY updated DESC LIMIT 20",
-                        (pattern, *date_args),
+                        f"AND content LIKE ?{dates} ORDER BY updated DESC LIMIT ?",
+                        (pattern, *date_args, semantic_pool),
                     )
                     add([ref(prefix, r["id"]) for r in rows])
         if not entity and not query:
             rows = await self.rows(
                 f"SELECT id FROM mem_event WHERE status='active'{event_dates} "
-                "ORDER BY COALESCE(occurred_at,created) DESC LIMIT 50",
-                date_args,
+                "ORDER BY COALESCE(occurred_at,created) DESC LIMIT ?",
+                (*date_args, pool),
             )
             add([ref("v", r["id"]) for r in rows])
             rows = await self.rows(
                 f"SELECT id FROM mem_fact WHERE status IN ('active','conflicted'){fact_dates} "
-                "ORDER BY as_of DESC LIMIT 50",
-                date_args,
+                "ORDER BY as_of DESC LIMIT ?",
+                (*date_args, pool),
             )
             add([ref("f", r["id"]) for r in rows])
-        items = await self.load(sorted(ranked, key=lambda k: -ranked[k]))
+        refs = sorted(ranked, key=lambda k: -ranked[k])
+        items = {}
+        for start in range(0, len(refs), 200):
+            items.update(await self.load(refs[start : start + 200]))
         results = []
         listed_facts: set[str] = set()
         for item in items.values():

@@ -20,6 +20,7 @@ import {
   SecuritySettings,
 } from "../features/settings/GeneralSettings";
 import { SearchSettings } from "../features/settings/SearchSettings";
+import { LimitSettings } from "../features/settings/LimitSettings";
 import { PersonaSettings } from "../features/settings/persona/PersonaSettings";
 import { SkillSettings } from "../features/settings/SkillSettings";
 import type { Action } from "../pages/common";
@@ -131,6 +132,8 @@ export function WorkspacePage({
         />
       );
     case "settings":
+      if (route.path === "settings/limits")
+        return <LimitSettings {...configProps} />;
       if (route.path === "settings/persona")
         return <PersonaSettings {...configProps} />;
       if (route.path === "settings/search")

@@ -1161,7 +1161,28 @@ class DmAccessConfig(Model):
     welcome_message: str = Field(default="", max_length=2000)
 
 
+class RuntimeLimits(Model):
+    subagent_concurrency: int = Field(default=3, ge=1)
+    subagent_capacity: int = Field(default=20, ge=1)
+    session_queue: int = Field(default=20, ge=1)
+    tool_repeats: int = Field(default=5, ge=1)
+    goal_continuations: int = Field(default=8, ge=1)
+    tool_timeout_seconds: int = Field(default=60, ge=1)
+    routine_retention_days: int = Field(default=30, ge=1)
+    routine_batch_size: int = Field(default=10000, ge=1)
+    web_history: int = Field(default=200, ge=1)
+    web_attachments: int = Field(default=20, ge=1)
+    web_attachment_mb: int = Field(default=250, ge=1)
+    group_messages: int = Field(default=2000, ge=1)
+    short_term_days: int = Field(default=7, ge=1)
+    short_term_candidates: int = Field(default=200, ge=1)
+    memory_search_results: int = Field(default=50, ge=1)
+    knowledge_search_results: int = Field(default=20, ge=1)
+    directory_entries: int = Field(default=100, ge=1)
+
+
 class Settings(Model):
+    limits: RuntimeLimits = Field(default_factory=RuntimeLimits)
     providers: list[ProviderConfig] = Field(default_factory=list)
     models: list[ModelConfig] = Field(default_factory=list)
     # chat: Chat 默认；agent: Agent Work（长程任务，含 Main/Proactive Loop）；

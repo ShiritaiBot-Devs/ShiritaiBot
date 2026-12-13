@@ -368,6 +368,13 @@ export function adapterFields(
         help: "fields:adapter.qqGroupManagement.help",
       },
       {
+        key: "qq_group_reply_limit",
+        label: "fields:adapter.qqGroupReplyLimit.label",
+        kind: "select",
+        options: ["5", "50"],
+        help: "fields:adapter.qqGroupReplyLimit.help",
+      },
+      {
         key: "qq_markdown",
         label: "fields:adapter.qqMarkdown.label",
         kind: "boolean",
@@ -1493,6 +1500,7 @@ export function createAdapter(
     enabled: false,
     type,
     qq_transport: type === "qq_official" ? "websocket" : undefined,
+    qq_group_reply_limit: type === "qq_official" ? 5 : undefined,
     url: "ws://127.0.0.1:3001",
     token: "",
     self_id: "",

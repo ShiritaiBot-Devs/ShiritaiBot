@@ -167,5 +167,5 @@ class NativeRunner:
                     "content": execution.observe_result(fn, output),
                 })
                 await checkpoint()
-                if execution.repeat_count >= 5:
+                if execution.repeat_limit_reached:
                     raise TurnLimit("repeat")

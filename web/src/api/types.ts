@@ -99,6 +99,7 @@ export interface AdapterConfig extends Instance {
   qq_sandbox?: boolean;
   qq_transport?: "websocket" | "webhook";
   qq_group_management?: boolean;
+  qq_group_reply_limit?: 5 | 50;
   qq_markdown?: boolean;
   qq_input_notify?: boolean;
   qq_stream?: boolean;
@@ -300,6 +301,7 @@ export interface MemoryProfile extends MemoryProfileConfig {
 }
 
 export interface MemoryConfig {
+  auto_provision_user_bank: boolean;
   profiles: Record<string, MemoryProfileConfig>;
   sessions: Record<string, string>;
   inject: boolean;
@@ -671,7 +673,44 @@ export interface DirectUser {
   }[];
 }
 
+export interface RuntimeLimits {
+  subagent_concurrency: number;
+  subagent_capacity: number;
+  session_queue: number;
+  tool_repeats: number;
+  goal_continuations: number;
+  tool_timeout_seconds: number;
+  routine_retention_days: number;
+  routine_batch_size: number;
+  web_history: number;
+  web_attachments: number;
+  web_attachment_mb: number;
+  group_messages: number;
+  short_term_days: number;
+  short_term_candidates: number;
+  memory_search_results: number;
+  knowledge_search_results: number;
+  directory_entries: number;
+}
+
+export interface WatchConfig {
+  enabled: boolean;
+  max_active_per_session: number;
+  max_active_total: number;
+  concurrency: number;
+  max_errors: number;
+  max_l2_calls_per_day: number;
+  script_timeout_ms: number;
+  script_max_steps: number;
+  max_state_bytes: number;
+  tool_min_intervals: Record<string, number>;
+  allow_private_http: boolean;
+}
+
 export interface Settings {
+  limits: RuntimeLimits;
+  watch: WatchConfig;
+  public_personas: string[];
   providers: ProviderConfig[];
   models: ModelConfig[];
   routes: Record<string, string[]>;

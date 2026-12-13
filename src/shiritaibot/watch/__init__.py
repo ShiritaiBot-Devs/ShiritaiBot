@@ -9,7 +9,7 @@ import json
 import secrets
 import unicodedata
 from collections import OrderedDict
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from weakref import WeakValueDictionary
@@ -78,9 +78,10 @@ class WatchManager:
         self.probes = ProbeRegistry(app)
         self.quota_lock = asyncio.Lock()
         self.locks = WeakValueDictionary()
-        self.slots = asyncio.Semaphore(self.cfg.concurrency)
+        self.slot_changed = asyncio.Condition()
+        self.sampling = 0
         self.wake = asyncio.Event()
-        self.incoming = asyncio.Queue(maxsize=1024)
+        self.incoming = asyncio.Queue()
         self.live_samples = OrderedDict()
 
     @property
@@ -247,6 +248,23 @@ class WatchManager:
             "next_check": None,
         }
 
+    async def reconfigured(self):
+        async with self.slot_changed:
+            self.slot_changed.notify_all()
+        self.wake.set()
+
+    @asynccontextmanager
+    async def slot(self):
+        async with self.slot_changed:
+            await self.slot_changed.wait_for(lambda: self.sampling < self.cfg.concurrency)
+            self.sampling += 1
+        try:
+            yield
+        finally:
+            async with self.slot_changed:
+                self.sampling -= 1
+                self.slot_changed.notify()
+
     async def capacity(self, ctx):
         rows = await self.store.with_status("watch", ("active", "paused"), limit=-1)
         if (
@@ -271,7 +289,7 @@ class WatchManager:
                 await self.save(row)
             # Subscribe (persist) first; push and snapshot then share the same lock and receipt.
             if row["next_check"] is not None:
-                async with self.slots:
+                async with self.slot():
                     await self.sample(row, ctx)
         self.wake.set()
         return {"watch_id": row["id"], **self.public(row), **({"webhook_url": url} if url else {})}
@@ -409,7 +427,7 @@ class WatchManager:
             raise ValueError("replay requires sample data")
         approval = await self.authorize(item, ctx) if mode == "live" else None
         row = stored if stored is not None else self.initial(item, ctx, approval, workspace)
-        async with self.slots:
+        async with self.slot():
             if mode == "replay":
                 if (
                     default_triggered is None
@@ -680,7 +698,7 @@ class WatchManager:
                         await self.capacity(ctx)
                     await self.save(row)
                 if row["status"] == "active" and row["needs_baseline"] and resample:
-                    async with self.slots:
+                    async with self.slot():
                         await self.sample(row, ctx)
                 self.wake.set()
                 result = self.public(row)
@@ -744,7 +762,7 @@ class WatchManager:
                 if token is not None:
                     raise ValueError("watch is backing off")
                 return self.public(row)
-            async with self.slots:
+            async with self.slot():
                 await self.sample(row, self.ctx(row), obs, request_id)
             return self.public(row)
 
@@ -766,12 +784,7 @@ class WatchManager:
 
     def enqueue(self, data, scope):
         if self.cfg.enabled:
-            try:
-                self.incoming.put_nowait((data, scope))
-            except asyncio.QueueFull:
-                from shiritaibot.core.logs import get_logger
-
-                get_logger("watch").warning("watch.queueFull")
+            self.incoming.put_nowait((data, scope))
 
     async def consume(self):
         while True:

@@ -7,6 +7,7 @@ from itertools import islice
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
+from shiritaibot.config import RuntimeLimits
 from shiritaibot.core import (
     ApprovalDenied,
     Context,
@@ -103,7 +104,12 @@ class ToolRegistry:
                 return canonical({"error": t("tools.schemaInvalid") + "\n".join(details)})
             with record_usage_for(ctx.session):
                 ctx = await self.permissions.authorize(ctx, tool, args, watch_grant=watch_grant)
-                async with asyncio.timeout(tool.timeout):
+                timeout = tool.timeout
+                if timeout == "default":
+                    config = getattr(self.permissions, "config", None)
+                    limits = config.value.limits if config else RuntimeLimits()
+                    timeout = limits.tool_timeout_seconds
+                async with asyncio.timeout(timeout):
                     try:
                         value = await tool.handler(ctx, args)
                     except InteractionRequired as request:

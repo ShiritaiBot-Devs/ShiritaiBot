@@ -5,7 +5,6 @@
   "triggered": "Watch condition matched.",
   "failed": "The watch stopped after repeated errors. Report the reason.",
   "budget": "Daily semantic check budget exhausted.",
-  "queueFull": "Watch ingress queue is full.",
   "toolResultLimit": "Tool output exceeds 1 MiB. Narrow the query.",
   "tools": {
     "probes": "List probe schemas, read-only tools and minimum polling intervals.",
