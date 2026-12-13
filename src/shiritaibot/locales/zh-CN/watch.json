@@ -13,7 +13,7 @@
     "test": "试跑 check(data,state)。用 live 采样，或用 data 离线回放。use_last_observation 可回放最近一次 live 试跑，附监听 id 则回放该监听的采样。可传 state 覆盖采样前状态。",
     "create": "条件满足时回报到当前会话。先 watch_test，纯时间提醒用 routine_create。",
     "list": "列出当前会话的监听与最近一次成功检查。",
-    "update": "修改监听定义、暂停或恢复。修改命令需要重新审批。",
+    "update": "修改监听定义、暂停或恢复。修改命令会重新授权，完全放行时免审。",
     "delete": "取消本会话的监听。"
   }
 }

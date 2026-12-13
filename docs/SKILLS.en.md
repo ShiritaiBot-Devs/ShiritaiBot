@@ -14,7 +14,7 @@ Code: `src/shiritaibot/skill/`. Built-in Skills: `src/shiritaibot/skill/builtin/
 2. When a task matches a Skill, the model calls `skill_read` to read its SKILL.md, then follows the instructions.
 3. Other files referenced by SKILL.md are read with `skill_read(path=...)` as needed.
 
-The Skill list is only injected when the tool list includes `skill_read`. Chat mode has no Skill tools and gets no list. For built-in ShiritaiBot subagents, `native_skills` can scope which Skills that subagent can see and read.
+The Skill list is only injected when the tool list includes `skill_read`. Chat mode has no Skill tools and gets no list. Full access lets built-in subagents use all enabled Skills. Under ordinary policies, `native_skills` can scope which Skills that subagent can see and read.
 
 ## Languages
 

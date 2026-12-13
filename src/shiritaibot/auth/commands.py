@@ -1,0 +1,69 @@
+"""命令菜单与实际分发共用同一组会话、角色及工具权限。"""
+
+from __future__ import annotations
+
+from shiritaibot.core import Context, PublicError
+
+DM_COMMANDS = {"sessions", "switch", "rename", "archive", "delete"}
+PRIVATE_COMMANDS = {"tasks", "memory", "grants"}
+CONTEXT_COMMANDS = {"new", "clear", "compact"}
+COMMAND_TOOLS = {"memory": "memory_search", "tasks": "subagent_list"}
+
+
+def can_manage_context(ctx: Context) -> bool:
+    return not ctx.background and (ctx.access.account or (not ctx.group and ctx.channel.startswith("private:")))
+
+
+def can_manage_dm(ctx: Context) -> bool:
+    return bool(ctx.user_id and not ctx.group and not ctx.background and ctx.channel.startswith("private:"))
+
+
+def permitted_command(ctx: Context, name: str, settings) -> bool:
+    # 会话管理命令需要实际存在的私聊线程，其余命令复用工具授权。
+    if ctx.full_access and not ctx.background and name not in DM_COMMANDS:
+        return True
+    owner_private = ctx.owner and not ctx.group and not ctx.background
+    if name in PRIVATE_COMMANDS | {"mode", "permissions"}:
+        return owner_private
+    if name in {"approve", "deny"}:
+        return owner_private or can_manage_dm(ctx)
+    if name in DM_COMMANDS:
+        return can_manage_dm(ctx)
+    tier = settings.tier_for(ctx.user_tier)
+    if name in {"model", "models"}:
+        return ctx.owner and not ctx.background or can_manage_dm(ctx) and bool(tier.allowed_models)
+    if name in {"persona", "personas"}:
+        return ctx.owner and not ctx.background or can_manage_dm(ctx) and bool(settings.public_personas)
+    if name == "goal":
+        return ctx.mode == "agent" and (owner_private or can_manage_dm(ctx) and tier.allow_goal)
+    return True
+
+
+def command_error(ctx, name, settings, argument=""):
+    if not permitted_command(ctx, name, settings):
+        return "commands.dm.unavailable" if name in DM_COMMANDS else "commands.ownerPrivateOnly"
+    if not can_manage_context(ctx):
+        if name == "lang" and argument:
+            return "commands.lang.owner_only"
+        if name in CONTEXT_COMMANDS:
+            return "commands.compact.unavailable" if name == "compact" else "commands.new.unavailable"
+    return None
+
+
+def visible(ctx, name, settings, registry):
+    if command_error(ctx, name, settings):
+        return False
+    if target := COMMAND_TOOLS.get(name):
+        tool = registry.tools.get(target)
+        return tool is not None and registry.permissions.decision(ctx, tool) != "deny"
+    return True
+
+
+async def authorize(ctx, name, argument, settings, registry):
+    if error := command_error(ctx, name, settings, argument):
+        raise PublicError(error)
+    if target := COMMAND_TOOLS.get(name):
+        tool = registry.tools.get(target)
+        if tool is None:
+            raise PublicError("tools.missing")
+        await registry.permissions.check(ctx, tool, {})

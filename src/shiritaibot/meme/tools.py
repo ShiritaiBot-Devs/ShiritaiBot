@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from shiritaibot.config import is_feishu_session
+from shiritaibot.auth.access import Services, scoped_record
 from shiritaibot.core import PublicError, Tool
 from shiritaibot.i18n import t
 from shiritaibot.llm.media import view_marker
@@ -12,12 +12,10 @@ from shiritaibot.meme.core import MEME_ID, download
 from shiritaibot.tools import schema
 
 
-def meme_tools(app) -> list[Tool]:
+def meme_tools(app, services=None) -> list[Tool]:
     core = app.memes.core
 
-    def available(ctx) -> bool:
-        cfg = app.config.value
-        return cfg.meme.enabled and not is_feishu_session(ctx.channel)
+    services = services or Services(app)
 
     async def meme_search(ctx, args):
         results = await core.search(args["query"], args.get("category", ""), args.get("limit", 5))
@@ -38,11 +36,7 @@ def meme_tools(app) -> list[Tool]:
         }
 
     async def meme_save(ctx, args):
-        if not ctx.owner or ctx.group:
-            raise PublicError("commands.ownerPrivateOnly")
-        record = await app.store.get("qq_file", args["ref"])
-        if not record or record["scope"] != ctx.session:
-            raise PublicError("memes.tools.refOtherSession")
+        record = await scoped_record(app.store, "qq_file", args["ref"], ctx.session, "memes.tools.refOtherSession")
         cached = app.store.home / "media" / args["ref"]
         try:
             data = await asyncio.to_thread(cached.read_bytes)
@@ -76,7 +70,7 @@ def meme_tools(app) -> list[Tool]:
             risk="safe",
             chat=True,
             category="meme",
-            available=available,
+            service=services.memes,
         ),
         Tool(
             "meme_view",
@@ -86,7 +80,7 @@ def meme_tools(app) -> list[Tool]:
             risk="safe",
             chat=True,
             category="meme",
-            available=available,
+            service=services.memes,
         ),
         Tool(
             "meme_save",
@@ -101,10 +95,9 @@ def meme_tools(app) -> list[Tool]:
             ),
             meme_save,
             risk="normal",
-            visibility="owner_private",
             chat=True,
             category="meme",
-            available=available,
+            service=services.meme_edit,
             timeout=120,
         ),
     ]

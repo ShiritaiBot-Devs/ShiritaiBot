@@ -660,7 +660,7 @@ def create_app(
                     "safe": tool.safe,
                     "chat": tool.chat,
                     "read_only": tool.read_only,
-                    "visibility": tool.visibility,
+                    "visibility": runtime.permissions.visibility_for(tool),
                     "permission": runtime.permissions.configured(ctx, tool),
                     "decision": decision,
                     "trace": trace.to_dict(),

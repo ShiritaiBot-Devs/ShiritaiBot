@@ -7,18 +7,13 @@ from itertools import islice
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
-from shiritaibot.auth import DECISION_RANK, _to_decision
 from shiritaibot.core import (
-    ActionAssessment,
     ApprovalDenied,
     Context,
     InteractionRequired,
-    PermissionDecision,
-    PermissionTrace,
     PublicError,
     Tool,
     canonical,
-    fingerprint,
     record_usage_for,
     uid,
 )
@@ -31,30 +26,13 @@ from shiritaibot.tools.deferred import META_NAMES, ToolBundle, catalog, meta_spe
 log = get_logger("tools.log.source")
 
 
-def decode_watch_objects(args, schema):
-    """Accept JSON-encoded objects only in declared Watch object fields."""
-    decoded = dict(args)
-    for field, rule in schema.get("properties", {}).items():
-        if not any(s.get("type") == "object" for s in [rule, *rule.get("anyOf", [])]):
-            continue
-        value = args.get(field)
-        if isinstance(value, str):
-            try:
-                value = json.loads(value)
-            except ValueError:
-                continue
-        if isinstance(value, dict):
-            decoded[field] = decode_watch_objects(value, rule) if "properties" in rule else value
-    return decoded
-
-
 class ToolRegistry:
     def __init__(self, permissions, store):
         self.permissions, self.store = permissions, store
         self.tools: dict[str, Tool] = {}
         # 将工具表绑定到权限层，供复合工具委托求值（delegate_tool）查询目标工具。
         if hasattr(permissions, "tool_lookup"):
-            permissions.tool_lookup = self.tools.get
+            permissions.tool_lookup = lambda name: self.tools.get(name)
         # Credential values resolved from the vault; tool output is scrubbed of them.
         self.secrets: tuple[str, ...] = ()
 
@@ -103,39 +81,6 @@ class ToolRegistry:
              and self.permissions.decision(ctx, tool) != "deny"), args,
         )
 
-    def _delegate_handles_check(
-        self,
-        ctx: Context,
-        tool: Tool,
-        assessment: ActionAssessment,
-        decision: PermissionDecision,
-        trace: PermissionTrace,
-    ) -> bool:
-        """判断复合工具是否可交由 handler 内部对委托目标执行单次审批，避免重复弹窗。"""
-        if not assessment.delegate_tool or not assessment.delegate_checked_by_handler:
-            return False
-        target = self.tools.get(assessment.delegate_tool)
-        if target is None:
-            return False
-        profile = self.permissions.tool_policy(ctx)
-        explicit = (
-            self.permissions._match_policy_rule(profile, tool, assessment) is not None
-            or tool.name in profile.tools
-            or self.permissions.category_override(profile, tool.category) is not None
-        )
-        wrapper_own = _to_decision(
-            self.permissions.configured(ctx, tool, assessment=assessment)
-        )
-        target_decision, _ = self.permissions.evaluate(ctx, target, assessment.delegate_args)
-        # 外层被显式设为人工审批且目标处于临时免问时，保留外层校验避免被免问绕过。
-        if explicit and wrapper_own == "approve" and self.permissions.quick_granted(
-            ctx, target, assessment.delegate_args or {}
-        ):
-            return False
-        return (
-            trace.layer != "guard" or decision == target_decision
-        ) and DECISION_RANK[wrapper_own] <= DECISION_RANK[target_decision]
-
     async def execute(self, ctx: Context, name: str, arguments: str | dict, *, deferred_names=None, watch_grant=None) -> str:
         try:
             if name == "tool_search" and deferred_names:
@@ -145,8 +90,8 @@ class ToolRegistry:
             if not tool:
                 raise PublicError("tools.missing")
             args = json.loads(arguments) if isinstance(arguments, str) else arguments
-            if tool.plugin == "builtin" and tool.category == "watch" and isinstance(args, dict):
-                args = decode_watch_objects(args, tool.schema)
+            if tool.normalize and isinstance(args, dict):
+                args = tool.normalize(args, tool.schema)
             errors = Draft202012Validator(tool.schema).iter_errors(args)
             details = []
             for error in islice(errors, 3):
@@ -157,16 +102,7 @@ class ToolRegistry:
             if details:
                 return canonical({"error": t("tools.schemaInvalid") + "\n".join(details)})
             with record_usage_for(ctx.session):
-                if watch_grant is None:
-                    decision, trace = self.permissions.evaluate(ctx, tool, args)
-                    if decision == "deny":
-                        raise PublicError("approvals.policyDenied")
-                    assessment = self.permissions.assess_call(ctx, tool, args)
-                    if not self._delegate_handles_check(ctx, tool, assessment, decision, trace):
-                        await self.permissions.check(ctx, tool, args)
-                elif (not tool.read_only or self.permissions.decision(ctx, tool) == "deny"
-                      or watch_grant.get("hash") != self.watch_fingerprint(ctx, tool, args)):
-                    raise PublicError("watch.grantInvalid")
+                ctx = await self.permissions.authorize(ctx, tool, args, watch_grant=watch_grant)
                 async with asyncio.timeout(tool.timeout):
                     try:
                         value = await tool.handler(ctx, args)
@@ -204,10 +140,6 @@ class ToolRegistry:
             )
             await self.store.activity("tool.failed", f"{name}: {describe_error(exc)}", ctx.session)
             return canonical({"error": t("tools.failed", name=describe_error(exc))})
-
-    def watch_fingerprint(self, ctx, tool, args):
-        return fingerprint([ctx.session, ctx.actor, ctx.memory_profile, tool.name, tool.plugin,
-                            tool.risk, tool.schema, self.permissions.configured(ctx, tool), args])
 
     async def render_result(self, ctx, name, value):
         result = redact_secrets(canonical(value), self.secrets)

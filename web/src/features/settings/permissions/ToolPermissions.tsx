@@ -209,6 +209,7 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
                   {group.canConfigureGroup && (
                     <div className="policy-group-choice">
                       <select
+                        disabled={state.fullAccess}
                         aria-label={t("groupPermission", {
                           group: group.title,
                         })}
@@ -298,6 +299,7 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
                             </div>
                             <div className="policy-tool-choice">
                               <select
+                                disabled={state.fullAccess}
                                 aria-label={t("toolPermission", { name })}
                                 value={profile.tools[name] ?? "inherit"}
                                 onChange={(e) =>

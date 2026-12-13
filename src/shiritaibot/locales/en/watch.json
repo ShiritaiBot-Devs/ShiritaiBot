@@ -13,7 +13,7 @@
     "test": "Test check(data,state) live or replay with data. Set use_last_observation to replay the previous live sample, or supply a watch id to replay its stored sample. Pass state to override the previous input state.",
     "create": "Report to this session when an external condition matches. Run watch_test first. Use routine_create for time-only reminders.",
     "list": "List this session’s watches and their last successful checks.",
-    "update": "Edit, pause or resume a watch. Command changes require fresh approval.",
+    "update": "Edit, pause or resume a watch. Command changes require fresh approval unless full access is active.",
     "delete": "Cancel a watch in this session."
   }
 }

@@ -9,9 +9,11 @@ from typing import TYPE_CHECKING
 
 from shiritaibot.agent.context import context_usage
 from shiritaibot.agent.help_menu import HelpSection, render_help_menu
+from shiritaibot.auth import commands as command_policy
+from shiritaibot.auth.commands import DM_COMMANDS, can_manage_dm
 from shiritaibot.auth.menu import RISK_LABELS
 from shiritaibot.config import SessionPolicy, Settings, preset_risks
-from shiritaibot.core import Context, PublicError, uid
+from shiritaibot.core import PublicError, uid
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import LOCALE_NAMES, LOCALES, Text, normalize, t, use_locale
@@ -56,10 +58,6 @@ COMMANDS = {
 
 ALIASES = {"cancel": "stop", "reset": "clear", "s": "sessions", "sw": "switch"}
 BUILTIN_COMMANDS = frozenset({*COMMANDS, *ALIASES})
-DM_COMMANDS = {"sessions", "switch", "rename", "archive", "delete"}
-PRIVATE_COMMANDS = {"tasks", "memory", "grants"}
-CONTEXT_COMMANDS = {"new", "clear", "compact"}
-COMMAND_TOOLS = {"memory": "memory_search", "tasks": "subagent_list"}
 COMMAND_GROUPS = {
     "builtin:session": ("commands.sections.session", ("help", "id", "status", "usage", "context", "compact", "new", "sessions", "switch", "rename", "clear", "archive", "delete", "stop", "mode", "lang", "goal")),
     "builtin:models": ("commands.sections.models", ("models", "model", "personas", "persona")),
@@ -81,47 +79,14 @@ def identity_text(actor: str, session: str) -> str:
     return t("commands.id.value", actor=actor, target=target, session=session)
 
 
-def can_manage_context(ctx: Context) -> bool:
-    return not ctx.background and (ctx.owner or (not ctx.group and ctx.channel.startswith("private:")))
-
-
-def can_manage_dm(ctx: Context) -> bool:
-    return bool(ctx.user_id and not ctx.group and not ctx.background and ctx.channel.startswith("private:"))
-
-
-def permitted_command(ctx: Context, name: str, settings) -> bool:
-    owner_private = ctx.owner and not ctx.group and not ctx.background
-    if name in PRIVATE_COMMANDS | {"mode", "permissions"}:
-        return owner_private
-    if name in {"approve", "deny"}:
-        return owner_private or can_manage_dm(ctx)
-    if name in DM_COMMANDS:
-        return can_manage_dm(ctx)
-    tier = settings.tier_for(ctx.user_tier)
-    if name in {"model", "models"}:
-        return ctx.owner and not ctx.background or can_manage_dm(ctx) and bool(tier.allowed_models)
-    if name in {"persona", "personas"}:
-        return ctx.owner and not ctx.background or can_manage_dm(ctx) and bool(settings.public_personas)
-    if name == "goal":
-        return ctx.mode == "agent" and (owner_private or can_manage_dm(ctx) and tier.allow_goal)
-    return True
-
-
 def visible_builtin_commands(ctx, registry) -> dict[str, str]:
     config = getattr(registry.permissions, "config", None)
     settings = config.value if config is not None else Settings()
-    visible = {}
-    for name, description in COMMANDS.items():
-        if not permitted_command(ctx, name, settings):
-            continue
-        if name in CONTEXT_COMMANDS and not can_manage_context(ctx):
-            continue
-        if tool_name := COMMAND_TOOLS.get(name):
-            tool = registry.tools.get(tool_name)
-            if tool is None or registry.permissions.decision(ctx, tool) == "deny":
-                continue
-        visible[name] = t(description)
-    return visible
+    ctx = registry.permissions.context(ctx)
+    return {
+        name: t(description) for name, description in COMMANDS.items()
+        if command_policy.visible(ctx, name, settings, registry)
+    }
 
 
 def help_section_titles(handlers: Iterable[Handler]) -> dict[str, str]:
@@ -199,21 +164,14 @@ async def command(runtime, ctx, text):
     name, argument = name.lower(), argument.strip()
     name = ALIASES.get(name, name)
     cfg = runtime.config.value
-    private = ctx.owner and not ctx.group and not ctx.background
+    ctx = runtime.registry.permissions.context(ctx)
+    private = ctx.access.private and not ctx.background
     actor = runtime.actors.get(ctx.session)
     image = None
     try:
-        if not permitted_command(ctx, name, cfg):
-            raise PublicError("commands.dm.unavailable" if name in DM_COMMANDS else "commands.ownerPrivateOnly")
-        capability = COMMAND_TOOLS.get(name)
-        if capability:
-            await runtime.registry.permissions.check(ctx, runtime.registry.tools[capability], {})
-        if name == "lang" and argument and not can_manage_context(ctx):
-            raise PublicError("commands.lang.owner_only")
-        if name in CONTEXT_COMMANDS and not can_manage_context(ctx):
-            raise PublicError("commands.compact.unavailable" if name == "compact" else "commands.new.unavailable")
-        allowed_models = None if ctx.owner else cfg.tier_for(ctx.user_tier).allowed_models
-        allowed_personas = None if ctx.owner else cfg.public_personas
+        await command_policy.authorize(ctx, name, argument, cfg, runtime.registry)
+        allowed_models = None if ctx.access.account else cfg.tier_for(ctx.user_tier).allowed_models
+        allowed_personas = None if ctx.access.account else cfg.public_personas
         if name == "help":
             sections = help_sections(runtime, ctx)
             body = "\n\n".join(
@@ -434,8 +392,6 @@ async def command(runtime, ctx, text):
                     else:
                         raise PublicError("commands.tools.unknownGroup", category=target_cat)
                 else:
-                    if not ctx.owner or ctx.background:
-                        raise PublicError("commands.tools.ownerOnly")
                     if args == ["reset"]:
                         profile = await permissions.set_session(ctx, lambda _: None)
                         mutated = True
@@ -483,8 +439,10 @@ async def command(runtime, ctx, text):
                                 target, value = args
                                 if target == "mode" and value in {"agent", "chat"}:
                                     data["mode"] = value
+                                    if current.full_access and value == "chat":
+                                        data["risks"] = preset_risks("balanced")
                                 elif target == "preset" and (mapped := preset_risks(value)) is not None:
-                                    # 破坏性护栏回到该预设的默认值（完全放行关闭，其余开启）
+                                    # 预设切换清空自定义覆盖，完全放行优先于所有操作限制。
                                     data.update(
                                         risks=mapped,
                                         tools={},
@@ -507,7 +465,11 @@ async def command(runtime, ctx, text):
                                     raise PublicError("commands.tools.invalid")
                             else:
                                 raise PublicError(usage)
-                            return SessionPolicy.model_validate(data)
+                            updated = SessionPolicy.model_validate(data)
+                            if updated.full_access and not current.full_access:
+                                updated.mode = "agent"
+                                updated.shell_workspace_isolation = False
+                            return updated
 
                         profile = await permissions.set_session(ctx, update)
                         mutated = True
@@ -612,6 +574,8 @@ async def command(runtime, ctx, text):
                         lines.append(line)
                     if lines:
                         answer += "\n" + "\n".join(lines) + t("commands.tools.groupHint")
+            if profile.full_access:
+                answer += t("commands.tools.fullAccess")
             if profile.mode == "chat":
                 answer += t("commands.tools.chatHint")
             if mutated:

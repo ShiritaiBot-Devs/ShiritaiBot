@@ -82,10 +82,14 @@ class Application:
         self.vault = Vault(self.home, self.store)
         await self.vault.open()
         protected = await self.vault.protect_settings(self.config.value)
-        if protected != self.config.value:
+        upgraded = self.config.upgraded_permissions
+        if upgraded or protected != self.config.value:
             await self.config.save(protected)
         self.permissions = Permissions(self.config, self.store)
-        await self.permissions.load_dm_policies()
+        upgraded += await self.permissions.load_dm_policies()
+        upgraded += await self.permissions.upgrade_stored_snapshots()
+        if upgraded:
+            log.warning(Text("app.log.permissionsUpgraded", count=upgraded))
         self.registry = ToolRegistry(self.permissions, self.store)
         await self.refresh_secret_list()
         self.llm = ProviderManager(self.config, self.vault, self.store)
@@ -140,10 +144,12 @@ class Application:
         self.watch = WatchManager(self)
         self.plugins.watch = self.watch
         self.proactive.watch_observer = self.watch.enqueue
+        self.plugins.hooks.full_access = self.permissions.full_access
         self.plugins.hooks.watch_message = self.watch.message
         self.plugins.llm, self.plugins.adapters = self.llm, self.adapters
         self.plugins.hooks.send = self.adapters.enqueue
         self.adapters.hooks = self.proactive.hooks = self.plugins.hooks
+        self.subagents.resolve_context = self.permissions.context
         self.subagents.env = self.plugins.child_env
         self.mcp = McpManager(self.config, self.registry, self.vault, self.store)
         self.subagents.notes = self.plugins.subagent_notes

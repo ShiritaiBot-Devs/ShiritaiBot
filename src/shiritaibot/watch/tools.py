@@ -1,7 +1,8 @@
+import json
 from typing import Any
 from urllib.parse import urlsplit
 
-from shiritaibot.auth.guards import command_touches_sensitive
+from shiritaibot.auth.access import Services
 from shiritaibot.core import ActionAssessment, Tool
 from shiritaibot.core.logs import brief
 from shiritaibot.i18n import t
@@ -13,7 +14,24 @@ from shiritaibot.watch.probes import command_description
 SHORT_CMD_LIMIT = 140
 
 
-def watch_tools(app):
+def decode_watch_objects(args, schema):
+    """Accept JSON-encoded objects only in declared Watch object fields."""
+    decoded = dict(args)
+    for field, rule in schema.get("properties", {}).items():
+        if not any(s.get("type") == "object" for s in [rule, *rule.get("anyOf", [])]):
+            continue
+        value = args.get(field)
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                continue
+        if isinstance(value, dict):
+            decoded[field] = decode_watch_objects(value, rule) if "properties" in rule else value
+    return decoded
+
+
+def watch_tools(app, services=None):
     definition = WatchItem.model_json_schema()
     definitions = definition.pop("$defs")
 
@@ -84,7 +102,6 @@ def watch_tools(app):
                 summary=summary,
                 delegate_tool="shell",
                 delegate_args={"command": cmd},
-                sensitive_guard=command_touches_sensitive(cmd),
                 delegate_checked_by_handler=True,
             )
         if probe_type == "tool":
@@ -152,7 +169,6 @@ def watch_tools(app):
         stored = None
         fields = {k: v for k, v in args.items() if k in WatchItem.model_fields}
         if "id" in args:
-            app.watch.owner(ctx)
             stored = await app.watch.get(args["id"], ctx.session)
             fields = {**{k: stored[k] for k in WatchItem.model_fields if k in stored}, **fields}
         item = WatchItem.model_validate(fields)
@@ -171,7 +187,6 @@ def watch_tools(app):
             return {"error": str(exc), "error_type": exc.kind}
 
     async def lint(ctx, args):
-        app.watch.owner(ctx)
         try:
             sandbox.parse(args["script"])
         except sandbox.ScriptError as exc:
@@ -190,6 +205,7 @@ def watch_tools(app):
     async def delete(ctx, args):
         return await app.watch.update(args["id"], {}, ctx, "cancelled")
 
+    services = services or Services(app)
     entries = [
         ("probes", probes, schema({}), "safe"),
         ("list", listing, schema({}), "safe"),
@@ -208,19 +224,14 @@ def watch_tools(app):
             risk,
             tier="deferred",
             category="watch",
-            # Watch 允许主人在 Agent 群聊中创建，由 owner_any 与运行态 available 协同控制。
-            visibility="owner_any",
             assess={
                 "test": assess_test,
                 "create": assess_definition,
                 "update": assess_update,
             }.get(name),
             timeout=None,
-            available=lambda ctx: (
-                not (ctx.background or ctx.subagent_run or ctx.routine_event)
-                and getattr(app.config.value, "watch", None) is not None
-                and app.config.value.watch.enabled
-            ),
+            service=services.watches,
+            normalize=decode_watch_objects,
         )
         for name, handler, params, risk in entries
     ]

@@ -15,6 +15,7 @@ import {
   inheritedPermission,
   isHardL1Deny,
   matchingPolicyRule,
+  matchPreset,
   normalizeCategories,
   presetRisks,
 } from "../lib/permissions";
@@ -100,12 +101,15 @@ export function usePolicyTarget({
     target === "session"
       ? (policy.sessions[session] ?? fallback)
       : policy[target];
+  const fullAccess = matchPreset(profile.risks) === "full_access";
   const forcedChat = target === "session" && role === "feishu-group";
-  const mode = forcedChat
-    ? "chat"
-    : target === "proactive_default"
-      ? "agent"
-      : (profile as SessionPolicy).mode;
+  const mode = fullAccess
+    ? "agent"
+    : forcedChat
+      ? "chat"
+      : target === "proactive_default"
+        ? "agent"
+        : (profile as SessionPolicy).mode;
   const configuredFeishuSessions = savedConfig.adapters
     .filter((a) => a.type === "feishu" && a.enabled && a.app_id)
     .flatMap((a) => [
@@ -124,6 +128,17 @@ export function usePolicyTarget({
   ].filter((id) => MAIN_SESSION.test(id));
   const tools = (refreshingConfig ? undefined : catalog.data?.tools) ?? [];
   function update(next: ToolPolicy | SessionPolicy) {
+    if (target !== "proactive_default") {
+      if (matchPreset(next.risks) === "full_access") {
+        next = {
+          ...next,
+          mode: "agent",
+          shell_workspace_isolation: false,
+        } as SessionPolicy;
+      } else if (forcedChat) {
+        next = { ...next, mode: "chat" } as SessionPolicy;
+      }
+    }
     setConfig({
       ...config,
       policy:
@@ -132,9 +147,7 @@ export function usePolicyTarget({
               ...policy,
               sessions: {
                 ...policy.sessions,
-                [session]: forcedChat
-                  ? { ...next, mode: "chat" }
-                  : (next as SessionPolicy),
+                [session]: next as SessionPolicy,
               },
             }
           : { ...policy, [target]: next },
@@ -183,9 +196,14 @@ export function usePolicyTarget({
     if (target === "session" && !dirtyPolicy) {
       return effective ? effectivePermission(tool) : "—";
     }
-    if (target === "session" && effective && isHardL1Deny(tool?.trace)) {
+    if (
+      target === "session" &&
+      effective &&
+      isHardL1Deny(tool?.trace, fullAccess)
+    ) {
       return effectivePermission(tool);
     }
+    if (fullAccess && tool) return PERMISSIONS.allow;
     if (!tool || (mode === "chat" && !tool.chat)) {
       return i18n.t("approvals:unavailableInMode");
     }
@@ -216,6 +234,7 @@ export function usePolicyTarget({
     dirtyPolicy,
     mode,
     forcedChat,
+    fullAccess,
     knownSessions,
     tools,
     update,

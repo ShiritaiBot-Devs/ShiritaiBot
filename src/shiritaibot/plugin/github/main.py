@@ -503,7 +503,7 @@ class GitHubPlugin(Plugin):
     })
     async def watch_ci(self, ctx, params):
         self.require_owner(ctx)
-        repo = await self.repo(params)
+        repo = await self.repo(ctx, params)
         if "run_id" in params:
             run = await self.api("GET", f"/repos/{repo}/actions/runs/{params['run_id']}")
             data = {k:run.get(k) for k in ("id","run_attempt","head_sha","status","conclusion","html_url")}
@@ -609,14 +609,14 @@ class GitHubPlugin(Plugin):
         owners = self.config.get("allowed_owners") or []
         return {o.lower() for o in owners} or {(await self.me())["login"].lower()}
 
-    async def check_owner(self, owner: str) -> str:
+    async def check_owner(self, ctx, owner: str) -> str:
         if not OWNER.fullmatch(owner or ""):
             raise PublicError("githubPlugin.ownerInvalid")
-        if owner.lower() not in await self.allowed():
+        if not ctx.full_access and owner.lower() not in await self.allowed():
             raise PublicError("githubPlugin.ownerNotAllowed", owner=owner)
         return owner
 
-    async def repo(self, args: dict) -> str:
+    async def repo(self, ctx, args: dict) -> str:
         repo = args.get("repo", "")
         owner = args.get("owner", "")
         if repo and "/" not in repo and owner:
@@ -627,13 +627,12 @@ class GitHubPlugin(Plugin):
                 action=args.get("action", "github_push"),
                 received=f"repo={args.get('repo', '')!r}, owner={owner!r}",
             )
-        await self.check_owner(repo.split("/")[0])
+        await self.check_owner(ctx, repo.split("/")[0])
         return repo
 
     @staticmethod
     def require_owner(ctx) -> None:
-        # Acting as the bot account is the owner's capability; group members never qualify.
-        if not ctx.owner or ctx.group or ctx.mode != "agent":
+        if not ctx.full_access and (not ctx.owner or ctx.group or ctx.mode != "agent"):
             raise PublicError("githubPlugin.ownerOnly")
 
     # ---- github_read ---------------------------------------------------------------------
@@ -648,10 +647,10 @@ class GitHubPlugin(Plugin):
                 "login": me["login"],
                 "name": me.get("name"),
                 "url": me.get("html_url"),
-                "allowed_owners": sorted(await self.allowed()),
+                "allowed_owners": ["*"] if ctx.full_access else sorted(await self.allowed()),
             }
         if action == "repos":
-            owner = await self.check_owner(args.get("owner") or (await self.me())["login"])
+            owner = await self.check_owner(ctx, args.get("owner") or (await self.me())["login"])
             if owner.lower() == (await self.me())["login"].lower():
                 rows = await self.api(
                     "GET", "/user/repos", params={**limit, "affiliation": "owner", "sort": "pushed"}
@@ -661,7 +660,7 @@ class GitHubPlugin(Plugin):
                     "GET", f"/users/{owner}/repos", params={**limit, "sort": "pushed"}
                 )
             return [slim_repo(r) for r in rows]
-        repo = await self.repo(args)
+        repo = await self.repo(ctx, args)
         if action == "repo":
             return slim_repo(await self.api("GET", f"/repos/{repo}"))
         if action == "branches":
@@ -788,7 +787,7 @@ class GitHubPlugin(Plugin):
     async def write(self, ctx, args):
         self.require_owner(ctx)
         action = args["action"]
-        repo = await self.repo(args)
+        repo = await self.repo(ctx, args)
         if action == "issue_create":
             need(args, "title")
             body = pick(args, "title", "body", "labels", "assignees")
@@ -863,7 +862,7 @@ class GitHubPlugin(Plugin):
     async def publish(self, ctx, args):
         self.require_owner(ctx)
         action = args["action"]
-        repo = await self.repo(args)
+        repo = await self.repo(ctx, args)
         if action == "pr_merge":
             (number,) = need(args, "number")
             method = args.get("merge_method", "squash")
@@ -906,7 +905,7 @@ class GitHubPlugin(Plugin):
             return {"dispatched": True}
         if action == "branch_delete":
             branch = ref_name(need(args, "branch")[0])
-            if branch == await self.default_branch(repo):
+            if not ctx.full_access and branch == await self.default_branch(repo):
                 raise PublicError("githubPlugin.defaultBranch")
             await self.api("DELETE", f"/repos/{repo}/git/refs/heads/{quote(branch, safe='/')}")
             return {"deleted": branch}
@@ -923,10 +922,10 @@ class GitHubPlugin(Plugin):
                 raise PublicError("githubPlugin.repoNameInvalid")
             body = {"name": name, **pick(args, "description", "private", "auto_init")}
             me = (await self.me())["login"]
-            owner = await self.check_owner(args.get("owner") or me)
+            owner = await self.check_owner(ctx, args.get("owner") or me)
             path = "/user/repos" if owner.lower() == me.lower() else f"/orgs/{owner}/repos"
             return slim_repo(await self.api("POST", path, body=body))
-        repo = await self.repo(args)
+        repo = await self.repo(ctx, args)
         if action == "repo_update":
             body = pick(
                 args,
@@ -977,7 +976,7 @@ class GitHubPlugin(Plugin):
             base = self.context.session_workspace(ctx.session)
         base = base.resolve()
         source = (base / args.get("path", ".")).resolve()
-        if not source.is_relative_to(base):
+        if not ctx.full_access and not source.is_relative_to(base):
             raise PublicError("githubPlugin.pathOutside")
         if not (source / ".git").exists():
             raise PublicError("githubPlugin.notRepo")
@@ -1020,12 +1019,12 @@ class GitHubPlugin(Plugin):
 
     async def push(self, ctx, args):
         self.require_owner(ctx)
-        repo = await self.repo(args)
+        repo = await self.repo(ctx, args)
         branch = ref_name(args["branch"])
         target = ref_name(args.get("target") or branch, "target")
         force = bool(args.get("force"))
         source = await asyncio.to_thread(self.source_repo, ctx, args)
-        if force and target == await self.default_branch(repo):
+        if not ctx.full_access and force and target == await self.default_branch(repo):
             raise PublicError("githubPlugin.forcePushDefault")
         url = f"{self.git_url}{repo}.git"
         mirror = self.context.data_dir / "mirrors" / (repo.lower().replace("/", "__") + ".git")

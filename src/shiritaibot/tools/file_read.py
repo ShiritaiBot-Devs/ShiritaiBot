@@ -1,4 +1,4 @@
-"""Read files inside the effective session workspace."""
+"""Read files relative to the effective session workspace."""
 
 from __future__ import annotations
 
@@ -12,8 +12,9 @@ from pathlib import Path
 
 from PIL import Image
 
-from shiritaibot.auth.guards import WORKSPACE_PROTECTED_PARTS, is_sensitive_relative
-from shiritaibot.core import ActionAssessment, PublicError, Tool, session_dir, uid
+from shiritaibot.auth.access import Services
+from shiritaibot.auth.guards import WORKSPACE_PROTECTED_PARTS, FileAccess, is_sensitive_relative
+from shiritaibot.core import ActionAssessment, PublicError, Tool, uid
 from shiritaibot.core.logs import brief
 from shiritaibot.i18n import t
 from shiritaibot.knowledge.extract import OFFICE, decode_text, extension, sections_of
@@ -51,18 +52,11 @@ def page(text: str, start: int, end: int) -> dict:
     }
 
 
-def read(workspace: Path, args: dict, media: Path) -> tuple[dict, str | None]:
+def read(workspace: Path, args: dict, media: Path, access: FileAccess = FileAccess()) -> tuple[dict, str | None]:
     root = workspace.absolute()
-    if root.resolve() != root:
-        raise PublicError("tools.workspaceRedirected")
-    path = root / args["path"]
-    if not path.is_relative_to(root) or protected(path.relative_to(root)):
-        raise PublicError("tools.fileRead.denied")
-    path = path.resolve()
-    if not path.is_relative_to(root) or protected(path.relative_to(root)):
-        raise PublicError("tools.fileRead.denied")
+    path = access.workspace_path(root, args["path"])
     result = {
-        "path": path.relative_to(root).as_posix(),
+        "path": (path.relative_to(root) if path.is_relative_to(root) else path).as_posix(),
         "total_lines": 0,
         "start_line": 0,
         "end_line": 0,
@@ -74,7 +68,7 @@ def read(workspace: Path, args: dict, media: Path) -> tuple[dict, str | None]:
         entries = []
         with os.scandir(path) as items:
             for item in items:
-                if protected(Path(item.name)) or item.is_symlink() or os.path.isjunction(item.path):
+                if not access.listable(item):
                     continue
                 if len(entries) == 100:
                     result["truncated"] = True
@@ -93,21 +87,7 @@ def read(workspace: Path, args: dict, media: Path) -> tuple[dict, str | None]:
             "entries": sorted(entries, key=lambda e: e["name"]),
         }, None
 
-    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
-    with os.fdopen(os.open(path, flags), "rb") as stream:
-        info = os.fstat(stream.fileno())
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_nlink > 1
-            or path.resolve() != path
-            or not os.path.samestat(info, path.stat())
-        ):
-            raise PublicError("tools.fileRead.denied")
-        if info.st_size > MAX_DOWNLOAD_BYTES:
-            raise PublicError("tools.fileRead.tooLarge")
-        data = stream.read(MAX_DOWNLOAD_BYTES + 1)
-    if len(data) > MAX_DOWNLOAD_BYTES:
-        raise PublicError("tools.fileRead.tooLarge")
+    data = access.read_regular(path, MAX_DOWNLOAD_BYTES)
     result["bytes"] = len(data)
     if mime := sniff(data):
         prepared = prepare_image(data, limit_dimensions=True)
@@ -156,12 +136,14 @@ def read(workspace: Path, args: dict, media: Path) -> tuple[dict, str | None]:
     return {**result, **page(text, start, end)}, None
 
 
-def file_read_tool(app) -> Tool:
+def file_read_tool(app, services=None) -> Tool:
+    services = services or Services(app)
+
     async def handler(ctx, args):
-        workspace = session_dir(app.home, "workspaces", ctx.session)
+        files = ctx.files(app.home)
         media = app.store.home / "media"
         try:
-            result, key = await asyncio.to_thread(read, workspace, args, media)
+            result, key = await asyncio.to_thread(read, files.workspace, args, media, files.access)
         except (OSError, RuntimeError, ValueError):
             raise PublicError("tools.fileRead.unreadable") from None
         if key:
@@ -193,4 +175,5 @@ def file_read_tool(app) -> Tool:
         risk="safe",
         category="files",
         assess=assess_read,
+        service=services.workspace,
     )

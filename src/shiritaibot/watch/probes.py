@@ -12,11 +12,11 @@ import httpx
 import psutil
 from jsonschema import Draft202012Validator, ValidationError
 
-from shiritaibot.auth.guards import is_sensitive_path
-from shiritaibot.core import Context, fingerprint
+from shiritaibot.auth.guards import FileAccess
+from shiritaibot.auth.watch import WatchAccess
+from shiritaibot.core import Context
 from shiritaibot.core.process import run_process
 from shiritaibot.tools import schema
-from shiritaibot.tools.shell_workspace import isolated_shell
 from shiritaibot.watch.models import Observation
 
 STRING = {"type": "string", "minLength": 1}
@@ -107,22 +107,12 @@ def process(params, cursor):
     )
 
 
-def local_path(value, workspace, home: Path):
-    if workspace.resolve() != workspace.absolute():
-        raise ValueError("session workspace has been redirected")
-    raw = workspace / Path(value).expanduser()
-    if is_sensitive_path(raw, home=home, workspace=workspace):
-        raise ValueError("path points to a protected sensitive file")
-    path = raw.resolve()
-    if not any(path.is_relative_to(root.resolve()) for root in (Path.home(), workspace)):
-        raise ValueError("path outside home and session workspace")
-    if is_sensitive_path(path, home=home, workspace=workspace):
-        raise ValueError("path points to a protected sensitive file")
-    return path
+def local_path(value, workspace, home: Path, access: FileAccess = FileAccess()):
+    return access.probe_path(value, workspace, home)
 
 
-def file(params, cursor, workspace, home: Path):
-    path = local_path(params["path"], workspace, home=home)
+def file(params, cursor, workspace, home: Path, access: FileAccess = FileAccess()):
+    path = local_path(params["path"], workspace, home, access)
     mode = params.get("mode", "exists")
     previous = json.loads(cursor) if cursor else {}
     try:
@@ -266,6 +256,7 @@ async def http(params, cursor, private, *, baseline=False):
 class ProbeRegistry:
     def __init__(self, app):
         self.app = app
+        self.access = WatchAccess(app)
 
     def plugins(self):
         return {
@@ -275,10 +266,8 @@ class ProbeRegistry:
 
     def target(self, params, ctx):
         name = params["tool_name"]
-        if name == "current_time":
-            raise ValueError("use routine_create for time-based reminders")
         tool = self.app.registry.tools.get(name)
-        if not tool or not tool.read_only or self.app.permissions.decision(ctx, tool) == "deny":
+        if not self.access.permits_probe(ctx, tool):
             raise ValueError("probe requires a permitted read-only tool")
         Draft202012Validator(tool.schema).validate(params.get("arguments", {}))
         return tool
@@ -307,9 +296,7 @@ class ProbeRegistry:
                 "min_interval": self.minimum("tool", {"tool_name": t.name}),
             }
             for t in self.app.registry.tools.values()
-            if t.read_only
-            and t.name != "current_time"
-            and self.app.permissions.decision(ctx, t) != "deny"
+            if self.access.permits_probe(ctx, t)
         ]
         return result
 
@@ -341,30 +328,33 @@ class ProbeRegistry:
             self.target(p, ctx)
         if kind == "event" and p.get("source") == "watch":
             raise ValueError("recursive watch event")
+        access = self.access.context(ctx).access.files
         if kind == "file":
             p["path"] = str(
-                await asyncio.to_thread(local_path, p["path"], workspace, self.app.home)
+                await asyncio.to_thread(local_path, p["path"], workspace, self.app.home, access)
             )
         if kind == "command":
             p["cwd"] = str(
-                await asyncio.to_thread(local_path, p.get("cwd", "."), workspace, self.app.home)
+                await asyncio.to_thread(local_path, p.get("cwd", "."), workspace, self.app.home, access)
             )
 
     async def observe(self, row, ctx: Context):
         kind, p = row["probe"]["type"], row["probe"]["params"]
         cursor = row["cursor"]
         workspace = Path(row["workspace"])
+        ctx = self.access.observation(ctx, row)
+        access = ctx.access.files
         if kind == "process":
             return await asyncio.to_thread(process, p, cursor)
         if kind == "file":
-            return await asyncio.to_thread(file, p, cursor, workspace, self.app.home)
+            return await asyncio.to_thread(file, p, cursor, workspace, self.app.home, access)
         if kind == "http":
             try:
                 async with asyncio.timeout(20):
                     return await http(
                         p,
                         cursor,
-                        self.app.config.value.watch.allow_private_http,
+                        self.access.private_http(ctx),
                         baseline=row.get("needs_baseline", False),
                     )
             except (TimeoutError, httpx.TimeoutException) as exc:
@@ -376,22 +366,15 @@ class ProbeRegistry:
                     data={"error": str(exc) or "HTTP probe network error", "kind": "network"}
                 )
         if kind == "command":
-            shell = self.app.registry.tools["shell"]
-            if (row.get("approval") or {}).get("hash") != fingerprint(
-                row["probe"]
-            ) or self.app.permissions.decision(ctx, shell) == "deny":
-                raise ValueError("command approval no longer valid")
-            cwd = await asyncio.to_thread(local_path, p["cwd"], workspace, self.app.home)
+            self.access.verify_command(ctx, row, self.app.registry.tools["shell"])
+            cwd = await asyncio.to_thread(local_path, p["cwd"], workspace, self.app.home, access)
             if cwd == workspace:
                 await asyncio.to_thread(cwd.mkdir, parents=True, exist_ok=True)
             argv = p.get("argv") or [
                 *self.app.config.value.policy.shell_command,
                 self.app.plugins.filter_shell(p["command"], ctx),
             ]
-            if self.app.permissions.session_policy(ctx).shell_workspace_isolation:
-                if not cwd.is_relative_to(workspace):
-                    raise ValueError("command must run inside its session workspace")
-                argv = await asyncio.to_thread(isolated_shell, argv, cwd)
+            argv = await self.access.command(ctx, argv, cwd, workspace)
             data = await run_process(
                 argv,
                 cwd,

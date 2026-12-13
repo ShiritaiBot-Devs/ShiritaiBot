@@ -6,7 +6,7 @@ import json
 import os
 import re
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Literal
 
@@ -14,7 +14,7 @@ from cryptography.fernet import Fernet
 from pydantic import Field, StrictBool
 
 from shiritaibot.auth.guards import command_touches_sensitive
-from shiritaibot.auth.menu import QUICK_SECONDS, ApprovalMenu
+from shiritaibot.auth.menu import QUICK_SECONDS, ApprovalMenu, deterministic_summary
 from shiritaibot.auth.shell_safety import (
     action_prefix_matches,
     detect_destructive_command,
@@ -67,10 +67,6 @@ DECISION_RANK: dict[PermissionDecision, int] = {
 }
 # Goal 级任务租约默认最长有效期（15 分钟）；Goal 结束/取消时提前回收。
 GOAL_LEASE_SECONDS = 900
-
-
-async def _noop_handler(_ctx: Context, _args: dict[str, Any]) -> None:
-    return None
 
 
 def _to_decision(perm: str) -> PermissionDecision:
@@ -184,6 +180,22 @@ class Vault:
         return result
 
 
+@dataclass(frozen=True, slots=True)
+class _Evaluation:
+    """一次求值的内部结果。审批和委托共用本次参数评估，不跨请求缓存。"""
+
+    context: Context
+    trace: PermissionTrace
+    assessment: ActionAssessment | None = None
+    delegated: bool = False
+
+    def ensure_permitted(self) -> None:
+        if self.trace.decision == "deny":
+            if self.trace.layer == "guard" and not self.trace.sensitive_guard:
+                raise PublicError(self.trace.reason)
+            raise PublicError("approvals.policyDenied")
+
+
 class Permissions:
     def __init__(self, config, store):
         self.config, self.store = config, store
@@ -224,9 +236,42 @@ class Permissions:
         actor = session.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
         return Context(session, actor, owner=owner, group=session.startswith("group:"))
 
-    async def load_dm_policies(self) -> None:
+    async def load_dm_policies(self) -> int:
+        upgraded = 0
         for row in await self.store.query("SELECT session,data FROM dm_policy_overrides"):
-            self.dm_policies[row["session"]] = SessionPolicy.model_validate_json(row["data"])
+            policy = SessionPolicy.model_validate_json(row["data"])
+            if policy.upgrade_legacy_access():
+                await self.store.execute(
+                    "UPDATE dm_policy_overrides SET data=? WHERE session=?",
+                    (policy.model_dump_json(), row["session"]),
+                )
+                upgraded += 1
+            self.dm_policies[row["session"]] = policy
+        return upgraded
+
+    async def upgrade_stored_snapshots(self) -> int:
+        """启动时迁移持久化任务快照。精确更新策略字段，保留任务内容和时间戳。"""
+        upgraded = 0
+        for kind, path in (
+            ("session", "$.tool_policy"),
+            ("watch", "$.tool_policy"),
+            ("subagent_run", "$.origin.tool_policy"),
+            ("session_goals", "$.origin.tool_policy"),
+        ):
+            rows = await self.store.query(
+                "SELECT id, json_extract(data, ?) AS policy FROM records "
+                "WHERE kind=? AND json_type(data, ?)='object' AND json_type(data, ?) IS NULL",
+                (path, kind, path, path + ".access_version"),
+            )
+            for row in rows:
+                policy = ToolPolicy.model_validate_json(row["policy"])
+                if policy.upgrade_legacy_access():
+                    await self.store.execute(
+                        "UPDATE records SET data=json_set(data, ?, json(?)) WHERE kind=? AND id=?",
+                        (path, policy.model_dump_json(), kind, row["id"]),
+                    )
+                    upgraded += 1
+        return upgraded
 
     def session_policy(self, ctx: Context) -> SessionPolicy:
         policy = self.config.value.policy
@@ -239,15 +284,28 @@ class Permissions:
             if ctx.owner or ctx.session.startswith("web:")
             else policy.private_default
         )
+        if result.full_access:
+            if result.mode != "agent" or result.shell_workspace_isolation:
+                return result.model_copy(update={"mode": "agent", "shell_workspace_isolation": False})
+            return result
         if ctx.session.startswith("group:") and self.caps(ctx.channel).force_chat_in_group:
             return result.model_copy(update={"mode": "chat"})
         return result
 
+    def full_access(self, ctx: Context) -> bool:
+        return self.tool_policy(ctx).full_access
+
+    @staticmethod
+    def _context_for(ctx: Context, profile: ToolPolicy) -> Context:
+        mode = profile.mode if isinstance(profile, SessionPolicy) else "agent"
+        if ctx.background and not ctx.tool_policy:
+            return replace(ctx, mode=mode, tool_policy=profile.model_dump(), full_access=profile.full_access)
+        if ctx.mode == mode and ctx.full_access == profile.full_access:
+            return ctx
+        return replace(ctx, mode=mode, full_access=profile.full_access)
+
     def context(self, ctx: Context) -> Context:
-        if ctx.background:
-            snapshot = ctx.tool_policy or self.config.value.policy.proactive_default.model_dump()
-            return replace(ctx, mode="agent", tool_policy=snapshot)
-        return replace(ctx, mode=self.session_policy(ctx).mode)
+        return self._context_for(ctx, self.tool_policy(ctx))
 
     async def set_session(
         self,
@@ -300,27 +358,22 @@ class Permissions:
         return self.session_policy(ctx)
 
     @staticmethod
+    def visibility_for(tool: Tool) -> Visibility:
+        declared = tool.visibility
+        if declared == "any" and tool.service is not None:
+            declared = tool.service.visibility
+        if not tool.multi_user and declared in {"any", "owner_any"}:
+            return "owner_private"
+        return declared
+
+    @staticmethod
     def visibility_ok(ctx: Context, visibility: Visibility) -> bool:
-        """校验工具声明的 visibility 是否满足当前会话上下文。"""
-        if visibility == "any":
-            return True
-        if visibility == "owner_any":
-            return ctx.owner
-        if visibility == "owner_private":
-            return ctx.owner and not ctx.group and not ctx.session.startswith("group:")
-        if visibility == "foreground_owner":
-            return (
-                ctx.owner
-                and not ctx.group
-                and not ctx.session.startswith("group:")
-                and not (ctx.background or ctx.subagent_run or ctx.routine_event)
-            )
-        return False
+        return ctx.access.visible(visibility)
 
     @staticmethod
     def category_override(profile: ToolPolicy, category: str) -> tuple[str, str] | None:
         """解析分组策略覆写；MCP / 插件工具支持精确分组与总分组回落。"""
-        if not category:
+        if profile.full_access or not category:
             return None
         if category in profile.categories:
             return category, profile.categories[category]
@@ -354,38 +407,47 @@ class Permissions:
             label = key
         return key, label or tool_name
 
+    def _command(self, tool: Tool, assessment: ActionAssessment | None = None) -> bool:
+        if tool.service and tool.service.command:
+            return True
+        if assessment and assessment.delegate_tool and self.tool_lookup:
+            target = self.tool_lookup(assessment.delegate_tool)
+            return bool(target and target.service and target.service.command)
+        return False
+
     def assess_call(self, ctx: Context, tool: Tool, args: dict[str, Any]) -> ActionAssessment:
-        """执行工具的参数级纯函数评估，并对 shell 叠加敏感守卫、破坏守卫与词法扫描。"""
-        assessment = tool.assess(ctx, args) if tool.assess else ActionAssessment()
-        if tool.name == "shell":
-            cmd = str(args.get("command", ""))
-            guard = assessment.sensitive_guard or command_touches_sensitive(cmd)
-            if tool.assess is None:
-                scan = scan_shell_command(cmd)
-                destructive = assessment.destructive_guard or scan.destructive_guard
-                blocked = bool(guard or destructive)
-                assessment = replace(
-                    assessment,
-                    action_key=assessment.action_key or scan.action_key,
-                    sensitive_guard=guard,
-                    destructive_guard=destructive,
-                    safe_for_rule_grant=scan.safe_for_rule_grant and not blocked,
-                )
-            else:
-                destructive = assessment.destructive_guard or detect_destructive_command(cmd)
-                blocked = bool(guard or destructive)
-                if (
-                    guard != assessment.sensitive_guard
-                    or destructive != assessment.destructive_guard
-                    or (blocked and assessment.safe_for_rule_grant)
-                ):
-                    assessment = replace(
-                        assessment,
-                        sensitive_guard=guard,
-                        destructive_guard=destructive,
-                        safe_for_rule_grant=assessment.safe_for_rule_grant and not blocked,
-                    )
-        return assessment
+        """普通工具无需提供 assess，Shell 的命令扫描集中在此处。"""
+        info = tool.assess(ctx, args) if tool.assess else ActionAssessment()
+        if not self._command(tool):
+            return info
+        cmd = str(args.get("command", "")).strip()
+        guard = info.sensitive_guard or command_touches_sensitive(cmd)
+        if tool.assess is None:
+            scan = scan_shell_command(cmd)
+            return ActionAssessment(
+                action_key=scan.action_key,
+                summary=deterministic_summary(tool, args),
+                sensitive_guard=guard,
+                destructive_guard=scan.destructive_guard,
+                safe_for_rule_grant=scan.safe_for_rule_grant and not guard and not scan.destructive_guard,
+            )
+        destructive = info.destructive_guard or detect_destructive_command(cmd)
+        return replace(
+            info, sensitive_guard=guard, destructive_guard=destructive,
+            safe_for_rule_grant=info.safe_for_rule_grant and not guard and not destructive,
+        )
+
+    def can_offer_grant(
+        self, ctx: Context, tool: Tool, info: ActionAssessment | None, boundary: str,
+    ) -> bool:
+        """Web 审批记录与 IM 菜单共享授权选项；执行授权时另行校验当前策略。"""
+        return (
+            boundary == "system" and not ctx.background and not ctx.require_manual_approval
+            and self.caps(ctx.channel).can_grant_permanent
+            and not (info and info.sensitive_guard)
+            and not (info and info.destructive_guard and self.tool_policy(ctx).guards_destructive())
+            and (not self._command(tool) or bool(self.rule_grant_target(tool.name, info)[0]))
+        )
 
     def _rule_matches(
         self, rule: PolicyRule, tool: Tool, assessment: ActionAssessment | None
@@ -407,11 +469,8 @@ class Permissions:
             ):
                 return False
             # 对 shell 的放行/自动规则，必须已通过词法安全扫描（防 && / $() 绕过前缀规则）。
-            if rule.effect != "deny" and (
-                tool.name == "shell" or assessment.delegate_tool == "shell"
-            ):
-                if not assessment.safe_for_rule_grant:
-                    return False
+            if rule.effect != "deny" and self._command(tool, assessment) and not assessment.safe_for_rule_grant:
+                return False
         return True
 
     def _match_policy_rule(
@@ -435,32 +494,28 @@ class Permissions:
         effective_risk: str | None = None,
         assessment: ActionAssessment | None = None,
     ) -> str:
-        profile = self.tool_policy(ctx)
-        if (matched_rule := self._match_policy_rule(profile, tool, assessment)) is not None:
-            return matched_rule.effect
-        if tool.name in profile.tools:
-            return profile.tools[tool.name]
-        matched = self.category_override(profile, tool.category)
-        if matched is not None:
-            return matched[1]
-        return profile.risks.for_risk(effective_risk or tool.risk)
+        return self._configured(self.tool_policy(ctx), tool, assessment, effective_risk or tool.risk)[0]
 
-    def evaluate(
-        self,
-        ctx: Context,
-        tool: Tool,
-        args: dict[str, Any] | None = None,
-        *,
-        _depth: int = 0,
-    ) -> tuple[PermissionDecision, PermissionTrace]:
-        """0-token 确定性权限求值，返回 (decision, PermissionTrace)。"""
-        # L1：前置硬底线（不可被任何策略覆写）
-        if tool.name == "shell" and not ctx.owner and (
-            ctx.group or ctx.background or not self.session_policy(ctx).shell_workspace_isolation
-        ):
-            return "deny", PermissionTrace("deny", "visibility", effective_risk=tool.risk, reason="unavailable")
+    def _configured(
+        self, profile: ToolPolicy, tool: Tool, assessment: ActionAssessment | None, risk: str,
+    ) -> tuple[str, str, str, str]:
+        """返回配置值及其来源，供目录、运行时和授权指纹共用。"""
+        if profile.full_access:
+            return "allow", "full_access", "", "preset:full_access"
+        if rule := self._match_policy_rule(profile, tool, assessment):
+            return rule.effect, "rule", rule.id, f"rule:{rule.id}"
+        if tool.name in profile.tools:
+            return profile.tools[tool.name], "tool", "", f"tool:{tool.name}"
+        if cat := self.category_override(profile, tool.category):
+            return cat[1], "category", "", f"category:{cat[0]}"
+        return profile.risks.for_risk(risk), "risk", "", f"risk:{risk}"
+
+    def _gate(
+        self, ctx: Context, tool: Tool, profile: ToolPolicy, args: dict | None,
+    ) -> PermissionTrace | None:
+        # 先确认请求仍属于当前绑定，避免旧会话继承其他用户的授权。
         if not self.config.value.adapter_context_valid(ctx):
-            return "deny", PermissionTrace(
+            return PermissionTrace(
                 "deny", "adapter", effective_risk=tool.risk, reason="adapter_invalid"
             )
         if (
@@ -468,44 +523,86 @@ class Permissions:
             and not ctx.background
             and (self.config.value.context_memory(ctx) != ctx.memory_profile)
         ):
-            return "deny", PermissionTrace(
+            return PermissionTrace(
                 "deny", "adapter", effective_risk=tool.risk, reason="memory_profile_mismatch"
             )
+        service = tool.service
+
+        def unavailable() -> bool:
+            return bool(
+                (service and service.available and not service.available(ctx))
+                or (tool.available and not tool.available(ctx))
+            )
+
+        if profile.full_access:
+            if unavailable():
+                return PermissionTrace("deny", "available", effective_risk=tool.risk, reason="unavailable")
+            return PermissionTrace(
+                "allow", "full_access", effective_risk=tool.risk, reason="preset:full_access"
+            )
+
+        # L1：普通策略的身份、模式、作用域及运行环境检查。
+        isolation = isinstance(profile, SessionPolicy) and profile.shell_workspace_isolation
+        if self._command(tool) and not ctx.owner and (
+            ctx.group or ctx.background or not isolation
+        ):
+            return PermissionTrace("deny", "visibility", effective_risk=tool.risk, reason="unavailable")
         policy = self.config.value.policy
-        if not ctx.background and self.session_policy(ctx).mode != "agent" and not tool.chat:
-            return "deny", PermissionTrace(
+        if not ctx.background and ctx.mode != "agent" and not tool.chat:
+            return PermissionTrace(
                 "deny", "mode", effective_risk=tool.risk, reason="chat_mode"
             )
         if (ctx.background or ctx.routine_event) and tool.interactive:
-            return "deny", PermissionTrace(
+            return PermissionTrace(
                 "deny", "interactive", effective_risk=tool.risk, reason="background_interactive"
             )
-        if not self.visibility_ok(ctx, tool.visibility):
-            return "deny", PermissionTrace(
+        visibility = self.visibility_for(tool)
+        if not self.visibility_ok(ctx, visibility):
+            return PermissionTrace(
                 "deny",
                 "visibility",
                 effective_risk=tool.risk,
-                reason=f"visibility:{tool.visibility}",
+                reason=f"visibility:{visibility}",
             )
-        if tool.available and not tool.available(ctx):
-            return "deny", PermissionTrace(
+        if unavailable():
+            return PermissionTrace(
                 "deny", "available", effective_risk=tool.risk, reason="unavailable"
             )
+        if args is not None and service and service.limit and (reason := service.limit(ctx, args)):
+            return PermissionTrace("deny", "guard", effective_risk=tool.risk, reason=reason)
         if ctx.allowed_tools is not None and tool.name not in ctx.allowed_tools:
-            return "deny", PermissionTrace(
+            return PermissionTrace(
                 "deny", "allowed_tools", effective_risk=tool.risk, reason="not_in_allowed_tools"
             )
         if any(fnmatch.fnmatchcase(tool.name, x) for x in policy.denied_tools):
-            return "deny", PermissionTrace(
+            return PermissionTrace(
                 "deny", "legacy", effective_risk=tool.risk, reason="denied_tools"
             )
         for scope, names in policy.scope_tools.items():
             if fnmatch.fnmatchcase(ctx.session, scope) and not any(
                 fnmatch.fnmatchcase(tool.name, n) for n in names
             ):
-                return "deny", PermissionTrace(
+                return PermissionTrace(
                     "deny", "legacy", effective_risk=tool.risk, reason="scope_tools"
                 )
+
+        return None
+
+    def evaluate(
+        self, ctx: Context, tool: Tool, args: dict[str, Any] | None = None,
+    ) -> tuple[PermissionDecision, PermissionTrace]:
+        """无副作用的目录或调用预览，不触发审批和租约消费。"""
+        trace = self._evaluate(ctx, tool, args).trace
+        return trace.decision, trace
+
+    def _evaluate(
+        self, ctx: Context, tool: Tool, args: dict[str, Any] | None,
+        *, depth: int = 0, dispatch: bool = False,
+    ) -> _Evaluation:
+        profile = self.tool_policy(ctx)
+        ctx = self._context_for(ctx, profile)
+        if gate := self._gate(ctx, tool, profile, args):
+            return _Evaluation(ctx, gate)
 
         # L2：参数级评估（仅运行时传入 args 时执行）
         assessment = self.assess_call(ctx, tool, args) if args is not None else None
@@ -514,31 +611,27 @@ class Permissions:
         guard = assessment.sensitive_guard if assessment else ""
         destructive = assessment.destructive_guard if assessment else ""
 
-        # L3：分层静态策略（rule > tool > category > risk）
-        profile = self.tool_policy(ctx)
-        rule_id = ""
-        if (matched_rule := self._match_policy_rule(profile, tool, assessment)) is not None:
-            perm, layer, rule_id, reason = (
-                matched_rule.effect,
-                "rule",
-                matched_rule.id,
-                f"rule:{matched_rule.id}",
-            )
-        elif tool.name in profile.tools:
-            perm, layer, reason = profile.tools[tool.name], "tool", f"tool:{tool.name}"
-        elif (cat := self.category_override(profile, tool.category)) is not None:
-            perm, layer, reason = cat[1], "category", f"category:{cat[0]}"
-        else:
-            perm, layer, reason = profile.risks.for_risk(eff_risk), "risk", f"risk:{eff_risk}"
+        perm, layer, rule_id, reason = self._configured(profile, tool, assessment, eff_risk)
         decision = _to_decision(perm)
+        delegated = False
+        d_decision: PermissionDecision | None = None
 
-        # 复合工具委托求值：合并目标工具结论并取更严格者（deny > approve > auto > allow）
-        if assessment is not None and assessment.delegate_tool and _depth < 2:
+        # 复合工具取更严格的结论。只有声明了内部校验的包装器才能交由目标完成审批。
+        if assessment is not None and assessment.delegate_tool and depth < 2:
             target = self.tool_lookup(assessment.delegate_tool) if self.tool_lookup else None
             if target is not None:
-                d_decision, d_trace = self.evaluate(
-                    ctx, target, assessment.delegate_args, _depth=_depth + 1
-                )
+                child = self._evaluate(ctx, target, assessment.delegate_args, depth=depth + 1)
+                d_trace = child.trace
+                d_decision = d_trace.decision
+                if dispatch and assessment.delegate_checked_by_handler and d_decision != "deny":
+                    # 区分包装器自身的默认权限与目标动作提升的风险。
+                    explicit = layer != "risk"
+                    own = decision if explicit else _to_decision(profile.risks.for_risk(tool.risk))
+                    delegated = DECISION_RANK[own] <= DECISION_RANK[d_decision]
+                    if delegated and explicit and own == "approve" and self.lease_granted(
+                        ctx, target, assessment.delegate_args or {}, assessment=child.assessment,
+                    ):
+                        delegated = False
                 if d_trace.sensitive_guard and not guard:
                     guard = d_trace.sensitive_guard
                 if d_trace.destructive_guard and not destructive:
@@ -563,9 +656,7 @@ class Permissions:
         # L4：硬资源守卫、破坏指令护栏与强制单次人工审批收口
         active_destructive = destructive if (destructive and profile.guards_destructive()) else ""
         if guard:
-            if tool.name == "shell" or (
-                assessment is not None and assessment.delegate_tool == "shell"
-            ):
+            if self._command(tool, assessment):
                 if decision in {"allow", "auto"}:
                     decision, layer, rule_id, reason = "approve", "guard", "", guard
             else:
@@ -580,7 +671,9 @@ class Permissions:
                 "require_manual_approval",
             )
 
-        return decision, PermissionTrace(
+        if delegated and layer == "guard" and decision != d_decision:
+            delegated = False
+        trace = PermissionTrace(
             decision=decision,
             layer=layer,
             rule_id=rule_id,
@@ -590,11 +683,14 @@ class Permissions:
             destructive_guard=active_destructive,
             reason=reason,
         )
+        return _Evaluation(ctx, trace, assessment, delegated)
 
     def decision(self, ctx: Context, tool: Tool) -> str:
         return self.evaluate(ctx, tool)[0]
 
-    async def auto_review(self, ctx: Context, tool: Tool, args: dict) -> None:
+    async def auto_review(
+        self, ctx: Context, tool: Tool, args: dict, *, assessment: ActionAssessment | None = None,
+    ) -> None:
         key = uid()[:10]
         body = {
             "tool": tool.name,
@@ -609,6 +705,7 @@ class Permissions:
             "expires": now().timestamp() + self.config.value.policy.approval_timeout,
         }
         await self.store.put("approval", key, body, ctx.session)
+        review = None
         cfg = self.config.value.with_session_routes(ctx.session, deep=True)
         cfg.routes["approval"] = cfg.routes.get("approval") or cfg.routes.get("light", [])
         try:
@@ -633,7 +730,7 @@ class Permissions:
                     for m in history
                 ],
             }
-            assessment = self.assess_call(ctx, tool, args)
+            assessment = assessment or self.assess_call(ctx, tool, args)
             signature = fingerprint([body["hash"], ctx.turn, cfg.routes["approval"], request])
             # 同一 turn 内对同一 action_key 的只读调用（且未命中敏感守卫），允许复用已有通过结论。
             ro_signature = (
@@ -676,18 +773,6 @@ class Permissions:
                     reason=review.reason,
                     elapsed=round(time.monotonic() - started, 2),
                 )
-                # Only memoize while the call still falls under auto review; a policy
-                # change during the round-trip invalidates this verdict.
-                if review.allow and self.evaluate(ctx, tool, args)[0] == "auto":
-                    ttl = time.monotonic() + 60
-                    memo = brief(review.reason, 120)
-                    self.review_cache[signature] = (ttl, memo)
-                    if ro_signature:
-                        self.review_cache[ro_signature] = (ttl, memo)
-                    if len(self.review_cache) > 200:
-                        self.review_cache = {
-                            k: v for k, v in self.review_cache.items() if v[0] > time.monotonic()
-                        }
         except asyncio.CancelledError:
             body.update(status="cancelled", reason=t("approvals.cancelled"))
             await self.store.put("approval", key, body, ctx.session)
@@ -704,6 +789,20 @@ class Permissions:
         )
         if body["status"] != "approved":
             raise PublicError(t("approvals.autoDenied") + body["reason"])
+        # 审批结果写入后再校验一次。缓存和执行使用同一结论，不跨 await 复用。
+        current = self.evaluate(ctx, tool, args)[0]
+        if current not in {"auto", "allow"}:
+            raise PublicError("approvals.changedDuring")
+        if review is not None and current == "auto":
+            ttl = time.monotonic() + 60
+            memo = brief(review.reason, 120)
+            self.review_cache[signature] = (ttl, memo)
+            if ro_signature:
+                self.review_cache[ro_signature] = (ttl, memo)
+            if len(self.review_cache) > 200:
+                self.review_cache = {
+                    k: v for k, v in self.review_cache.items() if v[0] > time.monotonic()
+                }
 
     async def decision_review(self, request: dict, cfg) -> Review | None:
         """Jev-style decision models in the approval route; None hands over to text models.
@@ -764,32 +863,56 @@ class Permissions:
         )
         return Review.model_validate(json.loads(reply.text))
 
+    def watch_fingerprint(self, ctx: Context, tool: Tool, args: dict) -> str:
+        return fingerprint([ctx.session, ctx.actor, ctx.memory_profile, tool.name, tool.plugin,
+                            tool.risk, tool.schema, self.configured(ctx, tool), args])
+
+    async def authorize(
+        self, ctx: Context, tool: Tool, args: dict, *, watch_grant: dict | None = None,
+    ) -> Context:
+        """工具实际执行的唯一授权入口。等待期间策略可能变化，返回刷新后的上下文。"""
+        result = self._evaluate(ctx, tool, args, dispatch=True)
+        result.ensure_permitted()
+        if watch_grant is not None:
+            if (
+                not tool.read_only or (tool.service and not tool.service.watchable)
+                or watch_grant.get("hash") != self.watch_fingerprint(result.context, tool, args)
+            ):
+                raise PublicError("watch.grantInvalid")
+        elif not result.delegated and result.trace.decision != "allow":
+            await self._review(tool, args, result)
+            return self.context(result.context)
+        return result.context
+
     async def check(self, ctx: Context, tool: Tool, args: dict) -> None:
-        assessment = self.assess_call(ctx, tool, args)
-        decision, trace = self.evaluate(ctx, tool, args)
+        """斜杠命令、Watch 等直接校验目标时，始终由本次调用完成审批。"""
+        result = self._evaluate(ctx, tool, args)
+        result.ensure_permitted()
+        if result.trace.decision != "allow":
+            await self._review(tool, args, result)
+
+    async def _review(self, tool: Tool, args: dict, result: _Evaluation) -> None:
+        ctx, trace = result.context, result.trace
+        decision = trace.decision
+        assessment = result.assessment
+        assert assessment is not None
         if trace.sensitive_guard and not assessment.sensitive_guard:
             assessment = replace(assessment, sensitive_guard=trace.sensitive_guard)
         if trace.destructive_guard and not assessment.destructive_guard:
             assessment = replace(assessment, destructive_guard=trace.destructive_guard)
-        if decision == "deny":
-            raise PublicError("approvals.policyDenied")
         if trace.sensitive_guard:
             log.log("approvals.log.secretFile", describe_session(ctx.session))
         elif is_unparsed_guard(trace.destructive_guard):
             log.log("approvals.log.unparsedCommand", describe_session(ctx.session))
         elif trace.destructive_guard:
             log.log("approvals.log.destructiveCommand", describe_session(ctx.session))
-        if decision == "allow":
-            return
         if not (trace.sensitive_guard or trace.destructive_guard) and self.lease_granted(
             ctx, tool, args, assessment=assessment
         ):
             log.log(Text("approvals.log.quickGrant", name=tool.name), describe_session(ctx.session))
             return
         if decision == "auto":
-            await self.auto_review(ctx, tool, args)
-            if self.evaluate(ctx, tool, args)[0] not in {"auto", "allow"}:
-                raise PublicError("approvals.changedDuring")
+            await self.auto_review(ctx, tool, args, assessment=assessment)
             return
         if ctx.routine_event and not ctx.owner:
             raise PublicError("approvals.scheduledManual")
@@ -810,15 +933,7 @@ class Permissions:
             self._pending_review.pop(key, None)
             raise PublicError("approvals.bindingChanged")
         grant_prefix, grant_label = self.rule_grant_target(tool.name, assessment)
-        can_grant = bool(
-            boundary == "system"
-            and not ctx.background
-            and not ctx.require_manual_approval
-            and not trace.sensitive_guard
-            and not trace.destructive_guard
-            and self.caps(ctx.channel).can_grant_permanent
-            and (tool.name != "shell" or bool(grant_prefix))
-        )
+        can_grant = self.can_offer_grant(ctx, tool, assessment, boundary)
         body = {
             "tool": tool.name,
             "args": args,
@@ -912,7 +1027,7 @@ class Permissions:
         if lease.action_prefix:
             if not action_prefix_matches(assessment.action_key, lease.action_prefix):
                 return False
-            if tool.name == "shell" or assessment.delegate_tool == "shell":
+            if self._command(tool, assessment):
                 if not assessment.safe_for_rule_grant:
                     return False
         return True
@@ -930,7 +1045,7 @@ class Permissions:
             return None
         info = assessment or self.assess_call(ctx, tool, args)
         if info.sensitive_guard or (
-            tool.name == "shell" and command_touches_sensitive(str(args.get("command", "")))
+            self._command(tool) and command_touches_sensitive(str(args.get("command", "")))
         ):
             return None
         if info.destructive_guard and self.tool_policy(ctx).guards_destructive():
@@ -1068,17 +1183,27 @@ class Permissions:
                 self.quick.pop((lease.session or lease.scope_id, lease.tool), None)
         return len(matched)
 
-    def _row_matches_action_prefix(self, row: dict, tool_name: str, action_prefix: str) -> bool:
-        """校验待审批记录是否匹配细粒度前缀且通过安全扫描。"""
-        args = row.get("args") or {}
-        tool_obj = self.tool_lookup(tool_name) if self.tool_lookup else None
-        probe_tool = tool_obj or Tool(tool_name, tool_name, {}, _noop_handler, risk="dangerous")
-        info = self.assess_call(self.target_context(row.get("scope", "")), probe_tool, args)
-        if info.sensitive_guard or info.destructive_guard:
+    def _pending_matches_grant(
+        self, row: dict, ctx: Context, tool_name: str, action_prefix: str,
+    ) -> bool:
+        if row.get("status") != "pending" or row.get("tool") != tool_name:
             return False
-        if tool_name == "shell" and not info.safe_for_rule_grant:
+        if row.get("require_manual_approval") or row.get("sensitive_guard"):
             return False
-        return action_prefix_matches(info.action_key, action_prefix)
+        tool = self.tool_lookup(tool_name) if self.tool_lookup else None
+        if tool is None:
+            return False
+        info = self.assess_call(ctx, tool, row.get("args") or {})
+        if info.sensitive_guard or (
+            self.tool_policy(ctx).guards_destructive()
+            and (row.get("destructive_guard") or info.destructive_guard)
+        ):
+            return False
+        return not action_prefix or (
+            not info.destructive_guard
+            and (not self._command(tool, info) or info.safe_for_rule_grant)
+            and action_prefix_matches(info.action_key, action_prefix)
+        )
 
     async def grant_quick(
         self,
@@ -1108,23 +1233,11 @@ class Permissions:
             )
             if scope_kind == "session" and not action_prefix:
                 self.quick[(session, tool)] = lease.expires_at
-        guard_dest = self.session_policy(await self.stored_target_context(session)).guards_destructive()
+        ctx = await self.stored_target_context(session)
         for row in await self.store.list("approval", scope=session):
-            if row.get("status") != "pending" or row.get("tool") != tool:
-                continue
-            if row.get("require_manual_approval") or row.get("sensitive_guard") or (
-                guard_dest and row.get("destructive_guard")
-            ):
-                continue
             if scope_kind == "goal" and row.get("goal_id") != target_scope_id:
                 continue
-            command = str((row.get("args") or {}).get("command", ""))
-            if tool == "shell" and (
-                command_touches_sensitive(command)
-                or (guard_dest and detect_destructive_command(command))
-            ):
-                continue
-            if action_prefix and not self._row_matches_action_prefix(row, tool, action_prefix):
+            if not self._pending_matches_grant(row, ctx, tool, action_prefix):
                 continue
             try:
                 await self.resolve(row["id"], True)
@@ -1212,21 +1325,8 @@ class Permissions:
             t("approvals.grant.memoryTitle", tool=display),
             t("approvals.grant.memoryBody", session=session, tool=display, now=now()),
         )
-        guard_dest = self.session_policy(ctx).guards_destructive()
         for row in await self.store.list("approval", scope=session):
-            if row.get("status") != "pending" or row.get("tool") != tool:
-                continue
-            if row.get("require_manual_approval") or row.get("sensitive_guard") or (
-                guard_dest and row.get("destructive_guard")
-            ):
-                continue
-            command = str((row.get("args") or {}).get("command", ""))
-            if tool == "shell" and (
-                command_touches_sensitive(command)
-                or (guard_dest and detect_destructive_command(command))
-            ):
-                continue
-            if action_prefix and not self._row_matches_action_prefix(row, tool, action_prefix):
+            if not self._pending_matches_grant(row, ctx, tool, action_prefix):
                 continue
             try:
                 await self.resolve(row["id"], True)
@@ -1256,18 +1356,13 @@ class Permissions:
             or not self.caps(row.get("channel_ref") or scope).can_grant_permanent
         ):
             raise PublicError("approvals.policyDenied")
-        tool_obj = self.tool_lookup(tool_name) if self.tool_lookup else None
-        probe_tool = tool_obj or Tool(
-            tool_name,
-            tool_name,
-            {},
-            _noop_handler,
-            risk=str(row.get("risk") or "dangerous"),
-        )
+        probe_tool = self.tool_lookup(tool_name) if self.tool_lookup else None
+        if probe_tool is None:
+            raise PublicError("approvals.policyDenied")
         scope_ctx = await self.stored_target_context(scope)
         assessment = self.assess_call(scope_ctx, probe_tool, args)
         if assessment.sensitive_guard or (
-            tool_name == "shell" and command_touches_sensitive(str(args.get("command", "")))
+            self._command(probe_tool) and command_touches_sensitive(str(args.get("command", "")))
         ):
             raise PublicError("approvals.policyDenied")
         if self.session_policy(scope_ctx).guards_destructive() and (
@@ -1275,7 +1370,7 @@ class Permissions:
         ):
             raise PublicError("approvals.policyDenied")
         prefix, label = self.rule_grant_target(tool_name, assessment)
-        if tool_name == "shell" and not prefix:
+        if self._command(probe_tool) and not prefix:
             raise PublicError("approvals.policyDenied")
 
         display = label or prefix or tool_name
@@ -1430,6 +1525,8 @@ class Permissions:
     def can_review(self, scope: str, approver: Context | None) -> bool:
         if approver is None:
             return True  # 已鉴权的 WebUI 审批 API。
+        if scope == approver.session and self.full_access(approver):
+            return self.config.value.adapter_context_valid(approver)
         if not approver.owner or approver.group or approver.background:
             return False
         approver_caps = self.caps(approver.session)
@@ -1439,6 +1536,8 @@ class Permissions:
 
     def can_review_request(self, key: str, approver: Context | None) -> bool:
         origin, boundary = self._pending_review.get(key, (None, "system"))
+        if approver is not None and origin and origin.session == approver.session and self.full_access(approver):
+            return self.config.value.adapter_context_valid(approver)
         if approver is not None and not approver.owner:
             return bool(
                 origin and boundary == "workspace" and approver.user_id

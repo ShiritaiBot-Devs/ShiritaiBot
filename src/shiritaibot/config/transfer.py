@@ -77,7 +77,9 @@ def parse_settings(content: bytes) -> tuple[Settings, dict[str, str]]:
     if not Settings.model_fields.keys() & data.keys():
         raise PublicError("config.transferInvalid")
     try:
-        return Settings.model_validate(data), secrets
+        settings = Settings.model_validate(data)
+        settings.upgrade_legacy_permissions()
+        return settings, secrets
     except ValidationError as error:
         fields = join_list(
             ".".join(map(str, row["loc"])) for row in error.errors(include_input=False)

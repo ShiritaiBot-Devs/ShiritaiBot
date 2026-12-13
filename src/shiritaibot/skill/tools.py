@@ -3,24 +3,25 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from shiritaibot.core import PublicError, Tool
+from shiritaibot.auth.access import Services
+from shiritaibot.core import Tool, session_dir
 from shiritaibot.i18n import t
 from shiritaibot.tools import TEXT, schema
-from shiritaibot.tools.qq import is_sensitive, session_dir
 
 NAME = {"type": "string", "pattern": r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"}
 PATH = {"type": "string", "minLength": 1, "maxLength": 300}
 CONTENT = {"type": "string", "maxLength": 200000}
 
 
-def skill_tools(app) -> list[Tool]:
+def skill_tools(app, services=None) -> list[Tool]:
     skills = app.skills
+    services = services or Services(app)
 
     def workspace(ctx) -> Path:
         return session_dir(app.home, "workspaces", ctx.session)
 
     async def skill_list(ctx, args):
-        rows = await skills.listing()
+        rows = services.skill_rows(ctx, await skills.listing())
         return {
             "skills": [
                 {
@@ -31,14 +32,10 @@ def skill_tools(app) -> list[Tool]:
                     **({"error": row["error"]} if row["error"] else {}),
                 }
                 for row in rows
-                if ctx.allowed_skills is None
-                or (row["enabled"] and row["name"] in ctx.allowed_skills)
             ]
         }
 
     async def skill_read(ctx, args):
-        if ctx.allowed_skills is not None and args["name"] not in ctx.allowed_skills:
-            raise PublicError("skills.notAllowed")
         return await skills.read(args["name"], args.get("path", "SKILL.md"), args.get("offset", 0))
 
     async def skill_write(ctx, args):
@@ -59,13 +56,7 @@ def skill_tools(app) -> list[Tool]:
         return {"updated": row["name"], "source": row["source"], "files": row["files"]}
 
     async def skill_install(ctx, args):
-        def locate() -> Path:
-            path = Path(args["path"]).expanduser()
-            return (path if path.is_absolute() else workspace(ctx) / path).resolve()
-
-        path = await asyncio.to_thread(locate)
-        if is_sensitive(app.home, path):
-            raise PublicError("skills.sensitiveFile")
+        path = await asyncio.to_thread(ctx.files(app.home).install_path, args["path"])
         row = await skills.install_path(path, replace=args.get("replace", False))
         return {
             "installed": row["name"],
@@ -90,7 +81,7 @@ def skill_tools(app) -> list[Tool]:
             skill_list,
             risk="safe",
             category="skills",
-            visibility="owner_private",
+            service=services.skills,
         ),
         Tool(
             "skill_read",
@@ -101,7 +92,7 @@ def skill_tools(app) -> list[Tool]:
             skill_read,
             risk="safe",
             category="skills",
-            visibility="owner_private",
+            service=services.skill_content,
         ),
         Tool(
             "skill_write",
@@ -122,7 +113,7 @@ def skill_tools(app) -> list[Tool]:
             skill_write,
             risk="normal",
             category="skills",
-            visibility="owner_private",
+            service=services.skills,
         ),
         Tool(
             "skill_update",
@@ -141,7 +132,7 @@ def skill_tools(app) -> list[Tool]:
             skill_update,
             risk="normal",
             category="skills",
-            visibility="owner_private",
+            service=services.skills,
         ),
         Tool(
             "skill_install",
@@ -150,7 +141,7 @@ def skill_tools(app) -> list[Tool]:
             skill_install,
             risk="sensitive",
             category="skills",
-            visibility="owner_private",
+            service=services.skills,
         ),
         Tool(
             "skill_remove",
@@ -159,7 +150,7 @@ def skill_tools(app) -> list[Tool]:
             skill_remove,
             risk="dangerous",
             category="skills",
-            visibility="owner_private",
+            service=services.skills,
         ),
         Tool(
             "skill_pack",
@@ -168,6 +159,6 @@ def skill_tools(app) -> list[Tool]:
             skill_pack,
             risk="normal",
             category="skills",
-            visibility="owner_private",
+            service=services.skills,
         ),
     ]

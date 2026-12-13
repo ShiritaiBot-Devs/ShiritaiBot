@@ -127,6 +127,8 @@ shiritaibot token             # 一键安装（macOS / Linux）
 
 ## 消息发送
 
+> **权限升级提示**　首次升级后，旧版完全放行会重置为高自治。安全和一般操作默认直接允许，敏感和危险操作默认由模型审批。其他预设保持原样。若重新开启完全放行，Bot 可在工作区外操作文件，不受工具禁令、Shell 隔离或逐次审批限制。群内所有能触发 Bot 的成员都会获得这些能力。详见[权限层设计](docs/superpowers/specs/2026-12-07-permission-layer-renovation-design.md#2-权限求值与执行)。
+
 在 WebUI「设置 → 通用 → 消息发送」可以配置 OneBot 长消息折叠，以及 `/help` 的文字、亮色图片或暗色图片样式。图片菜单优先使用系统中文字体，缺少时使用随程序附带的 Noto Sans SC 2.004，可离线渲染。飞书发送图片需要应用开通 `im:resource` 权限。 [字体来源](https://github.com/notofonts/noto-cjk/blob/Sans2.004/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf) · [SIL Open Font License 1.1](src/shiritaibot/agent/fonts/OFL-NotoSansSC.txt)
 
 同页的「`/help` 菜单分区」可设置内置功能分区和已加载插件分区的显示及顺序。文字和图片共用这份设置，仍按发起者的会话权限筛选命令。未配置的分区按默认顺序追加。

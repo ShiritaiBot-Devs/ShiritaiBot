@@ -875,9 +875,10 @@ class PolicyRule(Model):
 
 
 class ToolPolicy(Model):
+    # 旧版四档 allow 只免风险审批。新版保存的授权带版本号，重启后可继续使用。
+    access_version: Literal[2] = 2
     risks: RiskPolicy = Field(default_factory=RiskPolicy)
-    # 命中高危破坏性 shell 指令时是否强制单次人工确认。preset 跟随预设：完全放行默认关闭，
-    # 其余预设（含自定义矩阵）默认开启；on / off 是显式设置，以设置为准。
+    # 完全放行时不生效；其他策略下 preset / on 开启，off 关闭。
     guard_destructive: Literal["preset", "on", "off"] = "preset"
     # 按工具分组（如 qq、watch、plugin:github、mcp:notion 或 mcp）覆写策略。
     categories: dict[str, ToolPermission] = Field(default_factory=dict)
@@ -913,11 +914,30 @@ class ToolPolicy(Model):
                 return name
         return None
 
+    @property
+    def full_access(self) -> bool:
+        """沿用预设的四档风险矩阵，兼容旧配置、会话覆盖及后台快照。"""
+        return all(
+            self.risks.for_risk(level) == permission
+            for level, permission in PERMISSION_PRESETS["full_access"].items()
+        )
+
+    def upgrade_legacy_access(self) -> bool:
+        """仅在读取旧存档时调用，绝不把旧的四档免审解释为新版完全放行。"""
+        if "access_version" in self.model_fields_set or not self.full_access:
+            return False
+        self.risks = RiskPolicy.model_validate(PERMISSION_PRESETS["autonomous"])
+        # 清除可跳过自动审批的授权，保留明确拒绝、审批要求、会话模式和工作区隔离。
+        self.tools = {name: value for name, value in self.tools.items() if value != "allow"}
+        self.categories = {name: value for name, value in self.categories.items() if value != "allow"}
+        self.rules = [rule for rule in self.rules if rule.effect != "allow"]
+        if self.guard_destructive == "off":
+            self.guard_destructive = "preset"
+        self.access_version = 2
+        return True
+
     def guards_destructive(self) -> bool:
-        """破坏性护栏是否生效。"""
-        if self.guard_destructive == "preset":
-            return self.matched_preset() != "full_access"
-        return self.guard_destructive == "on"
+        return not self.full_access and self.guard_destructive != "off"
 
 
 class SessionPolicy(ToolPolicy):
@@ -1191,6 +1211,15 @@ class Settings(Model):
     meme: MemeConfig = Field(default_factory=MemeConfig)
     knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)
     emotion: EmotionConfig = Field(default_factory=EmotionConfig)
+
+    def upgrade_legacy_permissions(self) -> int:
+        policy = self.policy
+        profiles = [
+            policy.owner_default, policy.private_default, policy.group_default,
+            policy.proactive_default, *policy.sessions.values(),
+            *(tier.policy for tier in self.tiers.values() if tier.policy is not None),
+        ]
+        return sum(profile.upgrade_legacy_access() for profile in profiles)
 
     @model_validator(mode="before")
     @classmethod
@@ -1760,6 +1789,7 @@ class ConfigService:
         self.path = home / "config.toml"
         self.value = Settings()
         self.version = 0
+        self.upgraded_permissions = 0
         self.lock = asyncio.Lock()
 
     async def load(self) -> None:
@@ -1773,6 +1803,8 @@ class ConfigService:
                         if isinstance(adapter, dict) and adapter.get("type") == "qq_official":
                             adapter.setdefault("qq_transport", "webhook")
                 self.value = Settings.model_validate(data)
+                # 更新器也用 load 做只读预检。由正式启动流程在保护明文密钥后写回。
+                self.upgraded_permissions = self.value.upgrade_legacy_permissions()
                 set_instance_locale(self.value.locale)
             except ValidationError as error:
                 fields = join_list(

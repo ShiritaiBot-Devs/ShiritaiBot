@@ -69,6 +69,8 @@ Core's optional dependencies are enabled with `--extra` on the run command, for 
 
 ## Tool risk levels and session permissions
 
+Full access overrides tool visibility, per-tool denials and the host's role checks for plugin commands. Platform and message type still determine which handlers match. Use host-provided session services for access to scoped resources. The values of `ctx.owner` and `event.is_owner` still identify the actual sender.
+
 `risk` is required for `@hook.llm_tool(..., risk=...)` and `Context.register_tool`, and also when constructing a `Tool` directly. Valid values are `safe`, `normal`, `sensitive`, and `dangerous`; only `safe` counts as a safe tool. A missing or invalid value makes the plugin fail to load, and a failed reload keeps the old instance. Never mark a tool with side effects as safe.
 
 Plugin tools load on demand by default. For frequently used tools, set `tier="core"` in `register_tool` or `@hook.llm_tool` to include their schemas on every turn.
@@ -263,11 +265,11 @@ timeout = 30
 |---|---|---|
 | `github_read` | safe | Account, repositories, branches, files, commits, issues / PRs (with comments and diffs), Actions, releases |
 | `github_write` | normal | Create and edit issues and PRs, comment, review, create labels |
-| `github_publish` | sensitive | Merge PRs, publish releases, rerun or trigger workflows, delete non-default branches |
+| `github_publish` | sensitive | Merge PRs, publish releases, rerun or trigger workflows, delete branches |
 | `github_admin` | dangerous | Create repositories, change repository settings and topics, set branch protection; **deleting repositories isn't offered** |
-| `github_push` | sensitive | Push a local workspace branch to GitHub; `force` can't be used on the default branch |
+| `github_push` | sensitive | Push a local branch to GitHub |
 
-All tools can only be called by the owner in Agent mode in a private chat / the WebUI, not in group chats, and the repository owner must be in `allowed_owners`. Issue, PR, and file contents are treated as untrusted material.
+Ordinary policies require the owner's private Agent session or WebUI, check `allowed_owners` and block force pushes and deletion on the default branch. Full access skips these local restrictions and allows repositories outside the workspace. GitHub token permissions and remote branch protection still apply. Issue, PR, and file contents are treated as untrusted material.
 
 **The token never enters the shell or subagents.** The plugin only injects `GIT_AUTHOR_*` / `GIT_COMMITTER_*` into the shell tool and subagents through `PluginContext.set_process_env`, so a `git commit` the model runs in the shell uses the bot identity; pushing has to go through `github_push`. That tool doesn't run git in the model-controlled repository (its config and hooks could read credentials). Instead, it fetches the branch into a plugin-private bare mirror in `<home>/plugin_data/github/mirrors/` and pushes from the mirror with the token. The token is passed to git through an environment variable and never appears in command-line arguments or tool output. Pass `subagent_run` when pushing a subagent's changes.
 

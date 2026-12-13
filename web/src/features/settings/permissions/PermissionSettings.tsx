@@ -70,6 +70,7 @@ export function PermissionSettings(
     setSession,
     mode,
     forcedChat,
+    fullAccess,
     update,
     applyPreset,
     knownSessions,
@@ -119,6 +120,7 @@ export function PermissionSettings(
           >
             <Switch
               label={t("guardDestructive.label")}
+              disabled={fullAccess}
               value={guardDestructive(profile)}
               onChange={(v) =>
                 update({
@@ -137,15 +139,15 @@ export function PermissionSettings(
               <select
                 aria-label={t("riskDefault", { risk: RISK_META[level].label })}
                 value={risks[level]}
-                onChange={(e) =>
-                  update({
-                    ...profile,
-                    risks: {
-                      ...risks,
-                      [level]: e.target.value as ToolPermission,
-                    },
-                  })
-                }
+                onChange={(e) => {
+                  const next = {
+                    ...risks,
+                    [level]: e.target.value as ToolPermission,
+                  };
+                  if (matchPreset(next) === "full_access")
+                    selectPreset("full_access");
+                  else update({ ...profile, risks: next });
+                }}
               >
                 {(["deny", "manual", "auto", "allow"] as const).map((v) => (
                   <option key={v} value={v}>
@@ -156,6 +158,7 @@ export function PermissionSettings(
             </SettingRow>
           ))}
         </SettingSection>
+        {fullAccess && <p role="status">{t("fullAccessHint")}</p>}
         <ToolPermissions key={target + session} state={state} />
         <PolicyGrants state={state} client={props.client} />
       </div>
@@ -210,11 +213,17 @@ export function PermissionSettings(
           <>
             <SettingRow
               label={t("mode.label")}
-              help={t(forcedChat ? "mode.feishuGroup" : "chatHint")}
+              help={t(
+                fullAccess
+                  ? "fullAccessHint"
+                  : forcedChat
+                    ? "mode.feishuGroup"
+                    : "chatHint",
+              )}
             >
               <SegmentedControl
                 label={t("mode.label")}
-                disabled={forcedChat}
+                disabled={forcedChat || fullAccess}
                 value={mode === "chat" ? "chat" : "agent"}
                 onChange={(v) =>
                   update({ ...profile, mode: v } as SessionPolicy)
@@ -228,7 +237,11 @@ export function PermissionSettings(
             <SettingRow label={t("sandbox.label")} help={t("sandbox.help")}>
               <Switch
                 label={t("sandbox.label")}
-                value={!!(profile as SessionPolicy).shell_workspace_isolation}
+                disabled={fullAccess}
+                value={
+                  !fullAccess &&
+                  !!(profile as SessionPolicy).shell_workspace_isolation
+                }
                 onChange={(v) =>
                   update({
                     ...profile,
@@ -245,6 +258,7 @@ export function PermissionSettings(
         >
           <Switch
             label={t("guardDestructive.label")}
+            disabled={fullAccess}
             value={guardDestructive(profile)}
             onChange={(v) =>
               update({
@@ -263,24 +277,22 @@ export function PermissionSettings(
       <section className="settings-group">
         <h2>{t("preset.label")}</h2>
         <div className="setting-options">
-          {PERMISSION_PRESETS.filter((p) => p.value !== "autonomous").map(
-            (p) => {
-              const Icon = presetIcons[p.value];
-              return (
-                <button
-                  type="button"
-                  key={p.value}
-                  aria-pressed={preset === p.value}
-                  title={p.hint}
-                  data-preset={p.value}
-                  onClick={() => selectPreset(p.value)}
-                >
-                  <Icon size={18} />
-                  {p.shortLabel}
-                </button>
-              );
-            },
-          )}
+          {PERMISSION_PRESETS.map((p) => {
+            const Icon = presetIcons[p.value];
+            return (
+              <button
+                type="button"
+                key={p.value}
+                aria-pressed={preset === p.value}
+                title={p.hint}
+                data-preset={p.value}
+                onClick={() => selectPreset(p.value)}
+              >
+                <Icon size={18} />
+                {p.shortLabel}
+              </button>
+            );
+          })}
         </div>
       </section>
       <div className="settings-rows">

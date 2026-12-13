@@ -243,13 +243,14 @@ export function matchPreset(
   return found ? found.value : "custom";
 }
 
-/** 破坏性护栏是否生效：preset 跟随预设（完全放行默认关闭，其余默认开启），on / off 为显式设置。 */
+/** 完全放行优先于显式开关。 */
 export function guardDestructive(
   policy?: Pick<ToolPolicy, "guard_destructive" | "risks">,
 ): boolean {
-  if (policy?.guard_destructive === "on") return true;
-  if (policy?.guard_destructive === "off") return false;
-  return matchPreset(policy?.risks) !== "full_access";
+  return (
+    matchPreset(policy?.risks) !== "full_access" &&
+    policy?.guard_destructive !== "off"
+  );
 }
 
 export function toolRisk(tool?: ToolInfo): ToolRisk {
@@ -615,6 +616,10 @@ const TRACE_LAYER_META: Record<
   string,
   { label: () => string; tone: TraceTone }
 > = {
+  full_access: {
+    label: () => i18n.t("permissions:preset.full_access.shortLabel"),
+    tone: "warn",
+  },
   tool: { label: () => i18n.t("permissions:trace.layer.tool"), tone: "accent" },
   category: {
     label: () => i18n.t("permissions:trace.layer.category"),
@@ -709,7 +714,12 @@ export const HARD_L1_LAYERS = new Set([
 ]);
 
 /** 判断后端返回的 trace 是否属于不可被策略草稿解除的 L1 硬拒绝。 */
-export function isHardL1Deny(trace?: PermissionTrace): boolean {
+export function isHardL1Deny(
+  trace?: PermissionTrace,
+  fullAccess = false,
+): boolean {
+  if (fullAccess)
+    return trace?.decision === "deny" && trace.layer === "adapter";
   return Boolean(
     trace && trace.decision === "deny" && HARD_L1_LAYERS.has(trace.layer),
   );
@@ -757,7 +767,8 @@ export function deriveTraceBadge({
     target === "session" &&
     hasEffectiveCatalog &&
     tool?.trace &&
-    (!dirtyPolicy || isHardL1Deny(tool.trace))
+    (!dirtyPolicy ||
+      isHardL1Deny(tool.trace, matchPreset(profile.risks) === "full_access"))
   ) {
     return traceBadgeFromServer(tool.trace);
   }
@@ -765,6 +776,13 @@ export function deriveTraceBadge({
     return {
       layer: "available",
       label: i18n.t("approvals:notLoaded"),
+      tone: "warn",
+    };
+  }
+  if (matchPreset(profile.risks) === "full_access") {
+    return {
+      layer: "full_access",
+      label: TRACE_LAYER_META.full_access.label(),
       tone: "warn",
     };
   }
