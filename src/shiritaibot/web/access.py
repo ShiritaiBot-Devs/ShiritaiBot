@@ -5,24 +5,23 @@ from __future__ import annotations
 import asyncio
 from typing import Literal
 
+from shiritaibot.access import AccessControl, DmAccessConfig
 from shiritaibot.adapters.onebot11 import OneBot
 from shiritaibot.app import Application
-from shiritaibot.config import AdapterConfig, DmAccessConfig, Instance, Settings
+from shiritaibot.config import AdapterConfig, Instance, Settings
 from shiritaibot.core import Context, Model
 
 
 class AdapterPreview(Instance):
     type: Literal["onebot11", "feishu", "qq_official"]
     owner_id: str
-    groups: list[str]
-    friends: list[str]
-    ignore_users: list[str]
     app_id: str = ""
     domain: Literal["feishu", "lark"] = "feishu"
 
 
 class AccessPreview(Model):
     adapters: list[AdapterPreview]
+    access: AccessControl
     dm_access: DmAccessConfig
 
     def settings(self, current: Settings) -> Settings:
@@ -31,13 +30,14 @@ class AccessPreview(Model):
         for draft in self.adapters:
             base = saved.get((draft.id, draft.type)) or AdapterConfig(id=draft.id)
             adapters.append(base.model_copy(update=draft.model_dump(exclude_unset=True)))
-        return current.model_copy(update={"adapters": adapters, "dm_access": self.dm_access})
+        return current.model_copy(update={
+            "adapters": adapters, "access": self.access, "dm_access": self.dm_access,
+        })
 
 
 async def access_directory(runtime: Application, preview: AccessPreview | None = None) -> dict:
-    settings = runtime.config.value
-    if preview is not None:
-        settings = preview.settings(settings)
+    saved = runtime.config.value
+    settings = preview.settings(saved) if preview else saved
     adapters = {adapter.id: adapter for adapter in settings.adapters}
     names: dict[str, str] = {}
     friends: set[str] = set()
@@ -61,14 +61,15 @@ async def access_directory(runtime: Application, preview: AccessPreview | None =
         if adapter.type == "onebot11" and isinstance(bot := runtime.adapters.instances.get(adapter.id), OneBot)
     ))
     # Keep removed manual entries visible while the dashboard is previewing a draft.
-    candidates = settings.adapters + runtime.config.value.adapters if preview else settings.adapters
-    for adapter in candidates:
-        for actor in (adapter.owner_id, *adapter.friends, *adapter.ignore_users):
-            if actor:
-                names.setdefault(adapter.session(actor), "")
-        for group in adapter.groups:
-            if group:
-                names.setdefault(adapter.session(group, group=True), "")
+    for source in (settings, saved) if preview else (settings,):
+        for adapter in source.adapters:
+            rules = source.access.rules(adapter)
+            for actor in (adapter.owner_id, *rules.friends, *rules.ignore_users):
+                if actor:
+                    names.setdefault(adapter.session(actor), "")
+            for group in rules.groups:
+                if group:
+                    names.setdefault(adapter.session(group, group=True), "")
 
     identities = await runtime.store.query(
         "SELECT i.channel_ref, i.user_id, i.active_session, i.nickname_cache, u.tier "
@@ -109,16 +110,12 @@ async def access_directory(runtime: Application, preview: AccessPreview | None =
         if not adapter.enabled:
             allowed, reason = False, "adapter_disabled"
         elif group:
-            allowed = actor in adapter.groups
+            allowed = settings.access.group_allowed(adapter, actor)
             reason = "group_enabled" if allowed else "group_disabled"
         elif tier == "blocked":
             allowed, reason = False, "blocked"
         else:
-            allowed, reason = settings.dm_admission(
-                adapter, actor, friend=friend and (
-                    adapter.type != "qq_official" or settings.dm_access.auto_enable_new_friends
-                ),
-            )
+            allowed, reason = settings.access.dm_admission(adapter, actor, settings.dm_access, friend=friend)
         ctx = Context(
             identity.get("active_session", channel), actor, owner=owner, group=group, channel_ref=channel,
             user_id=identity.get("user_id", ""), user_tier=tier,

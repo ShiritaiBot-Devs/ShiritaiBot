@@ -1,4 +1,4 @@
-import type { AdapterConfig, Settings } from "../api/types";
+import type { Settings } from "../api/types";
 
 const owners: Partial<Record<keyof Settings, string>> = {
   providers: "models",
@@ -8,6 +8,8 @@ const owners: Partial<Record<keyof Settings, string>> = {
   vision: "models",
   agent_split: "models",
   agent_chat_handoff: "models",
+  adapters: "channels",
+  access: "users",
   tiers: "users",
   dm_access: "users",
   public_personas: "users",
@@ -25,19 +27,6 @@ const owners: Partial<Record<keyof Settings, string>> = {
   concurrency: "general",
 };
 
-function splitAdapter({
-  groups,
-  friends,
-  ignore_users,
-  auto_enable_new_groups,
-  ...connection
-}: AdapterConfig) {
-  return {
-    access: { groups, friends, ignore_users, auto_enable_new_groups },
-    connection,
-  };
-}
-
 export function dirtySettings(config: Settings | null, saved?: Settings) {
   const groups = new Set<string>();
   if (!config || !saved || config === saved) return groups;
@@ -45,23 +34,7 @@ export function dirtySettings(config: Settings | null, saved?: Settings) {
     return a !== b && JSON.stringify(a) !== JSON.stringify(b);
   }
   for (const key of Object.keys(config) as (keyof Settings)[]) {
-    if (key === "adapters") {
-      if (config.adapters === saved.adapters) continue;
-      if (config.adapters.length !== saved.adapters.length)
-        groups.add("channels");
-      for (const [index, adapter] of config.adapters.entries()) {
-        const previous = saved.adapters[index];
-        if (adapter === previous) continue;
-        if (adapter.id !== previous?.id) {
-          groups.add("channels");
-          continue;
-        }
-        const current = splitAdapter(adapter);
-        const old = splitAdapter(previous);
-        if (changed(current.connection, old.connection)) groups.add("channels");
-        if (changed(current.access, old.access)) groups.add("users");
-      }
-    } else if (key === "memory" && config.memory !== saved.memory) {
+    if (key === "memory" && config.memory !== saved.memory) {
       const { auto_provision_user_bank: current, ...memory } = config.memory;
       const { auto_provision_user_bank: previous, ...oldMemory } = saved.memory;
       if (current !== previous) groups.add("users");

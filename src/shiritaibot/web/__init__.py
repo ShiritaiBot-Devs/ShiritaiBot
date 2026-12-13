@@ -845,7 +845,7 @@ def create_app(
             {
                 "id": bot.config.session(group_id, group=True),
                 "name": name,
-                "enabled": group_id in bot.config.groups,
+                "enabled": runtime.config.value.access.group_allowed(bot.config, group_id),
             }
             for (bot, account), groups in zip(bots, directories, strict=True)
             if instances.get(bot.config.id) is bot and bot.self_id == account
@@ -858,7 +858,7 @@ def create_app(
                     {
                         "id": row["id"],
                         "name": row.get("name") or row["id"].removeprefix(prefix),
-                        "enabled": row["id"].removeprefix(prefix) in adapter.groups,
+                        "enabled": runtime.config.value.access.group_allowed(adapter, row["id"].removeprefix(prefix)),
                     }
                     for row in await runtime.store.list("qq_official_chat", adapter.id)
                     if row["id"].startswith(prefix) and row.get("present", True)

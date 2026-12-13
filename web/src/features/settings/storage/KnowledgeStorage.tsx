@@ -184,7 +184,7 @@ export function KnowledgeStorage({
           <div className="settings-rows">
             <SessionPicker
               client={client}
-              adapters={config.adapters}
+              config={config}
               suggestions={[
                 currentSession,
                 ...draftSessions,

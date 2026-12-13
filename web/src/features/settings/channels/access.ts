@@ -4,32 +4,21 @@ import type {
   AdapterConfig,
   Settings,
 } from "../../../api/types";
+import { accessRules, updateAccessRules } from "../../../lib/access";
 
 export function accessDraft(config: Settings): AccessDraft {
   return {
     adapters: config.adapters.map(
-      ({
+      ({ id, type, enabled, owner_id, app_id, domain }) => ({
         id,
         type,
         enabled,
         owner_id,
         app_id,
         domain,
-        friends,
-        groups,
-        ignore_users,
-      }) => ({
-        id,
-        type,
-        enabled,
-        owner_id,
-        app_id,
-        domain,
-        friends,
-        groups,
-        ignore_users,
       }),
     ),
+    access: config.access,
     dm_access: config.dm_access,
   };
 }
@@ -41,24 +30,22 @@ export function updateMembership(
   list: Membership,
   add: boolean,
 ): Settings {
-  return {
-    ...config,
-    adapters: config.adapters.map((adapter) => {
-      const ids = new Set(
-        targets
-          .filter((row) => row.adapter_id === adapter.id)
-          .map((row) => row.id),
-      );
-      if (!ids.size) return adapter;
-      const values = adapter[list];
-      return {
-        ...adapter,
-        [list]: add
-          ? [...new Set([...values, ...ids])]
-          : values.filter((id) => !ids.has(id)),
-      };
-    }),
-  };
+  let next = config;
+  for (const adapter of config.adapters) {
+    const ids = new Set(
+      targets
+        .filter((row) => row.adapter_id === adapter.id)
+        .map((row) => row.id),
+    );
+    if (!ids.size) continue;
+    const values = accessRules(config, adapter)[list];
+    next = updateAccessRules(next, adapter, {
+      [list]: add
+        ? [...new Set([...values, ...ids])]
+        : values.filter((id) => !ids.has(id)),
+    });
+  }
+  return next;
 }
 
 export function validAccessId(

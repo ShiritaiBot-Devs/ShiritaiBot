@@ -109,7 +109,8 @@ class Heartflow:
         return self.config.value.group_context.heartflow
 
     def enabled(self, session: str) -> bool:
-        group = self.config.value.group_context
+        settings = self.config.value
+        group = settings.group_context
         kind, adapter, target = session.split(":", 2)
         return (
             group.enabled
@@ -119,8 +120,8 @@ class Heartflow:
                 item.id == adapter
                 and item.type == "onebot11"
                 and item.enabled
-                and target in item.groups
-                for item in self.config.value.adapters
+                and settings.access.group_allowed(item, target)
+                for item in settings.adapters
             )
         )
 
@@ -301,6 +302,7 @@ class Heartflow:
             session,
             batch[-1][0],
             group=True,
+            channel_ref=session,
             interject=True,
             memory_profile=obs.profile,
             turn=obs.id,

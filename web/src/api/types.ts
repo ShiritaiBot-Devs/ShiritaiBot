@@ -89,10 +89,6 @@ export interface AdapterConfig extends Instance {
   token: string;
   self_id: string;
   owner_id: string;
-  groups: string[];
-  auto_enable_new_groups?: boolean;
-  friends: string[];
-  ignore_users: string[];
   auto_start: string[];
   auto_start_after: number;
   app_id?: string;
@@ -655,19 +651,21 @@ export interface AccessDirectory {
   rows: AccessRow[];
   dm_policies: Record<string, SessionPolicy>;
 }
+export interface AccessRules {
+  groups: string[];
+  friends: string[];
+  ignore_users: string[];
+  auto_enable_new_groups: boolean;
+}
+export interface AccessConfig {
+  instances: Record<string, AccessRules>;
+}
 export interface AccessDraft {
   adapters: Pick<
     AdapterConfig,
-    | "id"
-    | "type"
-    | "owner_id"
-    | "groups"
-    | "friends"
-    | "ignore_users"
-    | "enabled"
-    | "app_id"
-    | "domain"
+    "id" | "type" | "owner_id" | "enabled" | "app_id" | "domain"
   >[];
+  access: AccessConfig;
   dm_access: DmAccess;
 }
 export interface DmAccess {
@@ -769,6 +767,7 @@ export interface Settings {
   agent_split: boolean;
   agent_chat_handoff: boolean;
   adapters: AdapterConfig[];
+  access: AccessConfig;
   dm_access: DmAccess;
   tiers: Record<"owner" | "trusted" | "standard" | "guest", UserTierConfig>;
   subagents: SubagentConfig[];

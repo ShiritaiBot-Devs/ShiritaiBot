@@ -25,7 +25,9 @@ class WatchAccess:
             and ctx.access.allows(adapter.owner_id == ctx.actor)
             and (
                 ctx.session == adapter.session(ctx.actor)
-                or ctx.group and ctx.session in {adapter.session(g, group=True) for g in adapter.groups}
+                or ctx.group and any(
+                    ctx.session == adapter.session(group, group=True) for group in cfg.access.rules(adapter).groups
+                )
             )
             for adapter in cfg.adapters
         ):

@@ -232,7 +232,7 @@ export function MemoryStorage({
           <div className="settings-rows">
             <SessionPicker
               client={client}
-              adapters={config.adapters}
+              config={config}
               suggestions={[
                 currentSession,
                 ...draftSessions,

@@ -83,7 +83,7 @@ class Application:
         await self.vault.open()
         protected = await self.vault.protect_settings(self.config.value)
         upgraded = self.config.upgraded_permissions
-        if upgraded or protected != self.config.value:
+        if upgraded or self.config.upgraded_access or protected != self.config.value:
             await self.config.save(protected)
         self.permissions = Permissions(self.config, self.store)
         upgraded += await self.permissions.load_dm_policies()
@@ -458,16 +458,13 @@ class Application:
             if (
                 adapter is None
                 or adapter != bot.config
-                or not adapter.auto_enable_new_groups
-                or group_id in adapter.groups
+                or not settings.access.enable_joined_group(adapter, group_id)
             ):
                 return
-            adapter.groups.append(group_id)
             try:
                 await self.config.save(settings, expected_version=version)
             except ConfigRevisionConflict:
                 continue
-            bot.config = adapter
             self.bus.emit({"kind": "onebot_group_enabled"})
             bot.log.log(Text("adapters.log.groupAutoEnabled", target=group_id))
             return
@@ -544,7 +541,10 @@ class Application:
             )
         for library in settings.knowledge.libraries:
             self.knowledge_bases[library].wake.set()
-        if settings.adapters != previous.adapters or settings.dm_access != previous.dm_access:
+        if (
+            settings.adapters != previous.adapters or settings.dm_access != previous.dm_access
+            or settings.access != previous.access
+        ):
             await self.adapters.sync_dm_directory()
         await self.runtime.cancel_reconfigured_sessions(previous)
         await self.permissions.menu.reconfigured()

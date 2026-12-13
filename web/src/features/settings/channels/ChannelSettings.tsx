@@ -13,6 +13,12 @@ import { SettingsFields } from "../SettingsFields";
 import { createAdapter, adapterFields } from "../../../config/schema";
 import { ChannelRegistration } from "./ChannelRegistration";
 import { useNotice } from "../../../hooks/useNotice";
+import {
+  accessInstanceKey,
+  accessRules,
+  bindingChanged,
+  updateAdapters,
+} from "../../../lib/access";
 import { uniqueId } from "../../../lib/utils";
 import { useWorkspaceDraft } from "../../../providers/ConfigDraftProvider";
 import type { ConfigPageProps } from "../../../pages/common";
@@ -30,15 +36,26 @@ export function ChannelSettings({
   const { warn, succeed } = useNotice(),
     cache = useQueryClient();
   const [qr, setQr] = useState(false);
+  const [conflictingId, setConflictingId] = useState<string>();
   const health = useQuery({
     queryKey: ["health"],
     queryFn: () => client.health(),
     refetchInterval: 10000,
   });
   const items = config.adapters;
-  const selection = useInstanceDraft(items, (adapters) =>
-    setConfig({ ...config, adapters }),
-  );
+  const selection = useInstanceDraft(items, (adapters, before, after) => {
+    if (before && after && bindingChanged(before, after)) {
+      const rules = accessRules(config, before);
+      if (
+        rules.friends.length ||
+        rules.groups.length ||
+        rules.ignore_users.length ||
+        rules.auto_enable_new_groups !== (before.type === "qq_official")
+      )
+        warn(t("accessReset"));
+    }
+    setConfig(updateAdapters(config, adapters, before, after));
+  });
   const { item, index, select } = selection;
   const savedItem = (id: string) =>
     saved?.settings.adapters.find((row) => row.id === id);
@@ -134,6 +151,18 @@ export function ChannelSettings({
     sameConnection(item, savedAdapter) &&
     health.data?.adapter_diagnostics?.[item.id];
   function update(next: AdapterConfig) {
+    if (
+      items.some(
+        (row, i) =>
+          i !== index &&
+          (row.id === next.id ||
+            accessInstanceKey(row) === accessInstanceKey(next)),
+      )
+    ) {
+      setConflictingId(next.id);
+      return;
+    }
+    setConflictingId(undefined);
     const normalized: AdapterConfig =
       next.type === "qq_official"
         ? {
@@ -174,7 +203,15 @@ export function ChannelSettings({
       >
         {editor && (
           <>
-            <div className="settings-rows">
+            <div
+              className="settings-rows"
+              onBlur={() => {
+                if (conflictingId !== undefined) {
+                  setConflictingId(undefined);
+                  warn(t("duplicateId"));
+                }
+              }}
+            >
               <SettingRow label={t("shell:workspace.users")}>
                 <OpenSettingsButton
                   name={t("shell:workspace.users")}
@@ -184,7 +221,11 @@ export function ChannelSettings({
                 />
               </SettingRow>
               <SettingsFields
-                value={editor}
+                value={
+                  conflictingId === undefined
+                    ? editor
+                    : { ...editor, id: conflictingId }
+                }
                 fields={adapterFields(
                   editor,
                   sameApp(editor, savedAdapter) &&

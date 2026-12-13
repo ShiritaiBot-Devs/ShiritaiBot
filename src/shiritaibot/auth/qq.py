@@ -268,10 +268,9 @@ class QQSession:
             result["path"] = Path(result["path"]).relative_to(ctx.files(self.app.home).workspace).as_posix()
         return result
 
-    @staticmethod
-    def managed_group(bot: QQOfficial, value) -> str:
+    def managed_group(self, bot: QQOfficial, value) -> str:
         group = str(value)
-        if not bot.config.qq_group_management or group not in bot.config.groups:
+        if not bot.config.qq_group_management or not self.app.config.value.access.group_allowed(bot.config, group):
             raise PublicError("tools.qq.adapterUnavailable")
         return bot.destination("group", group)
 
@@ -290,7 +289,7 @@ class QQSession:
         if isinstance(bot, QQOfficial):
             return (
                 row.get("app_id") == bot.config.app_id and row["adapter"] == bot.config.id
-                and row["group_id"] in bot.config.groups
+                and self.app.config.value.access.group_allowed(bot.config, row["group_id"])
             )
         return not row.get("app_id")
 

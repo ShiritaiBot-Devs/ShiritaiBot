@@ -1,4 +1,6 @@
 {
+  "accessReset": "Changing the binding reset the draft allowlist, ignored accounts and group access rules. Discard changes to restore the saved settings.",
+  "duplicateId": "This instance ID is already in use.",
   "dm": {
     "title": "Users and groups",
     "intro": "Manage users, groups, permissions and quotas.",

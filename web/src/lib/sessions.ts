@@ -1,4 +1,5 @@
 import type { AdapterConfig, TurnRecord } from "../api/types";
+import { accessInstanceKey } from "./access";
 import i18n from "../i18n";
 import { dateFormat } from "./utils";
 
@@ -77,13 +78,8 @@ export function adapterSessionId(
   kind: "private" | "group",
   target: string,
 ): string {
-  const binding =
-    adapter.type === "feishu"
-      ? `${adapter.domain ?? "feishu"}.${adapter.app_id ?? ""}/`
-      : adapter.type === "qq_official"
-        ? `qqofficial.${adapter.app_id ?? ""}/`
-        : "";
-  return `${kind}:${adapter.id}:${binding}${target}`;
+  const key = accessInstanceKey(adapter);
+  return `${kind}:${key}${key === adapter.id ? ":" : "/"}${target}`;
 }
 
 export function sessionRole(id: string): SessionGroupKey {

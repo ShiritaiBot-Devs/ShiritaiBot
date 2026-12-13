@@ -11,6 +11,8 @@ import { LoadingBar } from "../../../components/LoadingBar";
 import { PAGE_SIZE, Pagination } from "../../../components/Pagination";
 import { QueryErrorNotice } from "../../../components/QueryErrorNotice";
 import type { ConfigPageProps } from "../../../pages/common";
+import { accessRules } from "../../../lib/access";
+import { adapterSessionId } from "../../../lib/sessions";
 import { useWorkspaceDraft } from "../../../providers/ConfigDraftProvider";
 import { IconButton, Switch } from "../../../ui/workspace";
 import {
@@ -68,8 +70,17 @@ export function AccessList(props: ListProps) {
   });
   const data = preview ? (pending.data ?? directory.data) : directory.data;
   const accounts = new Map(users.data?.map((user) => [user.id, user]));
-  const adapters = new Map(config.adapters.map((a) => [a.id, a]));
-  const rows = data?.rows ?? [];
+  const rules = new Map(
+    config.adapters.map((a) => [a.id, accessRules(config, a)]),
+  );
+  // While preview is loading, cached rows can still refer to a previous app binding.
+  const bindings = new Map(config.adapters.map((a) => [a.id, a]));
+  const rows = (data?.rows ?? []).filter((row) => {
+    const binding = bindings.get(row.adapter_id);
+    return (
+      binding && row.channel === adapterSessionId(binding, row.kind, row.id)
+    );
+  });
   const linked = new Set(rows.map((row) => row.user_id));
   const matches = (text: string) =>
     text.toLowerCase().includes(search.trim().toLowerCase());
@@ -88,7 +99,7 @@ export function AccessList(props: ListProps) {
         )
       : [];
   const filtered = rows.filter((row) => {
-    const a = adapters.get(row.adapter_id);
+    const a = rules.get(row.adapter_id);
     if (row.kind !== kind || !a || (adapter && adapter !== row.adapter_id))
       return false;
     if (
@@ -113,7 +124,7 @@ export function AccessList(props: ListProps) {
   const visible = filtered.slice(offset, offset + PAGE_SIZE);
   const chosen = visible.filter((row) => selected.includes(row.channel));
   const current = rows.find(
-    (row) => row.channel === detail && adapters.has(row.adapter_id),
+    (row) => row.channel === detail && rules.has(row.adapter_id),
   );
   const reset = () => {
     setPage(1);
@@ -156,7 +167,6 @@ export function AccessList(props: ListProps) {
     directory.error || (preview && pending.error) || (!group && users.error);
 
   const items = (current ? [current] : visible).map((row) => {
-    const a = adapters.get(row.adapter_id)!;
     const user = accounts.get(row.user_id);
     const tier = user?.tier || row.tier;
     const name = row.name || user?.display_name || row.id;
@@ -173,7 +183,7 @@ export function AccessList(props: ListProps) {
     return {
       id: row.channel,
       name,
-      subtitle: [a.id, name !== row.id && row.id, reason]
+      subtitle: [row.adapter_id, name !== row.id && row.id, reason]
         .filter(Boolean)
         .join(" · "),
       status: {
@@ -372,7 +382,7 @@ export function AccessList(props: ListProps) {
           }
           rowActions={(i) => {
             const { name, row, mode, source, tier, user } = items[i];
-            const a = adapters.get(row.adapter_id)!;
+            const a = rules.get(row.adapter_id)!;
             return (
               <>
                 <div className="access-summary">
@@ -425,12 +435,12 @@ export function AccessList(props: ListProps) {
             );
           }}
         >
-          {current && adapters.has(current.adapter_id) && (
+          {current && (
             <AccessDetail
               {...props}
               key={current.channel}
               row={current}
-              item={adapters.get(current.adapter_id)!}
+              rules={rules.get(current.adapter_id)!}
               policies={data?.dm_policies}
               user={accounts.get(current.user_id)}
               disabled={updating}

@@ -480,7 +480,7 @@ def qq_tools(app) -> list[Tool]:
                 "group_id": g.get("group_id"),
                 "name": g.get("group_name"),
                 "members": g.get("member_count"),
-                "enabled": str(g.get("group_id")) in bot.config.groups,
+                "enabled": app.config.value.access.group_allowed(bot.config, str(g.get("group_id"))),
             }
             for g in groups
         ]

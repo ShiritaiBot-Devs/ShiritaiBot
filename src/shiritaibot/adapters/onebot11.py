@@ -524,7 +524,7 @@ class AdapterHub:
             "UNION SELECT id FROM records WHERE kind='session' AND id GLOB 'private:*'"
         )}
         for adapter in settings.adapters:
-            actors = set(filter(None, [adapter.owner_id, *adapter.friends]))
+            actors = set(filter(None, [adapter.owner_id, *settings.access.rules(adapter).friends]))
             for channel in channels:
                 if channel.startswith(f"private:{adapter.id}:"):
                     actor = channel.split(":", 2)[2].rsplit("/", 1)[-1]
@@ -607,7 +607,7 @@ class AdapterHub:
         cfg, settings = bot.config, self.config.value
         group, target, user = incoming.group, incoming.target, incoming.user
         session = cfg.session(target, group=group)
-        if user in cfg.ignore_users:
+        if settings.access.ignored(cfg, user):
             return
         dedup = f"qqofficial:{cfg.app_id}:{incoming.message_id}"
         await self.observe_qq_chat(bot, session, incoming.name if not group else "", full=incoming.full_group)
@@ -795,7 +795,7 @@ class AdapterHub:
         if event == "GROUP_JOIN_REQUEST":
             member, request_id = data.get("member_openid"), data.get("join_request_id")
             if (
-                not cfg.qq_group_management or target not in cfg.groups
+                not cfg.qq_group_management or not self.config.value.access.group_allowed(cfg, target)
                 or not isinstance(member, str) or not OPEN_ID.fullmatch(member)
                 or not isinstance(request_id, str) or not request_id or data.get("auto_approved")
             ):
@@ -826,12 +826,10 @@ class AdapterHub:
                 row.pop("full_messages", None)
                 row.pop("group_info_checked", None)
         await self.store.put("qq_official_chat", session, row, cfg.id)
-        if (
-            event == "FRIEND_ADD" and self.config.value.dm_access.mode == "friends"
-            and self.config.value.dm_access.auto_enable_new_friends
-        ):
-            await register_dm(self.store, self.config.value, cfg, target, seen=False)
-        if event == "GROUP_ADD_ROBOT" and cfg.auto_enable_new_groups and self.on_group_join:
+        settings = self.config.value
+        if event == "FRIEND_ADD" and settings.access.uses_friends(cfg, settings.dm_access):
+            await register_dm(self.store, settings, cfg, target, seen=False)
+        if event == "GROUP_ADD_ROBOT" and settings.access.auto_groups(cfg) and self.on_group_join:
             await self.on_group_join(bot, target)
         if event == "GROUP_ADD_ROBOT":
             await self.qq_group_name(bot, session, target)
@@ -843,7 +841,7 @@ class AdapterHub:
             group_id = str(event.get("group_id", ""))
             if (
                 event.get("notice_type") == "group_increase"
-                and bot.config.auto_enable_new_groups
+                and self.config.value.access.auto_groups(bot.config)
                 and bot.status == "connected"
                 and bot.self_id
                 and str(event.get("self_id") or "") == str(event.get("user_id") or "") == bot.self_id
@@ -870,7 +868,8 @@ class AdapterHub:
         if event.get("post_type") != "message" or not bot.self_id:
             return
         user = str(event.get("user_id", ""))
-        if user == bot.self_id or user in cfg.ignore_users:
+        settings = self.config.value
+        if user == bot.self_id or settings.access.ignored(cfg, user):
             return
         group = event.get("message_type") == "group"
         target = str(event.get("group_id")) if group else user
@@ -882,13 +881,13 @@ class AdapterHub:
             str(s.get("data", {}).get("text", "")) for s in parts if s.get("type") == "text"
         ).strip()
         mentioned = mentions_bot(parts, bot.self_id)
-        if text.lower() == "/id" and (not group or mentioned or target in cfg.groups):
+        group_enabled = group and settings.access.group_allowed(cfg, target)
+        if text.lower() == "/id" and (not group or mentioned or group_enabled):
             await self.enqueue(session, identity_text(user, session), decorate=False)
             return
-        settings = self.config.value
         friend = False
         if not group and not settings.dm_allowed(cfg, user):
-            friend = settings.dm_access.mode in {"friends", "legacy"} and user in await bot.friend_ids()
+            friend = settings.access.uses_friends(cfg, settings.dm_access) and user in await bot.friend_ids()
             if not settings.dm_allowed(cfg, user, friend=friend):
                 bot.log.debug("adapters.log.ignoredStranger", speaker)
                 if re.fullmatch(r"[1-9][0-9]*", user) and (
@@ -899,7 +898,7 @@ class AdapterHub:
         if not group and not re.fullmatch(r"[1-9][0-9]*", user):
             bot.log.debug("adapters.log.ignoredStranger", speaker)
             return
-        if group and target not in cfg.groups:
+        if group and not group_enabled:
             if mentioned and text.startswith("/"):
                 bot.log.log(Text("adapters.log.disabledGroupCommand", target=target))
             else:
@@ -1005,7 +1004,7 @@ class AdapterHub:
                         return
                     if builtin_slash(text):
                         await self.runtime.submit(
-                            Context(session, user, owner=user == cfg.owner_id, group=True), text
+                            Context(session, user, owner=user == cfg.owner_id, group=True, channel_ref=session), text
                         )
                 return
             if self.hooks is not None and await self.hooks.dispatch(message(False)):
@@ -1089,6 +1088,7 @@ class AdapterHub:
                     owner,
                     group,
                     group_wake=wake,
+                    channel_ref=channel if group else "",
                     dm_friend=friend,
                     group_input_seqs=(group_seq,) if group_seq else (),
                     actor_name=str(sender.get("card") or sender.get("nickname") or ""),
@@ -1143,7 +1143,7 @@ class AdapterHub:
         try:
             assert self.runtime is not None
             await self.runtime.submit(
-                Context(session, user, "chat", group=True, interject=True), prompt
+                Context(session, user, "chat", group=True, interject=True, channel_ref=session), prompt
             )
         except Exception as exc:
             get_logger("adapters.log.groupSource").debug(Text("adapters.log.interjectFailed", name=describe_error(exc)))
@@ -1366,8 +1366,7 @@ class AdapterHub:
             )
 
     async def qq_dm_friend(self, channel: str) -> bool:
-        access = self.config.value.dm_access
-        if access.mode != "friends" or not access.auto_enable_new_friends or not channel.startswith("private:"):
+        if not channel.startswith("private:"):
             return False
         row = await self.store.get("qq_official_chat", channel) or {}
         return bool(row.get("is_friend"))

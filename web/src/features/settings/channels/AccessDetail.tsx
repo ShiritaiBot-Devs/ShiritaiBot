@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   AccessRow,
-  AdapterConfig,
+  AccessRules,
   DirectUser,
   DirectUserTier,
   SessionPolicy,
@@ -95,13 +95,13 @@ export function UserAccount({
 export function AccessDetail(
   props: ConfigPageProps &
     AccountProps & {
-      item: AdapterConfig;
+      rules: AccessRules;
       row: AccessRow;
       user?: DirectUser;
       policies?: Record<string, SessionPolicy>;
     },
 ) {
-  const { config, setConfig, row, item, user, policies } = props;
+  const { config, setConfig, row, rules, user, policies } = props;
   const { t } = useTranslation(["adapters", "common", "memory", "knowledge"]);
   const [target, selectTarget] = useState("");
   const group = row.kind === "group";
@@ -132,21 +132,21 @@ export function AccessDetail(
     setConfig({ ...config, [key]: { ...config[key], sessions: next } });
   }
   const membership = group ? "groups" : "friends";
-  const ignored = item.ignore_users.includes(row.id);
+  const ignored = rules.ignore_users.includes(row.id);
   return (
     <div className="settings-stack">
       <SettingSection title={t("dm.status")}>
         <SettingRow label={t(row.allowed ? "dm.allowed" : "dm.denied")}>
           {t(`dm.reasons.${row.reason}`)}
         </SettingRow>
-        {(!row.owner || item.friends.includes(row.id)) && (
+        {(!row.owner || rules.friends.includes(row.id)) && (
           <SettingRow
             label={t(group ? "dm.enabled" : "dm.allowlist")}
             help={group ? undefined : t("dm.modeHelp")}
           >
             <Switch
               label={t(group ? "dm.enabled" : "dm.allowlist")}
-              value={item[membership].includes(row.id)}
+              value={rules[membership].includes(row.id)}
               onChange={(v) =>
                 setConfig(updateMembership(config, [row], membership, v))
               }

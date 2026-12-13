@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DmAccess, DmQuota, UserTierConfig } from "../../../api/types";
 import type { ConfigPageProps } from "../../../pages/common";
+import { accessRules, updateAccessRules } from "../../../lib/access";
 import { EnumControl, SegmentedControl } from "../../../ui/SegmentedControl";
 import { Control } from "../../../ui/FieldControl";
 import { SettingRow, Switch } from "../../../ui/workspace";
@@ -94,17 +95,11 @@ function AccessSettings({ config, setConfig }: ConfigPageProps) {
             <SettingRow key={item.id} label={item.id}>
               <Switch
                 label={item.id}
-                value={
-                  item.auto_enable_new_groups ??
-                  (item.type === "qq_official" && !item.groups.length)
-                }
+                value={accessRules(config, item).auto_enable_new_groups}
                 onChange={(auto_enable_new_groups) =>
-                  setConfig({
-                    ...config,
-                    adapters: config.adapters.map((a) =>
-                      a === item ? { ...a, auto_enable_new_groups } : a,
-                    ),
-                  })
+                  setConfig(
+                    updateAccessRules(config, item, { auto_enable_new_groups }),
+                  )
                 }
               />
             </SettingRow>

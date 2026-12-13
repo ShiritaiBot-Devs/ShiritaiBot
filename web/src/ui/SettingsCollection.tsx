@@ -11,7 +11,7 @@ export type InstanceStatus = {
 };
 export function useInstanceDraft<T extends { id: string }>(
   items: T[],
-  change: (next: T[]) => void,
+  change: (next: T[], previous?: T, replacement?: T) => void,
 ) {
   const [open, setOpen] = useState(() =>
     new URLSearchParams(location.hash.split("?")[1]).has("field"),
@@ -37,17 +37,21 @@ export function useInstanceDraft<T extends { id: string }>(
     select,
     selectIndex: (i: number) => select(items[i].id, i),
     add(next: T) {
-      change([...items, next]);
+      change([...items, next], undefined, next);
       select(next.id, items.length);
     },
     edit(next: T) {
-      change(items.map((item, i) => (i === index ? next : item)));
+      change(
+        items.map((item, i) => (i === index ? next : item)),
+        items[index],
+        next,
+      );
       select(next.id, index);
     },
     remove() {
       const next = items.filter((_, i) => i !== index);
       const position = Math.max(0, Math.min(index, next.length - 1));
-      change(next);
+      change(next, items[index]);
       select(next[position]?.id ?? "", position);
       setOpen(false);
     },

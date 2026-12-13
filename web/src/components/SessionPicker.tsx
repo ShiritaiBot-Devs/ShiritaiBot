@@ -2,7 +2,8 @@ import { SettingRow, useModernWorkspace } from "../ui/workspace";
 import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import type { ApiClient } from "../api/client";
-import type { AdapterConfig } from "../api/types";
+import type { Settings } from "../api/types";
+import { accessRules } from "../lib/access";
 import {
   adapterSessionId,
   isMainSession,
@@ -30,7 +31,7 @@ export function SessionOptions({
 
 export function SessionPicker({
   client,
-  adapters,
+  config,
   suggestions,
   session,
   onChange,
@@ -38,7 +39,7 @@ export function SessionPicker({
   titles,
 }: {
   client: ApiClient;
-  adapters: AdapterConfig[];
+  config: Pick<Settings, "adapters" | "access">;
   suggestions: string[];
   session: string;
   onChange: (session: string) => void;
@@ -51,14 +52,17 @@ export function SessionPicker({
     queryKey: ["records", "session"],
     queryFn: () => client.records("session"),
   });
-  const configured = adapters.flatMap((adapter) => [
-    ...[adapter.owner_id, ...adapter.friends]
-      .filter(Boolean)
-      .map((target) => adapterSessionId(adapter, "private", target)),
-    ...adapter.groups.map((target) =>
-      adapterSessionId(adapter, "group", target),
-    ),
-  ]);
+  const configured = config.adapters.flatMap((adapter) => {
+    const rules = accessRules(config, adapter);
+    return [
+      ...[adapter.owner_id, ...rules.friends]
+        .filter(Boolean)
+        .map((target) => adapterSessionId(adapter, "private", target)),
+      ...rules.groups.map((target) =>
+        adapterSessionId(adapter, "group", target),
+      ),
+    ];
+  });
   const sessions = [
     "web:owner",
     session,

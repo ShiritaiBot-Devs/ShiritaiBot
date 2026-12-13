@@ -73,7 +73,7 @@ export function ModelRoutes({
           <>
             <SessionPicker
               client={client}
-              adapters={config.adapters}
+              config={config}
               suggestions={[
                 ...Object.keys(config.policy.sessions),
                 ...Object.keys(sessions),

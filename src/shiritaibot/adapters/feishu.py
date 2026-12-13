@@ -78,7 +78,7 @@ class Feishu:
         if self.transport is not None:
             if issue := self.transport.credential_error or self.transport.connection_error:
                 parts.append(t(issue))
-            if self.config.groups and self.transport.group_message_scope is not True:
+            if self.settings.value.access.rules(self.config).groups and self.transport.group_message_scope is not True:
                 parts.append(
                     t(
                         "adapters.feishu.scopeMissing"
@@ -132,7 +132,7 @@ class Feishu:
                     and not self.settings.value.dm_access.reject_reply):
                 return
         elif message.chat_type == "group":
-            if message.chat_id not in self.config.groups:
+            if not self.settings.value.access.group_allowed(self.config, message.chat_id):
                 return
             if not (
                 self.config.feishu_group_context
@@ -191,6 +191,9 @@ class Feishu:
         settings = self.settings.value
         channel = self.session_of(message)
         owner = not group and message.sender_id == cfg.owner_id
+        # The group can be disabled while this message is waiting in the queue.
+        if group and not settings.access.group_allowed(cfg, message.chat_id):
+            return
         if not group and not settings.dm_allowed(cfg, message.sender_id):
             text = rejection_text(self.reject_until, settings.dm_access.reject_reply, channel, message.sender_id)
             if text and self.transport:
@@ -329,7 +332,7 @@ class Feishu:
             binding == self.config.feishu_binding
             and bool(recipient)
             and (
-                recipient in self.config.groups
+                self.settings.value.access.group_allowed(self.config, recipient)
                 if kind == "group"
                 else kind == "private" and self.settings.value.dm_allowed(self.config, recipient)
             )

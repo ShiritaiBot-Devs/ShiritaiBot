@@ -9,6 +9,7 @@ import type {
   ToolPolicy,
 } from "../api/types";
 import { CONFIG_SNAPSHOT_KEY } from "./useConfigDraft";
+import { accessRules } from "../lib/access";
 import { adapterSessionId, isMainSession, sessionRole } from "../lib/sessions";
 import {
   PERMISSIONS,
@@ -139,7 +140,9 @@ export function usePolicyTarget({
     .filter((a) => a.type === "feishu" && a.enabled && a.app_id)
     .flatMap((a) => [
       ...(a.owner_id ? [adapterSessionId(a, "private", a.owner_id)] : []),
-      ...a.groups.map((group) => adapterSessionId(a, "group", group)),
+      ...accessRules(savedConfig, a).groups.map((group) =>
+        adapterSessionId(a, "group", group),
+      ),
     ]);
   const knownSessions = [
     "web:owner",

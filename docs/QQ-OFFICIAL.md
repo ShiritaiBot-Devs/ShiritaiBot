@@ -6,7 +6,11 @@
 
 新配置默认使用 WebSocket，本机只需能访问 QQ API 和 Gateway。沙箱可设置 `qq_sandbox = true`。已有配置沿用 Webhook，可在协议连接中切换。若使用 Webhook，在开放平台配置公网 HTTPS 回调，并通过反向代理转发，启动时用 `--allowed-host` 允许该域名。例如实例 ID 为 `qq-official` 时，回调路径是 `/api/adapters/qq-official/qq-official/callback`。平台要求 API IP 白名单时填写实例的出口 IP。
 
-在 QQ 单聊发送 `/id`，或在群里 @ 机器人后发送 `/id`，即可查看当前发送者和会话的 OpenID。将主人单聊 OpenID 填入 `owner_id`，其他允许的单聊和群分别填入 `friends` 和 `groups`。单聊用户和各群成员的 OpenID 分开使用。开启 `auto_enable_new_groups` 后，收到机器人入群事件时可自动启用新群。协议连接页显示本地发现的会话及已观测到的主动消息开关。
+在 QQ 单聊发送 `/id`，或在群里 @ 机器人后发送 `/id`，即可查看当前发送者和会话的 OpenID。将主人单聊 OpenID 填入通道连接中的 `owner_id`。单聊用户和各群成员的 OpenID 分开使用。
+
+在 **设置 → 用户与群聊** 中选择协议端实例，进入「私聊用户」管理白名单和忽略名单，进入「群聊」启用指定群。「接入策略」可设置是否自动启用新群。保存名单时连接保持在线。
+
+旧配置会在启动时自动迁移。例如实例 `qq-official` 绑定 App ID `12345` 时，`friends`、`ignore_users`、`groups` 和 `auto_enable_new_groups` 存放在 `[access.instances."qq-official:qqofficial.12345"]`。换绑其他应用时需重新设置这些规则。
 
 被动回复优先使用 60 分钟内的入站消息，单聊最多 4 条，群聊默认最多 5 条。如果机器人开发者在指定群拥有平台认定的 50 条额度，可用 `qq_group_reply_limit = 50` 提高此适配器的本地上限。可用额度耗尽后，后续回复和定时任务、监控、审批等通知可使用主动消息，遵守 QQ 的主动消息开关和频率限制。
 

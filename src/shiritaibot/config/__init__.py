@@ -15,6 +15,8 @@ import tomli_w
 from pydantic import (
     Field,
     JsonValue,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
     StringConstraints,
     TypeAdapter,
     ValidationError,
@@ -22,6 +24,7 @@ from pydantic import (
     model_validator,
 )
 
+from shiritaibot.access import AccessControl, AccessRules, DmAccessConfig, binding_key
 from shiritaibot.core import (
     ChannelApprovalCaps,
     Context,
@@ -327,10 +330,7 @@ class AdapterConfig(Instance):
     token: str = ""
     self_id: str = ""
     owner_id: str = ""
-    groups: list[str] = Field(default_factory=list)
-    auto_enable_new_groups: bool = False
-    friends: list[str] = Field(default_factory=list)
-    ignore_users: list[str] = Field(default_factory=list)
+    _legacy_access: AccessRules | None = PrivateAttr(default=None)
     # Relaunch the protocol backend (e.g. NapCat) when it stays unreachable because the
     # process itself disappeared. One argv element per entry; empty disables it.
     auto_start: list[str] = Field(default_factory=list)
@@ -349,12 +349,22 @@ class AdapterConfig(Instance):
     feishu_group_context: bool = False
     memory_profile: ProfileId = "feishu"
 
-    @model_validator(mode="before")
+    @model_validator(mode="wrap")
     @classmethod
-    def omit_write_only_indicator(cls, value):
-        if isinstance(value, dict) and "app_secret_configured" in value:
-            value = {key: item for key, item in value.items() if key != "app_secret_configured"}
-        return value
+    def read_legacy_adapter(cls, value, handler: ModelWrapValidatorHandler[AdapterConfig]) -> AdapterConfig:
+        if not isinstance(value, dict):
+            return handler(value)
+        data = dict(value)
+        data.pop("app_secret_configured", None)
+        legacy = {key: data.pop(key) for key in AccessRules.model_fields if key in data}
+        adapter = handler(data)
+        if legacy:
+            adapter._legacy_access = AccessRules.model_validate(legacy).for_binding(adapter)
+        return adapter
+
+    @property
+    def legacy_access(self) -> AccessRules | None:
+        return self._legacy_access
 
     @field_validator("wake_keywords")
     @classmethod
@@ -368,10 +378,6 @@ class AdapterConfig(Instance):
                 raise ValueError(t("config.feishuAppId"))
             if self.owner_id and not re.fullmatch(r"ou_[A-Za-z0-9]+", self.owner_id):
                 raise ValueError(t("config.feishuOwner"))
-            if any(not re.fullmatch(r"oc_[A-Za-z0-9]+", group) for group in self.groups):
-                raise ValueError(t("config.feishuGroup"))
-            if self.groups and not self.wake_keywords:
-                raise ValueError(t("config.feishuWakeWord"))
         if self.type == "qq_official":
             if self.app_id and not re.fullmatch(r"[0-9]+", self.app_id):
                 raise ValueError(t("config.qqAppIdDigits"))
@@ -381,14 +387,7 @@ class AdapterConfig(Instance):
             # 该开关留着只会误导用户，因此在官方通道上强制关闭（正式域名的接口用法一致）。
             if self.qq_sandbox:
                 self.qq_sandbox = False
-            # Keep the legacy onboarding default, but respect an explicit opt-out.
-            if not self.groups and "auto_enable_new_groups" not in self.model_fields_set:
-                self.auto_enable_new_groups = True
-            if any(
-                not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value)
-                for value in [self.owner_id, *self.groups, *self.friends, *self.ignore_users]
-                if value
-            ):
+            if self.owner_id and not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", self.owner_id):
                 raise ValueError(t("config.qqOpenId"))
         return self
 
@@ -1152,15 +1151,6 @@ class UserTierConfig(Model):
     quota: DmQuota = Field(default_factory=DmQuota)
 
 
-class DmAccessConfig(Model):
-    # Absent in older configs, retain each adapter's existing admission rules.
-    mode: Literal["legacy", "owner_only", "allowlist", "friends", "open"] = "legacy"
-    default_tier: Literal["trusted", "standard", "guest"] = "standard"
-    auto_enable_new_friends: bool = True
-    reject_reply: str = Field(default="", max_length=1000)
-    welcome_message: str = Field(default="", max_length=2000)
-
-
 class RuntimeLimits(Model):
     subagent_concurrency: int = Field(default=3, ge=1)
     subagent_capacity: int = Field(default=20, ge=1)
@@ -1196,6 +1186,7 @@ class Settings(Model):
     agent_split: bool = False
     agent_chat_handoff: bool = False
     adapters: list[AdapterConfig] = Field(default_factory=list)
+    access: AccessControl = Field(default_factory=AccessControl)
     dm_access: DmAccessConfig = Field(default_factory=DmAccessConfig)
     tiers: dict[Literal["owner", "trusted", "standard", "guest"], UserTierConfig] = Field(default_factory=dict)
     public_personas: list[str] = Field(default_factory=list)
@@ -1433,23 +1424,7 @@ class Settings(Model):
         return UserTierConfig()
 
     def dm_allowed(self, adapter: AdapterConfig, actor: str, *, friend: bool = False) -> bool:
-        return self.dm_admission(adapter, actor, friend=friend)[0]
-
-    def dm_admission(self, adapter: AdapterConfig, actor: str, *, friend: bool = False) -> tuple[bool, str]:
-        if not actor or actor in adapter.ignore_users:
-            return False, "ignored"
-        if actor == adapter.owner_id:
-            return True, "owner"
-        mode = self.dm_access.mode
-        if mode == "owner_only" or (mode == "legacy" and adapter.type == "feishu"):
-            return False, "owner_only"
-        if mode == "open":
-            return True, "open"
-        if actor in adapter.friends:
-            return True, "allowlist"
-        if friend and (mode == "friends" or mode == "legacy" and adapter.type == "onebot11"):
-            return True, "friend"
-        return False, "not_allowed"
+        return self.access.dm_admission(adapter, actor, self.dm_access, friend=friend)[0]
 
     def context_memory(self, ctx: Context) -> str:
         profile = self.session_memory(ctx.session, ctx.channel)
@@ -1504,7 +1479,7 @@ class Settings(Model):
                 and a.id == adapter_id
                 and a.app_id == app_id
                 and (
-                    recipient in a.groups
+                    self.access.group_allowed(a, recipient)
                     if kind == "group"
                     else self.dm_allowed(a, recipient, friend=friend)
                 )
@@ -1522,8 +1497,16 @@ class Settings(Model):
                 adapter is not None
                 and not ctx.background
                 and ctx.group == channel.startswith("group:")
+                and (not ctx.group or not self.access.ignored(adapter, ctx.actor))
                 and (ctx.group or ctx.actor == channel.rpartition("/")[2])
                 and ctx.owner == (not ctx.group and ctx.actor == adapter.owner_id)
+            )
+        if ctx.channel_ref and ctx.group and channel.startswith("group:") and not is_feishu_session(channel):
+            _, adapter_id, target = channel.split(":", 2)
+            return any(
+                a.enabled and a.type == "onebot11" and a.id == adapter_id
+                and self.access.group_allowed(a, target) and not self.access.ignored(a, ctx.actor)
+                for a in self.adapters
             )
         if ctx.channel_ref and channel.startswith("private:") and not is_feishu_session(channel):
             _, adapter_id, actor = channel.split(":", 2)
@@ -1557,7 +1540,7 @@ class Settings(Model):
         recipient = session.rpartition("/")[2]
         if session.startswith("private:"):
             return adapter if self.dm_allowed(adapter, recipient) else None
-        return adapter if recipient in adapter.groups else None
+        return adapter if self.access.group_allowed(adapter, recipient) else None
 
     def feishu_context_valid(self, ctx: Context) -> bool:
         if not is_feishu_session(ctx.channel):
@@ -1762,6 +1745,15 @@ class Settings(Model):
         official_ids = [a.app_id for a in self.adapters if a.type == "qq_official" and a.enabled]
         if len(set(official_ids)) != len(official_ids):
             raise ValueError(t("config.qqAppIdOnce"))
+        # Materialize only current bindings. A new-format entry takes precedence over
+        # legacy fields, including when it deliberately clears a list.
+        self.access = AccessControl(instances={
+            binding_key(a): self.access.rules(a).for_binding(a) for a in self.adapters
+        })
+        for i, adapter in enumerate(self.adapters):
+            if adapter.legacy_access is not None:
+                self.adapters[i] = adapter.model_copy()
+                self.adapters[i]._legacy_access = None
         for adapter in self.adapters:
             if adapter.type == "feishu":
                 profile = self.memory.profile(adapter.memory_profile)
@@ -1818,6 +1810,7 @@ class ConfigService:
         self.value = Settings()
         self.version = 0
         self.upgraded_permissions = 0
+        self.upgraded_access = False
         self.lock = asyncio.Lock()
 
     async def load(self) -> None:
@@ -1831,6 +1824,9 @@ class ConfigService:
                         if isinstance(adapter, dict) and adapter.get("type") == "qq_official":
                             adapter.setdefault("qq_transport", "webhook")
                 self.value = Settings.model_validate(data)
+                self.upgraded_access = any(
+                    AccessRules.model_fields.keys() & adapter.keys() for adapter in data.get("adapters", [])
+                )
                 # 更新器也用 load 做只读预检。由正式启动流程在保护明文密钥后写回。
                 self.upgraded_permissions = self.value.upgrade_legacy_permissions()
                 set_instance_locale(self.value.locale)
