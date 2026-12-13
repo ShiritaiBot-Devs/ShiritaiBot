@@ -30,6 +30,7 @@ from pydantic import (
     model_validator,
 )
 
+from shiritaibot import __version__ as BOT_VERSION
 from shiritaibot.api import (
     Actor,
     Context,
@@ -331,6 +332,15 @@ class EmailPlugin(Plugin):
             if cfg.imap_security == "starttls":
                 client.starttls(context)
             client.login(cfg.username, password)
+            # NetEase Mail requires an RFC 2971 ID before opening the mailbox.
+            if "ID" in client.capabilities:
+                try:
+                    client.xatom("ID", f'("name" "ShiritaiBot" "version" "{BOT_VERSION}")')
+                except imaplib.IMAP4.abort:
+                    raise
+                except imaplib.IMAP4.error:
+                    # Some servers advertise ID but reject it. Still try EXAMINE.
+                    pass
             status, _ = client.select(cfg.mailbox, readonly=True)
             if status != "OK":
                 raise imaplib.IMAP4.error("mailbox selection failed")
