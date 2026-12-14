@@ -94,7 +94,7 @@
     "agentMode": "Switch this session to Agent mode before creating a goal."
   },
   "lang": {
-    "description": "Show the bot language; /lang en|zh-CN sets it for this session; /lang default returns to the global default (owner only)",
+    "description": "Show the bot language; /lang en|zh-CN sets it for this session; /lang default returns to the global default (only the owner can change it in group chats)",
     "current_session": "Language for this session: {name} (set with /lang; overrides the persona's language)",
     "current_default": "Language for this session: {name} (global default)",
     "saved": "The new language applies from the next message.",

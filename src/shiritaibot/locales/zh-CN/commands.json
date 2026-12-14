@@ -93,7 +93,7 @@
     "agentMode": "请先把当前会话切换到 Agent 模式，再创建目标。"
   },
   "lang": {
-    "description": "查看机器人语言；/lang en|zh-CN 为本会话切换语言；/lang default 恢复全局默认（切换仅主人）",
+    "description": "查看机器人语言；/lang en|zh-CN 为本会话切换语言；/lang default 恢复全局默认（群聊中仅主人可切换）",
     "current_session": "本会话语言：{name}（由 /lang 设定，优先于人设指定的语言）",
     "current_default": "本会话语言：{name}（全局默认）",
     "saved": "新的语言设置从下一条消息开始生效。",
