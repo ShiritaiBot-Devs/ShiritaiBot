@@ -79,7 +79,17 @@
     "result": "返回结果",
     "args": "参数",
     "noArgs": "无参数",
-    "calls": "工具调用"
+    "calls": "工具调用",
+    "groups": {
+      "workspace": "工作区与命令",
+      "lookup": "搜索与查询",
+      "knowledge": "记忆与知识库",
+      "automation": "时间、日程与监听",
+      "agents": "代理协作",
+      "messaging": "消息与群管理",
+      "development": "技能与开发",
+      "tools": "工具与扩展"
+    }
   },
   "approval": {
     "needsYou": "需要你确认 · {id}",

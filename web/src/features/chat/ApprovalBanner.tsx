@@ -1,8 +1,9 @@
-import { Check, ShieldCheck, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ApprovalGrantMode, ApprovalRecord } from "../../api/types";
 import type { RefObject } from "react";
 import { formatDateTime } from "../../lib/utils";
+import { ToolCallIcon } from "./ToolCallIcon";
 
 export function ApprovalBanner({
   approval,
@@ -46,7 +47,7 @@ export function ApprovalBanner({
     >
       <details>
         <summary>
-          <ShieldCheck size={16} />
+          <ToolCallIcon name={approval.tool} />
           <strong>{approval.tool}</strong>
           <code title={preview}>{preview}</code>
         </summary>

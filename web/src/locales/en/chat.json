@@ -79,7 +79,17 @@
     "result": "Result",
     "args": "Arguments",
     "noArgs": "No arguments",
-    "calls": "Tool calls"
+    "calls": "Tool calls",
+    "groups": {
+      "workspace": "Workspace and commands",
+      "lookup": "Search and lookup",
+      "knowledge": "Memory and knowledge",
+      "automation": "Time, schedules and watches",
+      "agents": "Agent collaboration",
+      "messaging": "Messaging and group management",
+      "development": "Skills and development",
+      "tools": "Tools and extensions"
+    }
   },
   "approval": {
     "needsYou": "Needs your confirmation · {id}",

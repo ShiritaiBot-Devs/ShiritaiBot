@@ -114,6 +114,27 @@
 .thread-review > details > summary > code {
   flex: 1;
 }
+[data-tool-group="workspace"] {
+  color: var(--text);
+}
+[data-tool-group="lookup"] {
+  color: color-mix(in srgb, var(--chart-input) 76%, var(--text));
+}
+[data-tool-group="knowledge"] {
+  color: color-mix(in srgb, var(--accent-strong) 60%, var(--pink));
+}
+[data-tool-group="automation"] {
+  color: var(--full-access);
+}
+[data-tool-group="agents"] {
+  color: var(--accent-strong);
+}
+[data-tool-group="messaging"] {
+  color: color-mix(in srgb, var(--pink) 80%, var(--text));
+}
+[data-tool-group="development"] {
+  color: color-mix(in srgb, var(--success) 55%, var(--chart-input));
+}
 .thread-tool-toggle > [data-status="failed"] {
   color: var(--danger);
 }

@@ -1,18 +1,12 @@
 import { useId, useState } from "react";
-import {
-  AlertCircle,
-  Check,
-  ChevronRight,
-  Loader2,
-  Terminal,
-  Wrench,
-} from "lucide-react";
+import { AlertCircle, Check, ChevronRight, Loader2 } from "lucide-react";
 import { Collapse } from "../../ui/Collapse";
 import { useTranslation } from "react-i18next";
 import { stdoutDiff } from "../../lib/shellDiff";
 import { toolFailure, type ToolItem } from "../../lib/timeline";
 import { CopyButton } from "./CopyButton";
 import { ShellDiff } from "./ShellDiff";
+import { ToolCallIcon } from "./ToolCallIcon";
 
 function parsed(text?: string): unknown {
   if (!text) return "";
@@ -45,7 +39,6 @@ export function ToolCallRow({ item: { call, result } }: { item: ToolItem }) {
   const failed =
     toolFailure(result) || (shell && typeof exit === "number" && exit !== 0);
   const status = !result ? "running" : failed ? "failed" : "done";
-  const Icon = shell ? Terminal : Wrench;
   const Status = !result ? Loader2 : failed ? AlertCircle : Check;
   const summary =
     shell && typeof fields.command === "string"
@@ -94,7 +87,7 @@ export function ToolCallRow({ item: { call, result } }: { item: ToolItem }) {
         }}
       >
         <ChevronRight className="work-chevron" size={12} />
-        <Icon size={15} />
+        <ToolCallIcon name={call.function.name} />
         <strong>{shell ? "Shell" : call.function.name}</strong>
         <code>{summary || t("tools.noArgs")}</code>
         {elapsed !== undefined && (
