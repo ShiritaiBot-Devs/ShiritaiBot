@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../ui/ChoiceMenu";
 import {
   SettingsFields,
   SettingSection,
@@ -112,19 +113,16 @@ export function DesktopSettings({ act }: { act: Action }) {
       <div className="field-grid">
         <label>
           <span>{t("desktop.closeBehavior")}</span>
-          <select
+          <ChoiceMenu
+            label={t("desktop.closeBehavior")}
             value={preferences.closeBehavior}
-            onChange={(event) =>
-              save(
-                "closeBehavior",
-                event.target.value as DesktopPreferences["closeBehavior"],
-              )
-            }
-          >
-            <option value="ask">{t("desktop.ask")}</option>
-            <option value="quit">{t("desktop.quit")}</option>
-            <option value="tray">{t("desktop.tray")}</option>
-          </select>
+            onChange={(value) => save("closeBehavior", value)}
+            options={[
+              { value: "ask", label: t("desktop.ask") },
+              { value: "quit", label: t("desktop.quit") },
+              { value: "tray", label: t("desktop.tray") },
+            ]}
+          />
         </label>
         <div className="desktop-notification-setting">
           <label className="field field-toggle desktop-notification-toggle">

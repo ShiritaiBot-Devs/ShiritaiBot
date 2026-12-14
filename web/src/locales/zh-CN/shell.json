@@ -85,10 +85,6 @@
       "label": "事件监听",
       "subtitle": "持续监听网页、文件、进程或外部事件，并在触发时自动响应。"
     },
-    "events": {
-      "label": "主动动态",
-      "subtitle": "主动性引擎收到的事件与分诊结果。"
-    },
     "logs": {
       "label": "活动日志",
       "subtitle": "活动日志，按时间倒序。"
@@ -133,6 +129,16 @@
   },
   "documentTitle": "ShiritaiBot · 控制台",
   "style": {
+    "previousColor": "原颜色",
+    "nextColor": "新颜色",
+    "saturation": "饱和度",
+    "brightness": "明度",
+    "hue": "色相",
+    "apply": "应用",
+    "sample": "从屏幕取色",
+    "sampleFailed": "暂时无法从屏幕取色。",
+    "rgbInvalid": "RGB 分量应为 0 到 255 之间的整数。",
+
     "title": "视觉风格",
     "code": "代码块",
     "codeTheme": "代码主题",
@@ -204,7 +210,6 @@
     "dark": "深色",
     "system": "跟随系统",
     "noResults": "没有匹配项",
-    "events": "动态",
     "logs": "日志",
     "toolPolicy": "工具权限",
     "application": "应用",
@@ -221,6 +226,11 @@
     "backList": "返回{title}",
     "advanced": "高级",
     "intro": {
+      "routines": "待办、日程、提醒和定时任务。",
+      "watches": "持续监听网页、文件、进程或外部事件，并在触发时自动响应。",
+      "library": "浏览长期记忆、知识文档和表情。",
+      "monitor": "查看运行状态、模型用量、审批和日志。",
+
       "general": "设置语言、桌面行为与运行参数。",
       "limits": "设置任务、聊天、检索与监听的运行限制。",
       "appearance": "浅色和深色模式分别保存配色和字体。",

@@ -1,3 +1,4 @@
+import { PageHeader } from "../ui/primitives";
 import {
   useEffect,
   useLayoutEffect,
@@ -297,11 +298,25 @@ export function ModernWorkspace({
           ) : (
             <ScrollArea className="studio-scroll" ref={scroll}>
               <div className="studio-page" data-settings={route.settings}>
-                {route.settings && route.group && (
-                  <header className="settings-page-title">
-                    <h2>{tx("shell:workspace." + route.group.id)}</h2>
-                    <p>{tx("shell:workspace.intro." + route.group.id)}</p>
-                  </header>
+                {route.group && (
+                  <PageHeader
+                    title={tx("shell:workspace." + route.group.id)}
+                    description={tx("shell:workspace.intro." + route.group.id)}
+                  >
+                    {!route.settings && entries.length > 1 && (
+                      <nav className="studio-section-tabs">
+                        <SegmentedControl
+                          label={tx("shell:workspace." + route.group!.id)}
+                          value={route.path}
+                          onChange={go}
+                          options={entries.map(([value, page, alias]) => ({
+                            value,
+                            label: entryLabel(page, alias),
+                          }))}
+                        />
+                      </nav>
+                    )}
+                  </PageHeader>
                 )}
                 {["settings/mcp", "settings/skills"].includes(route.path) && (
                   <button
@@ -313,19 +328,6 @@ export function ModernWorkspace({
                       title: t("workspace.capabilities"),
                     })}
                   </button>
-                )}
-                {!route.settings && entries.length > 1 && (
-                  <nav className="studio-section-tabs">
-                    <SegmentedControl
-                      label={tx("shell:workspace." + route.group!.id)}
-                      value={route.path}
-                      onChange={go}
-                      options={entries.map(([value, page, alias]) => ({
-                        value,
-                        label: entryLabel(page, alias),
-                      }))}
-                    />
-                  </nav>
                 )}
                 <WorkspaceActionsHost.Provider
                   key={[route.path, route.field, route.view].join(":")}

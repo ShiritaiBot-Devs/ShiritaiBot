@@ -4,6 +4,7 @@ import { ArrowUpRight, Bot, Cable, ShieldCheck, Wrench } from "lucide-react";
 import type { ApprovalGrantMode, Settings } from "../../api/types";
 import type { PageProps, NavigationProps } from "../../pages/common";
 import { IconButton } from "../../ui/workspace";
+import { MetricStrip, SectionHeader } from "../../ui/primitives";
 import { ApprovalBanner } from "../chat/ApprovalBanner";
 import { useState } from "react";
 import "./monitor.css";
@@ -75,26 +76,31 @@ export function MonitorOverview({
   ] as const;
   return (
     <div className="monitor-view monitor-stack">
-      <div className="monitor-health">
-        {metrics.map(({ label, value, icon: Icon }) => (
-          <div key={label}>
-            <Icon size={16} />
-            <span>{label}</span>
-            <strong>{value ?? "—"}</strong>
-          </div>
-        ))}
-      </div>
-      {[health.error, approvals.error].map(
-        (error, i) =>
-          error && (
-            <p key={i} role="alert">
-              {error.message}
-            </p>
-          ),
-      )}
+      <section>
+        <SectionHeader title={t("summary")} />
+        <MetricStrip>
+          {metrics.map(({ label, value, icon: Icon }) => (
+            <div key={label}>
+              <span>
+                <Icon size={15} aria-hidden="true" />
+                {label}
+              </span>
+              <strong>{value ?? "—"}</strong>
+            </div>
+          ))}
+        </MetricStrip>
+        {[health.error, approvals.error].map(
+          (error, i) =>
+            error && (
+              <p key={i} role="alert">
+                {error.message}
+              </p>
+            ),
+        )}
+      </section>
       {diagnostics.data?.warnings.length ? (
-        <section role="alert" className="monitor-section">
-          <h2>{t("dashboard:configCheck")}</h2>
+        <section role="alert">
+          <SectionHeader title={t("dashboard:configCheck")} />
           <ul>
             {diagnostics.data.warnings.map((w) => (
               <li key={w}>{w}</li>
@@ -103,16 +109,18 @@ export function MonitorOverview({
         </section>
       ) : null}
       {approvals.data?.total ? (
-        <section className="monitor-section">
-          <header className="monitor-toolbar">
-            <h2>{t("pendingTitle", { count: approvals.data.total })}</h2>
-            <IconButton
-              label={t("shell:workspace.reviews")}
-              onClick={() => onNavigate("approvals")}
-            >
-              <ArrowUpRight size={16} />
-            </IconButton>
-          </header>
+        <section>
+          <SectionHeader
+            title={t("pendingTitle", { count: approvals.data.total })}
+            actions={
+              <IconButton
+                label={t("shell:workspace.reviews")}
+                onClick={() => onNavigate("approvals")}
+              >
+                <ArrowUpRight size={16} />
+              </IconButton>
+            }
+          />
           {approvals.data.items.slice(0, 3).map((row) => (
             <ApprovalBanner
               key={row.id}

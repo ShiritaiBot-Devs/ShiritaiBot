@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { useTranslation } from "react-i18next";
 import type { ConfigPageProps } from "../../../pages/common";
 import {
@@ -7,7 +8,7 @@ import {
 } from "../../../config/schema";
 import { SettingRow } from "../../../ui/workspace";
 import { SettingSection, SettingsFields } from "../SettingsFields";
-import { ModelOptions } from "../../../components/ModelOptions";
+import { modelOptions } from "../../../components/ModelOptions";
 import { HelpMenuSections } from "../../../components/HelpMenuSections";
 
 export function Conversation({ config, setConfig, client }: ConfigPageProps) {
@@ -56,26 +57,24 @@ export function Conversation({ config, setConfig, client }: ConfigPageProps) {
           onChange={(context) => setConfig({ ...config, context })}
         />
         <SettingRow label={t("context.model")}>
-          <select
-            aria-label={t("context.model")}
+          <ChoiceMenu
+            label={t("context.model")}
             value={config.context.compression_model}
-            onChange={(e) =>
+            options={[
+              { value: "", label: t("context.useLight") },
+              ...modelOptions(
+                config.models.filter(
+                  (m) => m.enabled && activeProviders.has(m.provider),
+                ),
+              ),
+            ]}
+            onChange={(compression_model) =>
               setConfig({
                 ...config,
-                context: {
-                  ...config.context,
-                  compression_model: e.target.value,
-                },
+                context: { ...config.context, compression_model },
               })
             }
-          >
-            <option value="">{t("context.useLight")}</option>
-            <ModelOptions
-              models={config.models.filter(
-                (m) => m.enabled && activeProviders.has(m.provider),
-              )}
-            />
-          </select>
+          />
         </SettingRow>
         <SettingsFields
           value={config.context}

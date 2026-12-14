@@ -1,9 +1,5 @@
 import { useTranslation } from "react-i18next";
-import type {
-  PermissionPreset,
-  SessionPolicy,
-  ToolPermission,
-} from "../../../api/types";
+import type { PermissionPreset, SessionPolicy } from "../../../api/types";
 import type { PolicyTarget } from "../../../hooks/usePolicyTarget";
 import {
   PERMISSION_PRESETS,
@@ -14,6 +10,7 @@ import {
   normalizeRisks,
 } from "../../../lib/permissions";
 import { SettingRow, Switch } from "../../../ui/workspace";
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { SegmentedControl } from "../../../ui/SegmentedControl";
 
 type Props = { state: PolicyTarget };
@@ -25,7 +22,7 @@ export function ModeRow({ state }: Props) {
   return (
     <SettingRow
       label={t("mode.label")}
-      help={t(
+      description={t(
         fullAccess
           ? "fullAccessHint"
           : forcedChat
@@ -51,7 +48,7 @@ export function IsolationRow({ state }: Props) {
   const { t } = useTranslation("approvals");
   const { fullAccess, update, profile } = state;
   return (
-    <SettingRow label={t("sandbox.label")} help={t("sandbox.help")}>
+    <SettingRow label={t("sandbox.label")} description={t("sandbox.help")}>
       <Switch
         label={t("sandbox.label")}
         disabled={fullAccess}
@@ -75,7 +72,7 @@ export function GuardRow({ state }: Props) {
   return (
     <SettingRow
       label={t("guardDestructive.label")}
-      help={t("guardDestructive.help")}
+      description={t("guardDestructive.help")}
     >
       <Switch
         label={t("guardDestructive.label")}
@@ -96,27 +93,27 @@ export function PresetRow({ state, selectPreset }: PresetProps) {
   const { t } = useTranslation("approvals");
   const preset = matchPreset(state.profile.risks);
   return (
-    <SettingRow label={t("preset.label")} help={t("preset.help")}>
-      <select
-        aria-label={t("preset.label")}
-        data-preset={preset}
+    <SettingRow label={t("preset.label")} description={t("preset.help")}>
+      <ChoiceMenu
+        label={t("preset.label")}
+        className={preset === "full_access" ? "policy-full-access" : undefined}
         value={preset}
-        onChange={(e) => {
-          const p = PERMISSION_PRESETS.find(
-            (item) => item.value === e.target.value,
-          );
-          if (p) selectPreset(p.value);
+        onChange={(value) => {
+          if (value !== "custom") selectPreset(value);
         }}
-      >
-        {preset === "custom" && (
-          <option value="custom">{t("preset.custom")}</option>
-        )}
-        {PERMISSION_PRESETS.map((p) => (
-          <option key={p.value} value={p.value} data-preset={p.value}>
-            {p.shortLabel}
-          </option>
-        ))}
-      </select>
+        options={[
+          ...(preset === "custom"
+            ? [{ value: "custom" as const, label: t("preset.custom") }]
+            : []),
+          ...PERMISSION_PRESETS.map((p) => ({
+            value: p.value,
+            label: p.shortLabel,
+            title: p.hint,
+            className:
+              p.value === "full_access" ? "policy-full-access" : undefined,
+          })),
+        ]}
+      />
     </SettingRow>
   );
 }
@@ -131,27 +128,24 @@ export function RiskRows({ state, selectPreset }: PresetProps) {
         <SettingRow
           key={level}
           label={RISK_META[level].label}
-          help={RISK_META[level].description}
+          description={RISK_META[level].description}
         >
-          <select
-            aria-label={t("riskDefault", { risk: RISK_META[level].label })}
+          <ChoiceMenu
+            label={t("riskDefault", { risk: RISK_META[level].label })}
             value={risks[level]}
-            onChange={(e) => {
+            options={(["deny", "manual", "auto", "allow"] as const).map(
+              (value) => ({ value, label: t(`permissions:short.${value}`) }),
+            )}
+            onChange={(value) => {
               const next = {
                 ...risks,
-                [level]: e.target.value as ToolPermission,
+                [level]: value,
               };
               if (matchPreset(next) === "full_access")
                 selectPreset("full_access");
               else update({ ...profile, risks: next });
             }}
-          >
-            {(["deny", "manual", "auto", "allow"] as const).map((v) => (
-              <option key={v} value={v}>
-                {t(`permissions:short.${v}`)}
-              </option>
-            ))}
-          </select>
+          />
         </SettingRow>
       ))}
     </>

@@ -66,9 +66,9 @@ code {
 }
 
 button,
-input,
-textarea,
-select {
+input:where(:not([hidden])),
+textarea:where(:not([hidden])),
+select:where(:not([hidden])) {
   font: inherit;
 }
 
@@ -149,9 +149,9 @@ button:disabled {
   filter: brightness(0.96);
 }
 
-input,
-textarea,
-select {
+input:where(:not([hidden])),
+textarea:where(:not([hidden])),
+select:where(:not([hidden])) {
   display: block;
   width: 100%;
   background: var(--input-bg);

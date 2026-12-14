@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { SettingsCollection } from "../../../ui/SettingsCollection";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -81,7 +82,6 @@ export function MemoryStorage({
           items={rows.map(([id, row]) => ({
             id,
             name: row.name,
-            subtitle: id,
             status: { tone: "neutral", label: id },
           }))}
           add={
@@ -165,7 +165,7 @@ export function MemoryStorage({
                 <SettingRow
                   key={key}
                   label={key}
-                  help={[
+                  description={[
                     t(
                       profile.audience === "shared"
                         ? "audience.session"
@@ -191,6 +191,7 @@ export function MemoryStorage({
                       }
                     />
                     <IconButton
+                      className="work-danger"
                       label={t("custom.remove")}
                       disabled={
                         count > 0 ||
@@ -247,31 +248,38 @@ export function MemoryStorage({
               onChange={setSession}
             />
             <SettingRow label={t("bindings.store")}>
-              <select
-                aria-label={t("bindings.store")}
+              <ChoiceMenu
+                label={t("bindings.store")}
                 value={bound}
                 disabled={!isMainSession(session)}
-                onChange={(e) => {
+                options={[
+                  {
+                    value: "",
+                    label: t(
+                      personal ? "bindings.useDefault" : "bindings.none",
+                    ),
+                  },
+                  ...(bound && !eligible.some(([key]) => key === bound)
+                    ? [
+                        {
+                          value: bound,
+                          label: t("bindings.invalid", { store: bound }),
+                          disabled: true,
+                        },
+                      ]
+                    : []),
+                  ...eligible.map(([key, p]) => ({
+                    value: key,
+                    label: p.name,
+                  })),
+                ]}
+                onChange={(value) => {
                   const sessions = { ...bindings };
-                  if (e.target.value) sessions[session] = e.target.value;
+                  if (value) sessions[session] = value;
                   else delete sessions[session];
                   update({ ...memory, sessions });
                 }}
-              >
-                <option value="">
-                  {t(personal ? "bindings.useDefault" : "bindings.none")}
-                </option>
-                {bound && !eligible.some(([key]) => key === bound) && (
-                  <option disabled value={bound}>
-                    {t("bindings.invalid", { store: bound })}
-                  </option>
-                )}
-                {eligible.map(([key, p]) => (
-                  <option key={key} value={key}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+              />
             </SettingRow>
           </div>
         </SettingsCollection>

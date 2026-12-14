@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../ui/ChoiceMenu";
 import { useRef, useState, type ComponentType } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import type { PluginSettingSchema } from "../api/types";
@@ -73,22 +74,20 @@ export function DictField({
         );
       })}
       <div className="inline">
-        <select
-          aria-label={i18n.t("plugins:schema.addableParams", { label })}
+        <ChoiceMenu
+          label={i18n.t("plugins:schema.addableParams", { label })}
           value={pending ?? ""}
           disabled={!available.length}
-          onChange={(event) => setChoice(event.target.value)}
-        >
-          {available.length ? (
-            available.map((key) => (
-              <option key={key} value={key}>
-                {schemaLabel(key, templates[key])}
-              </option>
-            ))
-          ) : (
-            <option value="">{i18n.t("plugins:schema.allAdded")}</option>
-          )}
-        </select>
+          onChange={setChoice}
+          options={
+            available.length
+              ? available.map((value) => ({
+                  value,
+                  label: schemaLabel(value, templates[value]),
+                }))
+              : [{ value: "", label: i18n.t("plugins:schema.allAdded") }]
+          }
+        />
         <button
           type="button"
           disabled={!pending}
@@ -213,18 +212,16 @@ export function TemplateListField({
         );
       })}
       <div className="inline">
-        <select
-          aria-label={i18n.t("plugins:schema.entryTemplate", { label })}
+        <ChoiceMenu
+          label={i18n.t("plugins:schema.entryTemplate", { label })}
           value={choice}
           disabled={!keys.length}
-          onChange={(event) => setChoice(event.target.value)}
-        >
-          {keys.map((key) => (
-            <option key={key} value={key}>
-              {templates[key].name || key}
-            </option>
-          ))}
-        </select>
+          onChange={setChoice}
+          options={keys.map((value) => ({
+            value,
+            label: templates[value].name || value,
+          }))}
+        />
         <button
           type="button"
           disabled={!templates[choice]}

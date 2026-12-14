@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "./ChoiceMenu";
 import { useEffect, useRef, useState } from "react";
 import type { FieldSpec } from "../config/schema";
 import { SecretField } from "../components/SecretField";
@@ -12,6 +13,7 @@ export function localized(spec: FieldSpec): FieldSpec {
   return {
     ...spec,
     label: tx(spec.label),
+    description: tx(spec.description),
     help: tx(spec.help),
     placeholder: tx(spec.placeholder),
     optionLabels: spec.optionLabels
@@ -147,17 +149,15 @@ export function Control({
   }
   if (spec.kind === "select") {
     return (
-      <select
-        aria-label={spec.label}
+      <ChoiceMenu
+        label={spec.label}
         value={String(value ?? "")}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {(spec.options ?? []).map((option) => (
-          <option key={option} value={option}>
-            {spec.optionLabels?.[option] ?? option}
-          </option>
-        ))}
-      </select>
+        onChange={onChange}
+        options={(spec.options ?? []).map((value) => ({
+          value,
+          label: spec.optionLabels?.[value] ?? value,
+        }))}
+      />
     );
   }
   if (spec.kind === "number") {

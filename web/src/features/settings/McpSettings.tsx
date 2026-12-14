@@ -20,16 +20,16 @@ function ServerDetails({ row }: { row: McpServerStatus }) {
   return (
     <>
       {row.error && <p role="alert">{row.error}</p>}
-      <details>
+      <details className="ui-details">
         <summary>
           {t("statusTitle")}
           {row.server.name && " · " + row.server.name}
           {row.server.version && " " + row.server.version}
         </summary>
         {row.instructions && <p>{row.instructions}</p>}
-        <ul>
+        <ul className="list-none p-0">
           {row.tools.map((tool) => (
-            <li key={tool.name}>
+            <li className="ui-record" key={tool.name}>
               <code>{tool.name}</code> · {tool.risk}
               {!tool.enabled && " · " + t("hidden")}
               {tool.read_only_hint && " · " + t("readOnly")}

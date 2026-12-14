@@ -1,23 +1,24 @@
-import { useContext, useState } from "react";
-import { createPortal } from "react-dom";
+import { ChoiceMenu } from "../../ui/ChoiceMenu";
+import { useState } from "react";
 import { CalendarDays, List } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { SessionOptions } from "../../components/SessionPicker";
+import { sessionOptions } from "../../components/SessionPicker";
 import { useSessionDirectory } from "../../hooks/useSessionDirectory";
 import { isMainSession } from "../../lib/sessions";
 import { DEFAULT_SESSION, LEGACY_SCOPE } from "../../lib/routineCalendar";
 import type { PageProps } from "../../pages/common";
-import { IconButton, WorkspaceActionsHost } from "../../ui/workspace";
+import { SectionHeader, Toolbar } from "../../ui/primitives";
+import { SegmentedControl } from "../../ui/SegmentedControl";
+import { LoadingBar } from "../../components/LoadingBar";
 import { CalendarView } from "./CalendarView";
 import { CreateRoutineDialog } from "./CreateRoutineDialog";
 import { RoutineList } from "./RoutineList";
 import "./routines.css";
 
 export function RoutinesView({ client, act }: PageProps) {
-  const { t } = useTranslation("routine");
-  const host = useContext(WorkspaceActionsHost);
-  const [list, setList] = useState(false);
+  const { t } = useTranslation(["routine", "common"]);
+  const [view, setView] = useState<"calendar" | "list">("calendar");
   const [filter, setFilter] = useState("");
   const [session, setSession] = useState(DEFAULT_SESSION);
   const routines = useQuery({
@@ -47,64 +48,75 @@ export function RoutinesView({ client, act }: PageProps) {
   const props = { client, act, names, rows };
   return (
     <div className="schedule-view">
-      {host &&
-        createPortal(
-          <>
-            <IconButton
-              label={t("calendar")}
-              aria-pressed={!list}
-              onClick={() => setList(false)}
-            >
-              <CalendarDays size={16} />
-            </IconButton>
-            <IconButton
-              label={t("list")}
-              aria-pressed={list}
-              onClick={() => setList(true)}
-            >
-              <List size={16} />
-            </IconButton>
-            <CreateRoutineDialog
-              client={client}
-              act={act}
-              session={session}
-              onSession={setSession}
-              destinations={destinations}
-              directory={directory}
-              onCreated={(id) =>
-                setFilter((current) =>
-                  current === filter && current ? id : current,
-                )
-              }
-            />
-          </>,
-          host,
-        )}
-      <label>
-        {t("viewSession")}
-        <select
+      <Toolbar className="schedule-toolbar">
+        <SegmentedControl
+          label={t("view")}
+          value={view}
+          onChange={setView}
+          options={[
+            {
+              value: "calendar",
+              label: t("calendar"),
+              icon: <CalendarDays size={15} />,
+            },
+            { value: "list", label: t("list"), icon: <List size={15} /> },
+          ]}
+        />
+        <ChoiceMenu
+          label={t("viewSession")}
           value={filter}
-          onChange={(e) => {
-            setFilter(e.target.value);
-            if (isMainSession(e.target.value)) setSession(e.target.value);
+          options={[
+            { value: "", label: t("allSessions") },
+            ...(all.some((row) => row.scope === LEGACY_SCOPE) ||
+            filter === LEGACY_SCOPE
+              ? [{ value: LEGACY_SCOPE, label: t("legacy") }]
+              : []),
+            ...sessionOptions({
+              ids: [...new Set([...scopes, filter])].filter(
+                (id) => id && id !== LEGACY_SCOPE,
+              ),
+              directory,
+            }),
+          ]}
+          onChange={(value) => {
+            setFilter(value);
+            if (isMainSession(value)) setSession(value);
           }}
-        >
-          <option value="">{t("allSessions")}</option>
-          {all.some((row) => row.scope === LEGACY_SCOPE) ||
-          filter === LEGACY_SCOPE ? (
-            <option value={LEGACY_SCOPE}>{t("legacy")}</option>
-          ) : null}
-          <SessionOptions
-            ids={[...scopes, filter].filter((id) => id && id !== LEGACY_SCOPE)}
-            directory={directory}
-          />
-        </select>
-      </label>
+        />
+        <CreateRoutineDialog
+          client={client}
+          act={act}
+          session={session}
+          onSession={setSession}
+          destinations={destinations}
+          directory={directory}
+          onCreated={(id) =>
+            setFilter((current) =>
+              current === filter && current ? id : current,
+            )
+          }
+        />
+      </Toolbar>
+      {routines.isPending && <LoadingBar label={t("common:loading")} />}
       {routines.error && (
         <p role="alert">{t("loadFailed", { error: routines.error.message })}</p>
       )}
-      {list ? <RoutineList {...props} /> : <CalendarView {...props} />}
-      {!rows.length && routines.isSuccess && <p>{t("empty")}</p>}
+      {routines.data &&
+        (view === "list" ? (
+          <section>
+            <SectionHeader
+              title={t("list")}
+              actions={<span>{rows.length}</span>}
+            />
+            {rows.length ? (
+              <RoutineList {...props} />
+            ) : (
+              <p className="muted">{t("empty")}</p>
+            )}
+          </section>
+        ) : (
+          <CalendarView {...props} />
+        ))}
     </div>
   );
 }

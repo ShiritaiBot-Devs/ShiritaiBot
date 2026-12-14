@@ -86,7 +86,7 @@ function PluginField({
     Object.keys(schema.properties).length
   )
     return (
-      <details className="plugin-subfields">
+      <details className="ui-details plugin-subfields">
         <summary>
           {label}
           {schema.description && (

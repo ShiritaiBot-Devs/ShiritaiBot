@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, Plus, ArrowRight } from "lucide-react";
@@ -221,21 +222,18 @@ export function ProviderStep({ wizard: w }: { wizard: Wizard }) {
           <summary>{t("advanced")}</summary>
           <label>
             {t("protocol")}
-            <select
+            <ChoiceMenu
               value={provider.protocol}
+              label={t("protocol")}
               disabled={saved}
-              onChange={(e) => {
+              options={[...new Set([...protocols, provider.protocol])].map(
+                (value) => ({ value, label: value }),
+              )}
+              onChange={(protocol) => {
                 resetDiscovery();
-                w.updateProvider({
-                  ...provider,
-                  protocol: e.target.value as Protocol,
-                });
+                w.updateProvider({ ...provider, protocol });
               }}
-            >
-              {[...new Set([...protocols, provider.protocol])].map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
+            />
           </label>
           <label>
             {t("proxy")}

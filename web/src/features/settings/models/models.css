@@ -1,0 +1,39 @@
+.model-route + .model-route {
+  border-top: var(--ui-rule);
+}
+.studio-page .model-route > .setting-row:not(:last-child) {
+  padding-bottom: 8px;
+  border-bottom: 0;
+}
+.model-route-list {
+  margin: 0;
+  padding: 0 0 12px 26px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.model-route-list li::marker {
+  color: var(--muted);
+}
+.model-route-list li > div,
+.remote-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.model-route-list li > div > span,
+.remote-list li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.remote-list {
+  padding: 0;
+  margin: 0;
+  max-height: 280px;
+  overflow: auto;
+  list-style: none;
+}
+.model-add {
+  padding-block: 12px;
+  justify-content: flex-end;
+}

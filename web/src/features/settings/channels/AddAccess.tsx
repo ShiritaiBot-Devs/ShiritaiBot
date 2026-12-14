@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AccessRow, AdapterConfig } from "../../../api/types";
@@ -49,27 +50,25 @@ export function AddAccess({
       >
         <label>
           {t("dm.adapter")}
-          <select
+          <ChoiceMenu
+            label={t("dm.adapter")}
             value={instance}
-            onChange={(e) => setInstance(e.target.value)}
-          >
-            {adapters.map((a) => (
-              <option value={a.id} key={a.id}>
-                {a.id}
-              </option>
-            ))}
-          </select>
+            onChange={setInstance}
+            options={adapters.map((a) => ({ value: a.id, label: a.id }))}
+          />
         </label>
         {!group && (
           <label>
             {t("dm.list")}
-            <select
+            <ChoiceMenu
+              label={t("dm.list")}
               value={list}
-              onChange={(e) => setList(e.target.value as Membership)}
-            >
-              <option value="friends">{t("dm.allowlist")}</option>
-              <option value="ignore_users">{t("dm.ignore")}</option>
-            </select>
+              onChange={setList}
+              options={[
+                { value: "friends", label: t("dm.allowlist") },
+                { value: "ignore_users", label: t("dm.ignore") },
+              ]}
+            />
           </label>
         )}
         <label>

@@ -1,3 +1,4 @@
+import { SectionHeader, StatusDot } from "./primitives";
 import { useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, Trash2, type LucideIcon } from "lucide-react";
@@ -103,66 +104,57 @@ export function SettingsCollection({
     <section className="settings-collection">
       {showDetail ? (
         <section className="collection-detail">
-          <header>
-            <div>
-              <button
-                type="button"
-                className="collection-back"
-                onClick={() => setOpen(false)}
-              >
-                <ArrowLeft size={14} />
-                {t("shell:workspace.backList", { title })}
-              </button>
-              <h3>
-                <i
-                  className="instance-dot"
-                  data-tone={row.status.tone}
-                  title={row.status.label}
-                />
+          <button
+            type="button"
+            className="collection-back"
+            onClick={() => setOpen(false)}
+          >
+            <ArrowLeft size={14} />
+            {t("shell:workspace.backList", { title })}
+          </button>
+          <SectionHeader
+            title={
+              <>
                 {row.name || row.id || t("collection.new")}
-              </h3>
-            </div>
-            <div className="instance-tools">
-              {actions}
-              {onRemove && (
-                <IconButton
-                  className="work-danger"
-                  label={t("collection.remove")}
-                  onClick={() => {
-                    onRemove();
-                    setOpen(false);
-                  }}
-                >
-                  <Trash2 size={15} />
-                </IconButton>
-              )}
-            </div>
-          </header>
+                <InstanceState status={row.status} />
+              </>
+            }
+            actions={
+              <div className="instance-tools">
+                {actions}
+                {onRemove && (
+                  <IconButton
+                    className="work-danger"
+                    label={t("collection.remove")}
+                    onClick={() => {
+                      onRemove();
+                      setOpen(false);
+                    }}
+                  >
+                    <Trash2 size={15} />
+                  </IconButton>
+                )}
+              </div>
+            }
+          />
           <div key={index}>{children}</div>
         </section>
       ) : (
         <>
-          <header>
-            <h2>{title}</h2>
-            {add}
-          </header>
+          <SectionHeader title={title} actions={add} />
           {toolbar}
           {items.length ? (
             <ul className="collection-list" aria-label={title}>
               {items.map((item, i) => (
-                <li key={i}>
-                  <i
-                    className="instance-dot"
-                    data-tone={item.status.tone}
-                    title={item.status.label}
-                  />
+                <li key={i} className="ui-record">
                   <div className="collection-copy">
                     <strong>
                       {item.name || item.id || t("collection.unnamed")}
                     </strong>
-                    <small>{item.subtitle || item.status.label}</small>
+                    {item.subtitle && <small>{item.subtitle}</small>}
                   </div>
                   <div className="instance-tools">
+                    <InstanceState status={item.status} />
                     {rowActions?.(i)}
                     <OpenSettingsButton
                       name={item.name || item.id || t("collection.unnamed")}
@@ -182,4 +174,16 @@ export function SettingsCollection({
       )}
     </section>
   );
+}
+
+function InstanceState({ status }: { status: InstanceStatus }) {
+  const tone = {
+    neutral: "muted",
+    online: "success",
+    warning: "warning",
+    error: "danger",
+  } as const;
+  return status.label ? (
+    <StatusDot tone={tone[status.tone]}>{status.label}</StatusDot>
+  ) : null;
 }

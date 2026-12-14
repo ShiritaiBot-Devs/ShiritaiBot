@@ -54,7 +54,6 @@ export const features: WorkspaceGroup[] = [
     entries: [
       ["monitor/overview", "overview"],
       ["monitor/approvals", "approvals", "reviews"],
-      ["monitor/events", "events", "events"],
       ["monitor/logs", "logs", "logs"],
       ["monitor/subagents", "subagents"],
     ],
@@ -126,6 +125,8 @@ export const settingsGroups: WorkspaceGroup[] = [
   { id: "security", icon: Lock, entries: [["settings/security", "settings"]] },
 ];
 const aliases: Record<string, string> = {
+  events: "monitor/overview",
+  "monitor/events": "monitor/overview",
   subagents: "settings/agents",
   "settings/storage": "settings/storage/memory",
   "settings/knowledge": "settings/storage/knowledge",

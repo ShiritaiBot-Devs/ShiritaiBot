@@ -1,4 +1,7 @@
-import { AppearanceMenu, ColorField, Row } from "./AppearanceControls";
+import { ChoiceMenu } from "../../ui/ChoiceMenu";
+import { SettingRow } from "../../ui/workspace";
+import { SectionHeader } from "../../ui/primitives";
+import { ColorField } from "../../ui/ColorField";
 import { CodeAppearance } from "./CodeAppearance";
 import { Monitor, Moon, RotateCcw, Sun } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -68,20 +71,23 @@ export function AppearanceSettings() {
   return (
     <>
       <section className="appearance-settings">
-        <header>
-          <h3>{t("style.title")}</h3>
-          <button
-            type="button"
-            disabled={isDefault}
-            onClick={() => void setStyle({ preset: "shiritai" })}
-          >
-            <RotateCcw size={14} />
-            {t("style.reset")}
-          </button>
-        </header>
-        <Row
+        <SectionHeader
+          title={t("style.title")}
+          actions={
+            <button
+              className="ui-quiet"
+              type="button"
+              disabled={isDefault}
+              onClick={() => void setStyle({ preset: "shiritai" })}
+            >
+              <RotateCcw size={14} />
+              {t("style.reset")}
+            </button>
+          }
+        />
+        <SettingRow
           label={t("workspace.colorMode")}
-          hint={t("style.modeHint", { mode: t(`workspace.${scheme}`) })}
+          description={t("style.modeHint", { mode: t(`workspace.${scheme}`) })}
         >
           <div
             className="appearance-modes"
@@ -110,9 +116,13 @@ export function AppearanceSettings() {
               </button>
             ))}
           </div>
-        </Row>
-        <Row label={t("style.preset")} hint={t("style.presetHint")}>
-          <AppearanceMenu
+        </SettingRow>
+        <SettingRow
+          label={t("style.preset")}
+          description={t("style.presetHint")}
+        >
+          <ChoiceMenu
+            separateFirst
             label={t("style.preset")}
             value={style.preset}
             options={(Object.keys(presets) as Style["preset"][]).map((key) => ({
@@ -127,13 +137,13 @@ export function AppearanceSettings() {
             >
               Aa
             </span>
-          </AppearanceMenu>
-        </Row>
+          </ChoiceMenu>
+        </SettingRow>
         {(["accent", "background", "foreground"] as const).map((name) => (
-          <Row
+          <SettingRow
             key={name}
             label={t(`style.${name}`)}
-            hint={t(`style.${name}Hint`)}
+            description={t(`style.${name}Hint`)}
           >
             <div className="appearance-pickers">
               {name === "accent" && (
@@ -159,10 +169,11 @@ export function AppearanceSettings() {
                 onChange={(hex) => void setStyle({ ...style, [name]: hex })}
               />
             </div>
-          </Row>
+          </SettingRow>
         ))}
-        <Row label={t("style.font")} hint={t("style.fontHint")}>
-          <AppearanceMenu
+        <SettingRow label={t("style.font")} description={t("style.fontHint")}>
+          <ChoiceMenu
+            separateFirst
             label={t("style.font")}
             value={colors.font}
             options={(Object.keys(fonts) as (keyof typeof fonts)[]).map(
@@ -174,7 +185,7 @@ export function AppearanceSettings() {
             )}
             onChange={(font) => void setStyle({ ...style, font })}
           />
-        </Row>
+        </SettingRow>
       </section>
       <CodeAppearance />
     </>

@@ -83,7 +83,7 @@ export function SkillSettings({
             <SettingRow
               key={key}
               label={label}
-              help={t(
+              description={t(
                 key === "enabled"
                   ? "settings.enabled.help"
                   : "settings.list.help",
@@ -160,7 +160,7 @@ export function SkillSettings({
               <div className="settings-rows">
                 <SettingRow
                   label={t("item.enabled.label")}
-                  help={t("item.enabled.help")}
+                  description={t("item.enabled.help")}
                 >
                   <Switch
                     label={t("item.enabled.label")}
@@ -176,18 +176,18 @@ export function SkillSettings({
                   />
                 </SettingRow>
               </div>
-              <details>
+              <details className="ui-details">
                 <summary>{t("item.files")}</summary>
                 <small>{t("item.path", { path: item.path })}</small>
                 {detail.data?.files.map((f) => (
-                  <div key={f.path}>
+                  <div className="ui-record" key={f.path}>
                     <code>{f.path}</code> ·{" "}
                     {t("item.bytes", { count: f.bytes })}
                   </div>
                 ))}
               </details>
               {detail.data && (
-                <details>
+                <details className="ui-details">
                   <summary>SKILL.md</summary>
                   <pre>{detail.data.content}</pre>
                 </details>
@@ -215,7 +215,11 @@ export function SkillSettings({
               );
           }}
         >
-          <SettingRow label={t("install.file")} help={t("install.hint")} wide>
+          <SettingRow
+            label={t("install.file")}
+            description={t("install.hint")}
+            wide
+          >
             <input
               aria-label={t("install.file")}
               type="file"

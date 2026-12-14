@@ -8,6 +8,7 @@ import { SecretControl } from "../../ui/SecretControl";
 import { TextFieldList } from "../../components/TextFieldList";
 import { HelpPopover, SettingRow, Switch } from "../../ui/workspace";
 import { EnumControl } from "../../ui/SegmentedControl";
+import { SectionHeader } from "../../ui/primitives";
 
 export function AdvancedSettings({ children }: { children: ReactNode }) {
   const { t } = useTranslation("shell");
@@ -31,18 +32,25 @@ export function AdvancedSettings({ children }: { children: ReactNode }) {
 export function SettingSection({
   title,
   help,
+  actions,
   children,
 }: {
   title: string;
   help?: string;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="settings-group">
-      <h2>
-        {title}
-        {help && <HelpPopover label={title}>{help}</HelpPopover>}
-      </h2>
+      <SectionHeader
+        title={
+          <>
+            {title}
+            {help && <HelpPopover label={title}>{help}</HelpPopover>}
+          </>
+        }
+        actions={actions}
+      />
       <div className="settings-rows">{children}</div>
     </section>
   );
@@ -60,6 +68,12 @@ export function SettingsFields<T extends object>({
   return fields.map((raw) => {
     const spec = localized(raw);
     const current = value[spec.key as keyof T];
+    const description =
+      spec.description ||
+      (spec.help && spec.help.length <= 100 && !spec.help.includes("\n")
+        ? spec.help
+        : undefined);
+    const extraHelp = description === spec.help ? undefined : spec.help;
     const change = (next: unknown) => onChange({ ...value, [spec.key]: next });
     const options = spec.options ?? [];
     if (spec.key === "command" && spec.kind === "list") {
@@ -89,10 +103,11 @@ export function SettingsFields<T extends object>({
       <SettingRow
         key={spec.key}
         label={spec.label}
+        description={description}
         help={
           spec.kind === "secret"
-            ? [spec.help, t("common:secret.help")].filter(Boolean).join(" ")
-            : spec.help
+            ? [extraHelp, t("common:secret.help")].filter(Boolean).join(" ")
+            : extraHelp
         }
         wide={["list", "textarea", "json", "multiselect"].includes(spec.kind)}
       >

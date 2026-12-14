@@ -7,7 +7,10 @@ import { codeKeys, type CodeSettings } from "../../lib/codeThemes";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { DiffCode } from "../chat/DiffCode";
 import { HighlightedCode } from "../chat/HighlightedCode";
-import { AppearanceMenu, ColorField, Row } from "./AppearanceControls";
+import { ChoiceMenu } from "../../ui/ChoiceMenu";
+import { SettingRow } from "../../ui/workspace";
+import { SectionHeader } from "../../ui/primitives";
+import { ColorField } from "../../ui/ColorField";
 import "../chat/thread-messages.css";
 
 const samples = {
@@ -49,22 +52,26 @@ export function CodeAppearance() {
   const colors = codeTheme.colors;
   return (
     <section className="appearance-settings code-appearance">
-      <header>
-        <h3>{t("style.code")}</h3>
-        <button
-          type="button"
-          disabled={theme === "auto"}
-          onClick={() => void setCode({ theme: "auto", custom })}
-        >
-          <RotateCcw size={14} />
-          {t("style.reset")}
-        </button>
-      </header>
-      <Row
+      <SectionHeader
+        title={t("style.code")}
+        actions={
+          <button
+            className="ui-quiet"
+            type="button"
+            disabled={theme === "auto"}
+            onClick={() => void setCode({ theme: "auto", custom })}
+          >
+            <RotateCcw size={14} />
+            {t("style.reset")}
+          </button>
+        }
+      />
+      <SettingRow
         label={t("style.codeTheme")}
-        hint={theme === "auto" ? titles[codeTheme.id] : t("style.fixed")}
+        description={theme === "auto" ? titles[codeTheme.id] : t("style.fixed")}
       >
-        <AppearanceMenu
+        <ChoiceMenu
+          separateFirst
           label={t("style.codeTheme")}
           value={theme}
           options={(Object.keys(titles) as CodeSettings["theme"][]).map(
@@ -83,8 +90,8 @@ export function CodeAppearance() {
           >
             <CodeXml size={16} />
           </span>
-        </AppearanceMenu>
-      </Row>
+        </ChoiceMenu>
+      </SettingRow>
       <div className="thread-prose">
         <div className="thread-code">
           <div className="code-preview-bar">

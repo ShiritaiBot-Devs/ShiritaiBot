@@ -1,321 +1,125 @@
 .watch-view {
-  display: grid;
-  gap: 16px;
   min-width: 0;
+  container-type: inline-size;
   font-variant-numeric: tabular-nums;
 }
-
-.watch-stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel);
-  overflow: hidden;
-}
-
-.watch-stats > div {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px;
-}
-
-.watch-stats > div:not(:first-child) {
-  border-inline-start: 1px solid var(--border);
-}
-
-.watch-stats svg {
-  color: var(--muted);
-  flex: none;
-}
-
-.watch-stats span {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.watch-stats strong {
-  margin-inline-start: auto;
-  font-size: 15px;
-  color: var(--text-strong);
-}
-
-.watch-view [data-tone="success"] {
-  color: var(--success);
-}
-
-.watch-view [data-tone="warning"] {
-  color: light-dark(#986408, #e9b957);
-}
-
-.watch-view [data-tone="danger"] {
-  color: var(--danger);
-}
-
-.watch-view [data-tone="neutral"] {
-  color: var(--muted);
-}
-
-.watch-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.watch-scope-filter {
-  width: auto;
+.watch-toolbar .watch-scope-filter.ui-select {
+  width: 200px;
   max-width: min(100%, 280px);
-  min-height: 32px;
-  padding: 4px 10px;
-  background: var(--input-bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
+  text-overflow: ellipsis;
 }
-
-.watch-list {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
+.watch-empty {
+  text-align: center;
 }
-
-.watch-card {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel);
-  padding: 14px 16px;
-  min-width: 0;
-  transition: border-color var(--motion-fast) var(--ease-out);
-}
-
-.watch-card:hover {
-  border-color: var(--border-strong);
-}
-
-.watch-card[data-status="cancelled"],
-.watch-card[data-status="expired"],
-.watch-card[data-status="fired"] {
-  background: var(--bg-raised);
-}
-
 .watch-card-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-width: 0;
-}
-
-.watch-card-title-group {
-  display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 16px;
+}
+.watch-card-head .watch-card-title-group {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   min-width: 0;
   flex: 1;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: none;
 }
-
 .watch-card-title {
   font-size: 14px;
   font-weight: 600;
-  color: var(--text-strong);
-  overflow-wrap: anywhere;
+  color: var(--text);
 }
-
-.watch-status-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  background: color-mix(in srgb, currentColor 11%, transparent);
-}
-
-.watch-status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  flex: none;
-}
-
 .watch-probe-tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg-raised);
   color: var(--muted);
   font-size: 12px;
-  white-space: nowrap;
 }
-
 .watch-card-actions {
   display: flex;
   align-items: center;
   gap: 2px;
-  flex: none;
+  flex-wrap: wrap;
+  margin-inline-start: auto;
 }
-
-.watch-card-actions .work-icon:hover:not(:disabled) {
-  background: var(--panel-strong);
-  color: var(--text-strong);
-}
-
 .watch-card-actions .watch-action-danger:hover:not(:disabled) {
   color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  background: var(--danger-bg);
 }
-
-.watch-expand-btn svg {
-  transition: transform var(--motion-fast) var(--ease-out);
-}
-
 .watch-expand-btn[aria-expanded="true"] svg {
   transform: rotate(180deg);
 }
-
 .watch-card-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 14px;
-  margin-top: 10px;
+  gap: 6px 14px;
+  margin-top: 3px;
   font-size: 12px;
   color: var(--muted);
 }
-
-.watch-scope-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--panel-strong);
-  color: var(--text);
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-.watch-scope-chip svg {
-  color: var(--muted);
-  flex: none;
-}
-
-.watch-meta-target {
-  max-width: 320px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-  color: var(--text);
-}
-
+.watch-scope-chip,
 .watch-meta-item {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  white-space: nowrap;
+  max-width: 100%;
 }
-
+.watch-card-meta svg {
+  flex: none;
+}
+.watch-meta-target {
+  max-width: min(320px, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
 .watch-error-banner {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  margin-top: 10px;
-  padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--danger) 8%, var(--panel));
+  margin-top: 8px;
   color: var(--danger);
-  font-size: 12px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
-
 .watch-error-banner svg {
   flex: none;
-  margin-top: 2px;
+  margin-top: 3px;
 }
-
 .watch-webhook-banner {
   display: grid;
   gap: 6px;
-  margin-top: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--bg-raised);
-  font-size: 12px;
+  margin-top: 12px;
+  font-size: 13px;
 }
-
-.watch-webhook-banner label {
-  color: var(--text-strong);
-  font-weight: 500;
-}
-
 .watch-webhook-row {
   display: flex;
   align-items: center;
-  gap: 6px;
   flex-wrap: wrap;
+  gap: 6px;
 }
-
 .watch-webhook-row input {
-  flex: 1;
-  min-width: 180px;
-  min-height: 30px;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--input-bg);
-  color: var(--text);
+  flex: 1 1 180px;
+  min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
 }
-
-.watch-webhook-row button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 30px;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--panel);
-  color: var(--text);
-  font-size: 12px;
-}
-
-.watch-webhook-row button:hover {
-  background: var(--panel-strong);
-}
-
 .watch-details {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  padding-inline-start: 16px;
+  border-inline-start: 2px solid var(--border);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
-
-.watch-instructions {
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-raised);
-}
-
 .watch-instructions h4 {
   margin: 0 0 6px;
   font-size: 12px;
@@ -395,10 +199,7 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   color: var(--text-strong);
-  background: var(--bg-raised);
-  padding: 1px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
+
   overflow-wrap: anywhere;
 }
 
@@ -406,7 +207,7 @@
   margin: 4px 0 0;
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 12px;
   background: var(--bg-raised);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
@@ -417,23 +218,16 @@
 
 .watch-danger-text {
   color: var(--danger);
-  font-weight: 500;
 }
 
-@media (max-width: 740px) {
-  .watch-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .watch-stats > div:nth-child(n + 3) {
-    border-top: 1px solid var(--border);
-  }
-  .watch-stats > div:nth-child(3) {
-    border-inline-start: none;
-  }
+@container (max-width: 590px) {
   .watch-kv-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .watch-card-head .watch-card-title-group {
+    flex-basis: 100%;
   }
   .watch-card-head {
-    align-items: flex-start;
+    gap: 4px;
   }
 }

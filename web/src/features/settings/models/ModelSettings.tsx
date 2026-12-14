@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Bot, Server, Download, Plus, BadgeDollarSign } from "lucide-react";
@@ -30,6 +31,8 @@ import type {
   ModelConfig,
 } from "../../../api/types";
 import { tx } from "../../../i18n";
+import { Toolbar } from "../../../ui/primitives";
+import "./models.css";
 const views = ["providers", "catalog", "matrix", "auth"] as const;
 export function ModelSettings(
   props: ConfigPageProps & { initialSession: string },
@@ -271,35 +274,38 @@ export function ModelSettings(
         <>
           {!detail && (
             <SettingSection title={t("addModel")}>
-              <SettingRow label={t("providers")}>
-                <select
-                  aria-label={t("providerList")}
-                  value={provider ? providers.indexOf(provider) : -1}
-                  onChange={(e) => setProvider(Number(e.target.value))}
-                >
-                  {providers.map((p, i) => (
-                    <option key={i} value={i}>
-                      {p.id}
-                    </option>
-                  ))}
-                </select>
+              <SettingRow
+                label={t("providers")}
+                description={
+                  provider &&
+                  t(sub(provider) ? "subscriptionHint" : "fetchHint")
+                }
+              >
+                <ChoiceMenu
+                  label={t("providerList")}
+                  value={provider ? String(providers.indexOf(provider)) : ""}
+                  disabled={!providers.length}
+                  options={providers.map((p, i) => ({
+                    value: String(i),
+                    label: p.id,
+                  }))}
+                  onChange={(value) => setProvider(Number(value))}
+                />
               </SettingRow>
               {provider && (
                 <>
                   <SettingRow label={t("categoryGroup")}>
-                    <select
-                      aria-label={t("categoryGroup")}
+                    <ChoiceMenu
+                      label={t("categoryGroup")}
                       value={kind}
-                      onChange={(e) => setCategory(e.target.value as Category)}
-                    >
-                      {types.map((c) => (
-                        <option key={c.key} value={c.key}>
-                          {tx(c.label)}
-                        </option>
-                      ))}
-                    </select>
+                      options={types.map((c) => ({
+                        value: c.key,
+                        label: tx(c.label),
+                      }))}
+                      onChange={setCategory}
+                    />
                   </SettingRow>
-                  <div className="instance-tools model-add">
+                  <Toolbar className="model-add">
                     <button onClick={() => add()}>
                       <Plus size={14} />
                       {t("addManually")}
@@ -308,13 +314,14 @@ export function ModelSettings(
                       <Download size={14} />
                       {t("fetchModels")}
                     </button>
-                  </div>
+                  </Toolbar>
                 </>
               )}
               {results && (
                 <>
                   <input
                     type="search"
+                    className="ui-control"
                     aria-label={t("searchRemote")}
                     placeholder={t("searchPlaceholder")}
                     value={query}
@@ -328,8 +335,8 @@ export function ModelSettings(
                           .includes(query.toLowerCase()),
                       )
                       .map((r) => (
-                        <li key={r.id}>
-                          {r.id}
+                        <li key={r.id} className="ui-record">
+                          <span>{r.id}</span>
                           <IconButton
                             label={t("addModelLabel", { model: r.id })}
                             disabled={models.some(
@@ -388,7 +395,7 @@ export function ModelSettings(
               />
             )}
             {model && owner && (
-              <div className="instance-tools model-add">
+              <Toolbar className="model-add">
                 <ModelTestButton
                   act={act}
                   test={() => client.testModel(owner, model)}
@@ -400,7 +407,7 @@ export function ModelSettings(
                     {t("fetchPricing")}
                   </button>
                 )}
-              </div>
+              </Toolbar>
             )}
           </SettingsCollection>
         </>

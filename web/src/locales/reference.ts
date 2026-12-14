@@ -10,7 +10,6 @@ import chat from "./zh-CN/chat.json";
 import common from "./zh-CN/common.json";
 import composer from "./zh-CN/composer.json";
 import dashboard from "./zh-CN/dashboard.json";
-import events from "./zh-CN/events.json";
 import feishu from "./zh-CN/feishu.json";
 import fields from "./zh-CN/fields.json";
 import knowledge from "./zh-CN/knowledge.json";
@@ -41,7 +40,6 @@ export const reference = {
   common,
   composer,
   dashboard,
-  events,
   feishu,
   fields,
   knowledge,

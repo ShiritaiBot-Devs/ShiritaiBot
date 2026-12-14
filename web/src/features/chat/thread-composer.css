@@ -119,20 +119,17 @@
     var(--radix-dropdown-menu-content-available-height, 45dvh)
   );
   overflow: auto;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel);
-  color: var(--text);
+  min-width: min(154px, calc(100vw - 24px));
 }
 .thread-menu :is([role="menuitem"], [role="menuitemradio"], [role="option"]) {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 32px;
-  padding: 6px 8px;
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: 13px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 10px;
   outline: none;
   background: transparent;
   color: var(--text);
@@ -141,7 +138,7 @@
 }
 .thread-menu :is([role="menuitem"], [role="menuitemradio"])[data-highlighted],
 .thread-menu [role="option"][aria-selected="true"] {
-  background: var(--button-bg);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 .thread-menu [data-disabled] {
   opacity: 0.45;

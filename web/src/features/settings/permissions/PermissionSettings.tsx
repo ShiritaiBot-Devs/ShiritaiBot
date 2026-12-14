@@ -22,8 +22,10 @@ import {
 } from "./PolicyRows";
 import { POLICY_FIELDS } from "../../../config/schema";
 import { useFullAccessConfirmation } from "../../../components/FullAccessConfirmation";
-import { SessionOptions } from "../../../components/SessionPicker";
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
+import { sessionOptions } from "../../../components/SessionPicker";
 import { useSessionDirectory } from "../../../hooks/useSessionDirectory";
+import { SectionHeader } from "../../../ui/primitives";
 import {
   SettingRow,
   IconButton,
@@ -99,40 +101,36 @@ export function PermissionSettings(
       <SettingSection title={t("availability.title")}>
         <SettingRow
           label={t("scope")}
-          help={t(
+          description={t(
             target === "proactive_default"
               ? "proactiveHint"
               : "availability.hint",
           )}
         >
-          <select
-            aria-label={t("scope")}
+          <ChoiceMenu
+            label={t("scope")}
             value={target}
-            onChange={(e) => setTarget(e.target.value as Target)}
-          >
-            {Object.entries(scopes).map(([v, k]) => (
-              <option key={v} value={v}>
-                {t(k)}
-              </option>
-            ))}
-          </select>
+            options={Object.entries(scopes).map(([value, key]) => ({
+              value,
+              label: t(key),
+            }))}
+            onChange={(value) => setTarget(value as Target)}
+          />
         </SettingRow>
         {target === "session" && (
           <>
-            <SettingRow label={t("session")} help={names.get(session)}>
-              <div className="flex min-w-0 items-center gap-1">
-                <select
-                  className="min-w-0 flex-1"
+            <SettingRow label={t("session")} description={names.get(session)}>
+              <div className="policy-session-choice">
+                <ChoiceMenu
                   value={session}
-                  aria-label={t("session")}
-                  onChange={(e) => setSession(e.target.value)}
-                >
-                  <SessionOptions
-                    ids={[...knownSessions, ...directory.keys()]}
-                    directory={directory}
-                    showOwner={false}
-                  />
-                </select>
+                  label={t("session")}
+                  onChange={setSession}
+                  options={sessionOptions({
+                    ids: [...knownSessions, ...directory.keys()],
+                    directory,
+                    showOwner: false,
+                  })}
+                />
                 {policy.sessions[session] && (
                   <IconButton
                     label={t("resetDefault")}
@@ -162,8 +160,8 @@ export function PermissionSettings(
         </p>
       )}
       <section className="settings-group">
-        <h2>{t("preset.label")}</h2>
-        <div className="setting-options">
+        <SectionHeader title={t("preset.label")} />
+        <div className="setting-options policy-presets">
           {PERMISSION_PRESETS.map((p) => {
             const Icon = presetIcons[p.value];
             return (
@@ -272,26 +270,25 @@ function ShellCommandSetting({
       label={t("policy.shell_command.label")}
       help={t("policy.shell_command.help")}
     >
-      <select
-        aria-label={t("policy.shell_command.label")}
+      <ChoiceMenu
+        label={t("policy.shell_command.label")}
         value={current.path}
-        onChange={(event) => {
-          const next = options.find(
-            (option) => option.path === event.target.value,
-          );
+        disabled={!choices.length}
+        options={
+          choices.length
+            ? choices.map((option) => ({
+                value: option.path,
+                label: option.name,
+                title: option.path,
+              }))
+            : [{ value: "", label: t("policy.shell_command.unavailable") }]
+        }
+        onChange={(path) => {
+          const next = options.find((option) => option.path === path);
           if (next)
             onChange([next.path, ...next.prefix_args, next.command_arg]);
         }}
-      >
-        {choices.map((option) => (
-          <option key={option.path} value={option.path}>
-            {option.name}
-          </option>
-        ))}
-        {!choices.length && (
-          <option value="">{t("policy.shell_command.unavailable")}</option>
-        )}
-      </select>
+      />
     </SettingRow>
   );
 }

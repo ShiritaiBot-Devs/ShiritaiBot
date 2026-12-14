@@ -1,11 +1,14 @@
 {
   "title": "事件监听",
+  "overview": "监听概况",
+  "list": "监听列表",
   "loading": "正在读取监听列表…",
   "loadFailed": "读取监听列表失败：{error}",
   "refresh": "刷新",
   "empty": "当前没有事件监听。你可以在对话中让助手帮你创建监听任务。",
   "emptyFiltered": "当前筛选条件下没有匹配的监听。",
   "filters": {
+    "clear": "清除筛选",
     "status": "按状态筛选",
     "all": "全部",
     "live": "运行中",
@@ -75,7 +78,7 @@
     "copied": "已复制",
     "hide": "隐藏",
     "confirmCancel": "确定取消监听「{title}」吗？取消后将无法恢复。",
-    "confirmReset": "重置后原回调地址将立即失效，确定继续吗？",
+    "confirmReset": "重置「{title}」的令牌后，原回调地址将立即失效。确定继续吗？",
     "pausedNotice": "已暂停监听",
     "resumedNotice": "已恢复监听",
     "checkedNotice": "已执行检查",

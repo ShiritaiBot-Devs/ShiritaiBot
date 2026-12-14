@@ -1,4 +1,5 @@
 {
+  "summary": "Runtime summary",
   "metrics": {
     "adapters": {
       "label": "Connections",

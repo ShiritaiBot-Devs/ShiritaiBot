@@ -1,5 +1,7 @@
 import type { InputHTMLAttributes, ReactNode } from "react";
 import { Search } from "lucide-react";
+import { Toolbar } from "../../ui/primitives";
+import "./library.css";
 
 export function LibraryToolbar({
   selector,
@@ -13,23 +15,38 @@ export function LibraryToolbar({
     InputHTMLAttributes<HTMLInputElement>,
     "value" | "onChange" | "placeholder" | "maxLength" | "aria-label"
   >;
-  onSearch: () => void;
+  onSearch: (value: string) => void;
 }) {
   return (
-    <div className="library-toolbar">
+    <Toolbar className="library-toolbar">
       {selector}
       <form
         role="search"
         onSubmit={(event) => {
           event.preventDefault();
-          onSearch();
+          onSearch(String(search.value ?? "").trim());
         }}
       >
-        <Search size={16} aria-hidden="true" />
-        <input type="search" enterKeyHint="search" {...search} />
+        <button
+          type="submit"
+          className="work-icon"
+          aria-label={search["aria-label"]}
+        >
+          <Search size={16} aria-hidden="true" />
+        </button>
+        <input
+          type="search"
+          className="ui-control"
+          enterKeyHint="search"
+          {...search}
+          onChange={(event) => {
+            search.onChange?.(event);
+            if (!event.target.value) onSearch("");
+          }}
+        />
       </form>
       {action}
-    </div>
+    </Toolbar>
   );
 }
 
@@ -41,9 +58,9 @@ export function LibraryFilters({
   summary?: ReactNode;
 }) {
   return (
-    <div className="library-filter-row">
+    <Toolbar className="library-filter-row">
       {children}
       {summary && <small>{summary}</small>}
-    </div>
+    </Toolbar>
   );
 }

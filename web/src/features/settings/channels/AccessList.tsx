@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { useState } from "react";
 import {
   keepPreviousData,
@@ -15,6 +16,7 @@ import { accessRules } from "../../../lib/access";
 import { adapterSessionId } from "../../../lib/sessions";
 import { useWorkspaceDraft } from "../../../providers/ConfigDraftProvider";
 import { IconButton, Switch } from "../../../ui/workspace";
+import { Toolbar } from "../../../ui/primitives";
 import {
   accessDraft,
   tiers,
@@ -183,7 +185,7 @@ export function AccessList(props: ListProps) {
     return {
       id: row.channel,
       name,
-      subtitle: [row.adapter_id, name !== row.id && row.id, reason]
+      subtitle: [row.adapter_id, name !== row.id && row.id]
         .filter(Boolean)
         .join(" · "),
       status: {
@@ -257,8 +259,9 @@ export function AccessList(props: ListProps) {
           }
           toolbar={
             <>
-              <div className="access-toolbar">
+              <Toolbar className="access-toolbar">
                 <input
+                  className="ui-control"
                   type="search"
                   value={search}
                   aria-label={t("dm.search")}
@@ -268,40 +271,41 @@ export function AccessList(props: ListProps) {
                     reset();
                   }}
                 />
-                <select
-                  aria-label={t("dm.adapter")}
+                <ChoiceMenu
+                  label={t("dm.adapter")}
                   value={adapter}
-                  onChange={(e) => {
-                    setAdapter(e.target.value);
+                  onChange={(value) => {
+                    setAdapter(value);
                     reset();
                   }}
-                >
-                  <option value="">{t("dm.allAdapters")}</option>
-                  {config.adapters.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.id}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label={t("dm.status")}
+                  options={[
+                    { value: "", label: t("dm.allAdapters") },
+                    ...config.adapters.map((a) => ({
+                      value: a.id,
+                      label: a.id,
+                    })),
+                  ]}
+                />
+                <ChoiceMenu
+                  label={t("dm.status")}
                   value={status}
-                  onChange={(e) => {
-                    setStatus(e.target.value);
+                  onChange={(value) => {
+                    setStatus(value);
                     reset();
                   }}
-                >
-                  <option value="">{t("dm.allStatus")}</option>
-                  <option value="allowed">{t("dm.allowed")}</option>
-                  <option value="denied">{t("dm.denied")}</option>
-                  {!group && (
-                    <>
-                      <option value="friends">{t("dm.allowlist")}</option>
-                      <option value="ignore_users">{t("dm.ignore")}</option>
-                    </>
-                  )}
-                </select>
-              </div>
+                  options={[
+                    { value: "", label: t("dm.allStatus") },
+                    { value: "allowed", label: t("dm.allowed") },
+                    { value: "denied", label: t("dm.denied") },
+                    ...(!group
+                      ? [
+                          { value: "friends", label: t("dm.allowlist") },
+                          { value: "ignore_users", label: t("dm.ignore") },
+                        ]
+                      : []),
+                  ]}
+                />
+              </Toolbar>
               {preview && (
                 <small className="muted" role="status">
                   {t(
@@ -331,7 +335,7 @@ export function AccessList(props: ListProps) {
                 </label>
               )}
               {chosen.length > 0 && (
-                <div className="access-toolbar access-bulk">
+                <Toolbar className="access-toolbar access-bulk">
                   <strong>{t("dm.selected", { count: chosen.length })}</strong>
                   <button
                     onClick={() => change(group ? "groups" : "friends", true)}
@@ -354,29 +358,24 @@ export function AccessList(props: ListProps) {
                       <button onClick={() => change("ignore_users", false)}>
                         {t("dm.unignore")}
                       </button>
-                      <select
-                        aria-label={t("dm.setTier")}
+                      <ChoiceMenu
+                        label={t("dm.setTier")}
                         value=""
                         disabled={updating || editable.length !== chosen.length}
-                        onChange={(e) =>
-                          void setTiers(
-                            editable,
-                            e.target.value as DirectUserTier,
-                          )
-                        }
-                      >
-                        <option disabled value="">
-                          {t("dm.setTier")}
-                        </option>
-                        {tiers.map((tier) => (
-                          <option value={tier} key={tier}>
-                            {t(`dm.tiers.${tier}`)}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(tier) => {
+                          if (tier) void setTiers(editable, tier);
+                        }}
+                        options={[
+                          { value: "", label: t("dm.setTier"), disabled: true },
+                          ...tiers.map((value) => ({
+                            value,
+                            label: t(`dm.tiers.${value}`),
+                          })),
+                        ]}
+                      />
                     </>
                   )}
-                </div>
+                </Toolbar>
               )}
             </>
           }
@@ -465,7 +464,7 @@ export function AccessList(props: ListProps) {
       )}
       {!current &&
         orphans?.map((user) => (
-          <details key={user.id}>
+          <details className="ui-details" key={user.id}>
             <summary>
               {user.display_name || user.id} · {t("dm.unlinked")}
             </summary>

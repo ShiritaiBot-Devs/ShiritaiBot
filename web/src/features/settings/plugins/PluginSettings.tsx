@@ -132,6 +132,7 @@ export function PluginSettings({
                   <RefreshCw size={14} />
                 </IconButton>
                 <IconButton
+                  className="work-danger"
                   disabled={busy}
                   label={t("remove.button")}
                   onClick={() => setRemove(row.id)}
@@ -195,7 +196,7 @@ export function PluginSettings({
           {item && plugin && (
             <div key={item.id} className="settings-stack">
               {item.description && <p>{item.description}</p>}
-              <details className="plugin-about">
+              <details className="ui-details plugin-about">
                 <summary>{t("common:showDetails")}</summary>
                 <p>
                   {t("meta.id", { id: item.id })}
@@ -230,7 +231,10 @@ export function PluginSettings({
                 </p>
               )}
               <div className="settings-rows">
-                <SettingRow label={t("enable.label")} help={t("enable.help")}>
+                <SettingRow
+                  label={t("enable.label")}
+                  description={t("enable.help")}
+                >
                   <Switch
                     label={t("enable.label")}
                     value={plugin.enabled}
@@ -243,7 +247,7 @@ export function PluginSettings({
                   onChange={(settings) => update({ settings })}
                 />
               </div>
-              <details>
+              <details className="ui-details">
                 <summary>{t("schema.editJson")}</summary>
                 <JsonSetting
                   label={t("schema.jsonLabel")}

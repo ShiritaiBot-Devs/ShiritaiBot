@@ -10,21 +10,11 @@
 }
 [data-workspace-theme]
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-[data-workspace-theme] textarea,
-[data-workspace-theme] select,
-[data-workspace-theme] select:is(:focus, :hover, :active):not(:disabled) {
+[data-workspace-theme] textarea {
   color: var(--text);
   background: var(--input-bg);
   border-color: var(--border-strong);
   box-shadow: none;
-}
-[data-workspace-theme] select,
-[data-workspace-theme] select::picker(select) {
-  appearance: auto;
-}
-[data-workspace-theme] select option {
-  background: var(--panel);
-  color: var(--text);
 }
 [data-workspace-theme] input::placeholder,
 [data-workspace-theme] textarea::placeholder {
@@ -245,35 +235,12 @@
     padding-right: 32px;
   }
 }
-.thread-menu {
-  min-width: 154px;
-  z-index: 80;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 4px;
-  box-shadow: 0 4px 18px #0002;
-}
-.thread-menu [role="menuitem"] {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 30px;
-  padding: 4px 9px;
-  border-radius: 5px;
-  font-size: 13px;
-  cursor: pointer;
-  outline: none;
-}
-.thread-menu [data-highlighted] {
-  background: var(--sidebar-active);
-}
 .thread-menu [role="separator"] {
   margin: 4px;
   background: var(--border);
   height: 1px;
 }
-.thread-menu .destructive {
+.thread-menu [role="menuitem"].destructive {
   color: var(--danger);
 }
 .unified-workspace .shell-call summary {
@@ -313,41 +280,8 @@
   font-size: 12px;
   box-shadow: 0 4px 16px #0002;
 }
-.setting-row {
-  display: grid;
-  grid-template-columns: minmax(120px, 1fr) minmax(0, min(48%, 260px));
-  align-items: center;
-  gap: 12px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
-  min-width: 0;
-}
-.setting-label {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  font-weight: 500;
-  font-size: 13.5px;
-  overflow-wrap: anywhere;
-}
-.setting-value {
-  min-width: 0;
-  text-align: end;
-}
-.setting-value :is(input, textarea, select) {
-  max-width: 100%;
-}
-.setting-value .secret-field {
-  text-align: start;
-}
-.setting-wide {
-  grid-template-columns: 1fr;
-}
-.setting-wide .setting-value {
-  text-align: start;
-}
 .work-switch {
-  width: 34px;
+  width: 36px;
   height: 20px;
   min-height: 20px;
   padding: 2px;
@@ -368,7 +302,7 @@
 }
 .work-switch[data-state="checked"] span {
   background: var(--accent-ink);
-  transform: translateX(14px);
+  transform: translateX(16px);
 }
 .unified-workspace .field-grid:has(> .setting-row) {
   display: flex;
@@ -393,8 +327,9 @@
   background: var(--panel);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 18px;
   padding: 20px;
+  container-type: inline-size;
 }
 .work-dialog-heading {
   display: flex;
@@ -432,14 +367,6 @@
 .work-toolbar select {
   width: auto;
   max-width: 100%;
-}
-@media (max-width: 560px) {
-  .setting-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 52%);
-  }
-  .setting-wide {
-    grid-template-columns: 1fr;
-  }
 }
 .unified-workspace .workspace-page > .metrics {
   display: flex;
@@ -547,33 +474,47 @@
 .library-upload {
   margin-bottom: 12px;
 }
+
+.work-segmented {
+  min-width: 0;
+  max-width: 100%;
+}
 .work-segmented [role="tablist"] {
   display: inline-flex;
-  flex-wrap: wrap;
+  max-width: 100%;
+  vertical-align: middle;
+  overflow-x: auto;
+  scrollbar-width: thin;
   gap: 2px;
   padding: 3px;
-  border-radius: 8px;
+  border-radius: 18px;
   background: var(--panel-strong);
 }
 .work-segmented button {
-  min-height: 28px;
-  padding: 3px 7px;
-  font-size: 12px;
+  min-height: 30px;
+  padding: 3px 13px;
+  font-size: 13px;
+  flex: none;
+  white-space: nowrap;
   box-shadow: none;
   border: 0;
+  border-radius: 15px;
   background: transparent;
+  color: var(--muted);
 }
 .work-segmented button[data-state="active"] {
-  background: var(--panel);
-  color: var(--text-strong);
+  font-weight: 600;
+  background: var(--bg);
+  color: var(--text);
   box-shadow: 0 1px 3px #0002;
 }
-.appearance-settings > small {
-  display: block;
-  margin-top: 8px;
+.work-segmented button:focus-visible {
+  outline-offset: -2px;
 }
-.appearance-settings > h2 {
-  font-size: 15px;
+@container (max-width:540px) {
+  .work-segmented button {
+    padding-inline: 8px;
+  }
 }
 .library-retrieval {
   margin: 12px 0;

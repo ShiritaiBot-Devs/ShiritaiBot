@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "./ChoiceMenu";
 import * as Tabs from "@radix-ui/react-tabs";
 import type { ReactNode } from "react";
 
@@ -46,21 +47,5 @@ export function EnumControl<T extends string>(
     )
   )
     return <SegmentedControl {...props} />;
-  return (
-    <select
-      aria-label={props.label}
-      disabled={props.disabled}
-      value={props.value}
-      onChange={(e) => {
-        const o = props.options.find((o) => o.value === e.target.value);
-        if (o) props.onChange(o.value);
-      }}
-    >
-      {props.options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
-  );
+  return <ChoiceMenu {...props} />;
 }

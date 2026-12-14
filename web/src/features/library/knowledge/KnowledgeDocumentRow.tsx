@@ -7,6 +7,7 @@ import type { KnowledgeDocument } from "../../../api/types";
 import { PageNavigation, PAGE_SIZE } from "../../../ui/PageNavigation";
 import { IconButton, ActionDialog } from "../../../ui/workspace";
 import { currentLocale } from "../../../i18n";
+import { LoadingBar } from "../../../components/LoadingBar";
 export function formatBytes(bytes: number) {
   if (bytes < 1024) return bytes + " B";
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
@@ -45,7 +46,7 @@ export function KnowledgeDocumentRow({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return (
-    <li>
+    <li className="ui-record">
       <div className="library-doc-row">
         <button
           className="library-summary"
@@ -109,13 +110,16 @@ export function KnowledgeDocumentRow({
       </div>
       {expanded && (
         <div className="library-evidence">
+          {chunks.isPending && (
+            <LoadingBar label={t("chunks", { count: row.chunks })} />
+          )}
           {chunks.error && (
             <p role="alert">
               {t("chunksFailed", { error: chunks.error.message })}
             </p>
           )}
           {chunks.data?.items.map((chunk) => (
-            <article key={chunk.seq} className="library-passage">
+            <article key={chunk.seq} className="library-passage ui-record">
               <small>
                 #{chunk.seq} {chunk.label}
               </small>

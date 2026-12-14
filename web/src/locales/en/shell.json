@@ -85,10 +85,6 @@
       "label": "Watches",
       "subtitle": "Monitor HTTP endpoints, files, processes, or external events and act when triggered."
     },
-    "events": {
-      "label": "Proactive Feed",
-      "subtitle": "Events the proactive engine received, and how it triaged them."
-    },
     "logs": {
       "label": "Activity Log",
       "subtitle": "Everything the bot did, newest first."
@@ -136,6 +132,16 @@
   },
   "documentTitle": "ShiritaiBot · Console",
   "style": {
+    "previousColor": "Original color",
+    "nextColor": "New color",
+    "saturation": "Saturation",
+    "brightness": "Brightness",
+    "hue": "Hue",
+    "apply": "Apply",
+    "sample": "Pick from screen",
+    "sampleFailed": "Unable to sample the screen.",
+    "rgbInvalid": "Enter an integer from 0 to 255 for each RGB channel.",
+
     "title": "Visual style",
     "code": "Code blocks",
     "codeTheme": "Code theme",
@@ -207,7 +213,6 @@
     "dark": "Dark",
     "system": "System",
     "noResults": "No results",
-    "events": "Events",
     "logs": "Logs",
     "toolPolicy": "Tool permissions",
     "application": "Application",
@@ -224,6 +229,11 @@
     "backList": "Back to {title}",
     "advanced": "Advanced",
     "intro": {
+      "routines": "To-dos, events, reminders, and scheduled tasks.",
+      "watches": "Monitor HTTP endpoints, files, processes, or external events and act when triggered.",
+      "library": "Browse long-term memory, documents, and memes.",
+      "monitor": "Review service health, model usage, approvals, and logs.",
+
       "general": "Choose languages, desktop behavior and runtime options.",
       "limits": "Manage tasks, chat, retrieval and watch limits.",
       "appearance": "Light and dark modes save colors and fonts separately.",

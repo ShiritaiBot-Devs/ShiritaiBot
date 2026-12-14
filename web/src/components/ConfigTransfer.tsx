@@ -76,14 +76,14 @@ export function ConfigTransfer({
         }}
       />
       {modern ? (
-        <SettingSection
-          title={t("settings:transfer.title")}
-          help={t("settings:transfer.sensitive")}
-        >
-          <SettingRow label={t("settings:transfer.export")}>
+        <SettingSection title={t("settings:transfer.title")}>
+          <SettingRow
+            label={t("settings:transfer.export")}
+            description={t("settings:transfer.sensitive")}
+          >
             <button
               type="button"
-              className="collection-open"
+              className="ui-control"
               disabled={working}
               onClick={() => void download()}
             >
@@ -94,7 +94,7 @@ export function ConfigTransfer({
           <SettingRow label={t("settings:transfer.import")}>
             <button
               type="button"
-              className="collection-open"
+              className="ui-control"
               disabled={working || dirty}
               onClick={() => input.current?.click()}
             >

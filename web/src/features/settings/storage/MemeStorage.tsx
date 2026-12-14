@@ -77,7 +77,7 @@ export function MemeStorage({ config, setConfig, client }: ConfigPageProps) {
                 key={i}
                 wide
                 label={t("categories.nameLabel", { n: i + 1 })}
-                help={t("categories.hint")}
+                description={t("categories.hint")}
               >
                 <div className="profile-toolbar">
                   <input
@@ -88,6 +88,7 @@ export function MemeStorage({ config, setConfig, client }: ConfigPageProps) {
                   />
                   <small>{counts?.[item.name] ?? 0}</small>
                   <IconButton
+                    className="work-danger"
                     label={t("categories.delete", { name: item.name })}
                     disabled={rows.length <= 1}
                     onClick={() => {

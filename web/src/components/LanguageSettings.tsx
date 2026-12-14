@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../ui/ChoiceMenu";
 import { IconButton, SettingRow, useModernWorkspace } from "../ui/workspace";
 import { SettingSection } from "../features/settings/SettingsFields";
 import { RotateCcw } from "lucide-react";
@@ -5,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { ApiClient } from "../api/client";
 import { LOCALES, LOCALE_NAMES, currentLocale, setUiLocale } from "../i18n";
-import type { Locale } from "../i18n";
+
 import { sessionTitle } from "../lib/sessions";
 import type { Action } from "../pages/common";
 import { QueryErrorNotice } from "./QueryErrorNotice";
@@ -14,20 +15,19 @@ import { QueryErrorNotice } from "./QueryErrorNotice";
 export function UiLanguageSelect({ compact = false }: { compact?: boolean }) {
   const { t, i18n } = useTranslation(["common", "settings"]);
   const select = (
-    <select
-      aria-label={t("language.switch")}
+    <ChoiceMenu
+      label={t("language.switch")}
       title={compact ? t("language.label") : undefined}
       className={compact ? "console-language" : undefined}
       value={currentLocale()}
-      onChange={(event) => setUiLocale(event.target.value as Locale)}
+      onChange={setUiLocale}
       key={i18n.language}
-    >
-      {LOCALES.map((locale) => (
-        <option key={locale} value={locale} lang={locale}>
-          {LOCALE_NAMES[locale]}
-        </option>
-      ))}
-    </select>
+      options={LOCALES.map((value) => ({
+        value,
+        label: LOCALE_NAMES[value],
+        lang: value,
+      }))}
+    />
   );
   if (compact) return select;
   return (

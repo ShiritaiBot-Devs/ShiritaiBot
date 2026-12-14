@@ -1,22 +1,26 @@
-.instance-dot {
-  display: inline-block;
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-.instance-dot[data-tone="online"] {
-  background: var(--success);
-}
-.instance-dot[data-tone="warning"] {
-  background: light-dark(#916312, #e8b34c);
-}
-.instance-dot[data-tone="error"] {
-  background: var(--danger);
-}
 .channel-registration-code {
   display: grid;
   justify-items: center;
   gap: 8px;
+}
+
+.collection-detail > .ui-section-header {
+  margin: 6px 0 12px;
+}
+.instance-tools {
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.instance-tools .ui-status {
+  max-width: 220px;
+  text-align: start;
+}
+@container (max-width:460px) {
+  .instance-tools {
+    margin-inline-start: auto;
+  }
+  .instance-tools .ui-status {
+    max-width: 132px;
+  }
 }

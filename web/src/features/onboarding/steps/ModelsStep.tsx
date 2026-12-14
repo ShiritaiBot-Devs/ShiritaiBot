@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Activity, Bot, MessagesSquare, Wrench, Zap } from "lucide-react";
@@ -65,27 +66,28 @@ export function ModelsStep({ wizard: w }: { wizard: Wizard }) {
           ))}
         </div>
         {(w.split ? roles : (["chat"] as const)).map((role) => (
-          <label key={role}>
+          <label key={role} onFocus={() => setFocus(role)}>
             {t(w.split ? `role.${role}` : "primary")}
-            <select
+            <ChoiceMenu
               value={config.routes[role][0]}
+              label={t(w.split ? `role.${role}` : "primary")}
               disabled={w.busy}
-              onFocus={() => setFocus(role)}
-              onChange={(e) => {
-                if (!e.target.value) {
+              options={[
+                ...eligible(config, role).map((model) => ({
+                  value: model.id,
+                  label: `${model.provider} / ${model.model}`,
+                  group: model.provider,
+                })),
+                { value: "", label: t("manual") + "…" },
+              ]}
+              onChange={(value) => {
+                if (!value) {
                   w.go(2);
                   return;
                 }
-                change(w.split ? [role] : roles, e.target.value);
+                change(w.split ? [role] : roles, value);
               }}
-            >
-              {eligible(config, role).map((m) => (
-                <option value={m.id} key={m.id}>
-                  {m.provider} / {m.model}
-                </option>
-              ))}
-              <option value="">{t("manual")}…</option>
-            </select>
+            />
           </label>
         ))}
         {w.error && <p role="alert">{w.error}</p>}

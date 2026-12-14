@@ -24,6 +24,7 @@ export type FieldKind =
   | "slider";
 
 export interface FieldSpec {
+  description?: string;
   key: string;
   label: string;
   kind: FieldKind;

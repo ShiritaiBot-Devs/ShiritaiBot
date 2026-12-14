@@ -1,5 +1,4 @@
 import {
-  Activity,
   BookOpen,
   Bot,
   CalendarDays,
@@ -21,7 +20,6 @@ import type { LucideIcon } from "lucide-react";
 export type PageId =
   | "overview"
   | "chat"
-  | "events"
   | "routine"
   | "watches"
   | "memory"
@@ -63,7 +61,6 @@ export const NAV_GROUPS: { id: "features" | "config"; pages: PageMeta[] }[] = [
       { id: "chat", icon: MessageSquare },
       { id: "routine", icon: CalendarDays },
       { id: "watches", icon: Radio },
-      { id: "events", icon: Activity },
       { id: "logs", icon: Terminal },
     ],
   },

@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { type ReactNode, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -38,17 +39,15 @@ export function KnowledgeBrowser({
         key={library}
         library={library}
         selector={
-          <select
-            aria-label={t("libraries.title")}
+          <ChoiceMenu
+            label={t("libraries.title")}
             value={library}
-            onChange={(e) => select(e.target.value)}
-          >
-            {options.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name}
-              </option>
-            ))}
-          </select>
+            options={options.map(({ id, name }) => ({
+              value: id,
+              label: name,
+            }))}
+            onChange={select}
+          />
         }
         action={
           <UploadDocuments
@@ -102,8 +101,8 @@ function KnowledgeResults({
           value: text,
           onChange: (e) => setText(e.target.value),
         }}
-        onSearch={() => {
-          setQuery(text.trim());
+        onSearch={(value) => {
+          setQuery(value);
           setPage(1);
         }}
       />
@@ -191,7 +190,7 @@ function KnowledgeResults({
           )}
           {search.data?.map((hit) => (
             <article
-              className="library-passage"
+              className="library-passage ui-record"
               key={hit.document + "#" + hit.seq}
             >
               <strong>{hit.title}</strong>

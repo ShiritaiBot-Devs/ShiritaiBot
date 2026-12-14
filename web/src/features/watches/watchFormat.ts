@@ -258,7 +258,7 @@ export function formatNotification(
 
 export function watchStatusTone(
   status: WatchRecord["status"],
-): "success" | "warning" | "danger" | "neutral" {
+): "success" | "warning" | "danger" | "muted" {
   switch (status) {
     case "active":
       return "success";
@@ -267,6 +267,6 @@ export function watchStatusTone(
     case "error":
       return "danger";
     default:
-      return "neutral";
+      return "muted";
   }
 }

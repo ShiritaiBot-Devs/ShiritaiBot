@@ -66,7 +66,7 @@ export function PersonaSettings(props: ConfigPageProps) {
                 fields={HEARTFLOW_FIELDS}
                 onChange={updateHeartflow}
               />
-              <details>
+              <details className="ui-details">
                 <summary>{t("sections.heartflowAdvanced")}</summary>
                 <SettingsFields
                   value={group.heartflow}

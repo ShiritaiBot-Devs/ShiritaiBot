@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DmAccess, DmQuota, UserTierConfig } from "../../../api/types";
@@ -107,7 +108,7 @@ function AccessSettings({ config, setConfig }: ConfigPageProps) {
         </SettingSection>
       )}
       <SettingSection title={t("access")}>
-        <SettingRow label={t("mode")} help={t("modeHelp")}>
+        <SettingRow label={t("mode")} description={t("modeHelp")}>
           <EnumControl
             label={t("mode")}
             value={access.mode}
@@ -149,7 +150,7 @@ function AccessSettings({ config, setConfig }: ConfigPageProps) {
             />
           </SettingRow>
         ))}
-        <SettingRow label={t("autoBank")} help={t("autoBankHelp")}>
+        <SettingRow label={t("autoBank")} description={t("autoBankHelp")}>
           <Switch
             label={t("autoBank")}
             value={config.memory.auto_provision_user_bank ?? false}
@@ -241,22 +242,16 @@ function TierSettings(props: ConfigPageProps) {
           help={t("quotaTierHelp")}
         >
           <div className="quota-controls">
-            <select
+            <ChoiceMenu
               className="quota-kind"
-              aria-label={t("quotaMetric")}
+              label={t("quotaMetric")}
               value={quota.limit_kind}
-              onChange={(event) =>
-                updateQuota({
-                  limit_kind: event.target.value as DmQuota["limit_kind"],
-                })
-              }
-            >
-              {quotaKinds.map((kind) => (
-                <option key={kind} value={kind}>
-                  {t(`quotaKinds.${kind}`)}
-                </option>
-              ))}
-            </select>
+              options={quotaKinds.map((value) => ({
+                value,
+                label: t(`quotaKinds.${value}`),
+              }))}
+              onChange={(limit_kind) => updateQuota({ limit_kind })}
+            />
             {quota.limit_kind !== "unlimited" && (
               <>
                 <div className="quota-value">
@@ -274,23 +269,16 @@ function TierSettings(props: ConfigPageProps) {
                     }
                   />
                 </div>
-                <select
+                <ChoiceMenu
                   className="quota-period"
-                  aria-label={t("quotaPeriod")}
+                  label={t("quotaPeriod")}
                   value={quota.limit_period}
-                  onChange={(event) =>
-                    updateQuota({
-                      limit_period: event.target
-                        .value as DmQuota["limit_period"],
-                    })
-                  }
-                >
-                  {quotaPeriods.map((period) => (
-                    <option key={period} value={period}>
-                      {t(`quotaPeriods.${period}`)}
-                    </option>
-                  ))}
-                </select>
+                  options={quotaPeriods.map((value) => ({
+                    value,
+                    label: t(`quotaPeriods.${value}`),
+                  }))}
+                  onChange={(limit_period) => updateQuota({ limit_period })}
+                />
               </>
             )}
           </div>
@@ -334,14 +322,17 @@ function TierSettings(props: ConfigPageProps) {
             </SettingRow>
           ))}
         </div>
-        <SettingRow label={t("allowGoal")} help={t("allowGoalHelp")}>
+        <SettingRow label={t("allowGoal")} description={t("allowGoalHelp")}>
           <Switch
             label={t("allowGoal")}
             value={current.allow_goal}
             onChange={(allow_goal) => updateTier({ allow_goal })}
           />
         </SettingRow>
-        <SettingRow label={t("personalMemory")} help={t("personalMemoryHelp")}>
+        <SettingRow
+          label={t("personalMemory")}
+          description={t("personalMemoryHelp")}
+        >
           <Switch
             label={t("personalMemory")}
             value={current.personal_memory}

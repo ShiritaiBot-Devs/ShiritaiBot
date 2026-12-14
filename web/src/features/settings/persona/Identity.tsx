@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { SettingsCollection } from "../../../ui/SettingsCollection";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -47,24 +48,24 @@ export function Identity({
             />
             <SettingRow
               label={t("persona.default")}
-              help={t("persona.defaultHint")}
+              description={t("persona.defaultHint")}
             >
-              <select
-                aria-label={t("persona.default")}
+              <ChoiceMenu
+                label={t("persona.default")}
                 value={default_persona}
-                onChange={(e) =>
-                  setConfig({ ...config, default_persona: e.target.value })
+                options={[
+                  { value: "", label: t("sections.basePersona") },
+                  ...personas
+                    .filter((row) => row.enabled)
+                    .map((row) => ({
+                      value: row.id,
+                      label: row.name + " · " + row.id,
+                    })),
+                ]}
+                onChange={(default_persona) =>
+                  setConfig({ ...config, default_persona })
                 }
-              >
-                <option value="">{t("sections.basePersona")}</option>
-                {personas
-                  .filter((row) => row.enabled)
-                  .map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.name} · {row.id}
-                    </option>
-                  ))}
-              </select>
+              />
             </SettingRow>
           </SettingSection>
           <WorkPrompt client={client} config={config} setConfig={setConfig} />
@@ -81,7 +82,6 @@ export function Identity({
         items={personas.map((p) => ({
           id: p.id,
           name: p.name,
-          subtitle: p.id,
           status: { tone: p.enabled ? "online" : "neutral", label: p.id },
         }))}
         add={

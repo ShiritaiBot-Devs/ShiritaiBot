@@ -5,6 +5,7 @@ import type { PolicyTarget } from "../../../hooks/usePolicyTarget";
 import { useGrants } from "../../../hooks/useGrants";
 import { ruleCondition } from "../../../lib/permissions";
 import { IconButton } from "../../../ui/workspace";
+import { SectionHeader } from "../../../ui/primitives";
 
 /** 展示当前编辑目标的细粒度规则，以及会话内仍有效的临时租约。 */
 export function PolicyGrants({
@@ -20,15 +21,13 @@ export function PolicyGrants({
   const grants = useGrants(client, target === "session" ? session : undefined);
   return (
     <section className="policy-grants">
-      <div>
-        <h2>{t("rules.title")}</h2>
-        <p className="policy-grants-hint">{t("rules.hint")}</p>
-      </div>
+      <SectionHeader title={t("rules.title")} />
+      <p className="policy-grants-hint">{t("rules.hint")}</p>
       <h3>{t("rules.rulesTitle")}</h3>
       {rules.length ? (
         <ul className="policy-grant-list">
           {rules.map((rule) => (
-            <li key={rule.id}>
+            <li className="ui-record" key={rule.id}>
               <div className="policy-grant-info">
                 <div className="policy-grant-name-row">
                   <span
@@ -43,6 +42,7 @@ export function PolicyGrants({
                 {rule.note && <small>{rule.note}</small>}
               </div>
               <IconButton
+                className="work-danger"
                 label={t("rules.remove", { id: rule.id })}
                 onClick={() => removeRule(rule.id)}
               >
@@ -63,7 +63,7 @@ export function PolicyGrants({
       {grants.leases.length ? (
         <ul className="policy-grant-list">
           {grants.leases.map((lease) => (
-            <li key={lease.id}>
+            <li className="ui-record" key={lease.id}>
               <div className="policy-grant-info">
                 <div className="policy-grant-name-row">
                   <span className="policy-pill" data-tone="accent">

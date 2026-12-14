@@ -1,4 +1,5 @@
 {
+  "summary": "运行摘要",
   "metrics": {
     "adapters": {
       "label": "协议连接",

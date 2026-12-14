@@ -1,0 +1,214 @@
+.library-browser {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 12px;
+  min-width: 0;
+  container-type: inline-size;
+}
+.library-toolbar > .ui-select {
+  width: 190px;
+  max-width: 35%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.library-toolbar > form {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+.library-toolbar form button {
+  position: absolute;
+  inset-inline-start: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  color: var(--muted);
+}
+.library-toolbar form input[type="search"].ui-control:not([hidden]) {
+  width: 100%;
+  min-width: 0;
+  padding-inline-start: 38px;
+}
+.library-toolbar .library-upload {
+  flex: none;
+  margin: 0;
+  white-space: nowrap;
+  min-height: var(--ui-control-height);
+  border-radius: 18px;
+  padding-block: 0;
+}
+@container (max-width: 540px) {
+  .library-toolbar > .ui-select {
+    flex: 1;
+    max-width: 100%;
+  }
+  .library-toolbar > form {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+.library-filter-row {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.library-filter-row > small {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.library-filter-row > * + small {
+  margin-inline-start: auto;
+}
+.library-results {
+  margin: -12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.library-results .library-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0;
+  gap: 12px;
+  text-align: start;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  white-space: normal;
+}
+.library-summary span,
+.library-evidence {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.library-doc-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.library-doc-row > .library-summary {
+  min-width: 0;
+  flex: 1;
+}
+.library-passage {
+  overflow-wrap: anywhere;
+}
+.library-passage small,
+.library-summary small,
+.library-evidence small,
+.sticker-detail > small,
+.sticker-tile small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.library-passage p,
+.library-evidence p {
+  white-space: pre-wrap;
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+.library-summary strong,
+.library-passage strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.library-summary svg {
+  flex: none;
+  color: var(--muted);
+}
+.library-summary[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.library-evidence {
+  margin-top: 10px;
+  padding-inline-start: 16px;
+  border-inline-start: 2px solid var(--border);
+}
+.library-evidence h3 {
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+.library-evidence blockquote {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.library-evidence .library-passage:first-child {
+  padding-top: 0;
+}
+.library-evidence .library-passage:last-child {
+  padding-bottom: 0;
+}
+
+.sticker-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(136px, 100%), 1fr));
+  gap: 12px;
+}
+.sticker-gallery .sticker-tile {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+  justify-content: stretch;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.sticker-tile > span:not(.sticker-thumb) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.sticker-thumb,
+.sticker-preview {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  border-radius: 8px;
+  background: var(--panel-strong);
+  overflow: hidden;
+}
+.sticker-thumb {
+  aspect-ratio: 1;
+}
+.sticker-preview {
+  height: min(28dvh, 220px);
+}
+.sticker-thumb img,
+.sticker-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  min-height: 0;
+}
+.sticker-detail {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sticker-detail .setting-row {
+  min-width: 0;
+}
+.sticker-detail .ui-select,
+.sticker-upload .ui-select {
+  width: 100%;
+}
+.sticker-actions {
+  justify-content: flex-end;
+}
+.sticker-actions > :first-child {
+  margin-inline-end: auto;
+}

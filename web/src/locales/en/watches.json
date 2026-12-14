@@ -1,11 +1,14 @@
 {
   "title": "Watches",
+  "overview": "Watch summary",
+  "list": "Watch list",
   "loading": "Loading watches…",
   "loadFailed": "Couldn't load watches: {error}",
   "refresh": "Refresh",
   "empty": "No watches yet. Ask the assistant in chat to set up a watch for you.",
   "emptyFiltered": "No watches match the current filter.",
   "filters": {
+    "clear": "Clear filters",
     "status": "Filter by status",
     "all": "All",
     "live": "Active",
@@ -76,7 +79,7 @@
     "copied": "Copied",
     "hide": "Hide",
     "confirmCancel": "Cancel watch \"{title}\"? This cannot be undone.",
-    "confirmReset": "Reset the token and invalidate the previous callback URL?",
+    "confirmReset": "Reset the token for \"{title}\" and invalidate the previous callback URL?",
     "pausedNotice": "Watch paused",
     "resumedNotice": "Watch resumed",
     "checkedNotice": "Check completed",

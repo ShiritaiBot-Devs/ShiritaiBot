@@ -16,6 +16,8 @@
   },
   "allSessions": "全部会话",
   "viewSession": "查看会话",
+  "view": "日程视图",
+  "progress": "已完成 {done} / {total}",
   "created": "已创建",
   "legacy": "历史未归属",
   "dayEmpty": "这一天没有安排。",

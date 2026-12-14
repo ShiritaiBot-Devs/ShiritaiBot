@@ -31,17 +31,16 @@ export function RoutineList({ rows, names, client, act }: RoutineListProps) {
               : t("cron", { cron: row.cron })
             : t("noDue");
         return (
-          <li key={row.id}>
+          <li key={row.id} className="ui-record" data-done={isDone(row)}>
             <div>
               <strong>{row.title}</strong>
               <small>
-                {names.get(row.scope) ?? sessionTitle(row.scope)} · {when}
-              </small>
-              <small>
+                {names.get(row.scope) ?? sessionTitle(row.scope)} ·{" "}
                 {t(`kinds.${row.kind}`)} ·{" "}
                 {t(`status.${row.status}`, { defaultValue: row.status })}
               </small>
             </div>
+            <small className="schedule-time">{when}</small>
             {!isDone(row) && (
               <>
                 <IconButton

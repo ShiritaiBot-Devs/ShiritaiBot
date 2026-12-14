@@ -45,7 +45,9 @@
 .access-directory .instance-tools button[aria-pressed="true"] {
   color: var(--accent);
 }
-.access-toolbar,
+.access-toolbar {
+  padding-block: 12px;
+}
 .access-select {
   display: flex;
   align-items: center;
@@ -57,15 +59,11 @@
   flex: 1 1 150px;
   min-width: 0;
 }
-.access-toolbar select {
-  width: auto;
-  max-width: 170px;
+.access-toolbar .ui-select {
+  width: min(170px, 100%);
 }
-.access-toolbar :is(input, select) {
-  height: 34px;
-  padding-block: 0;
-  border-radius: 8px;
-  line-height: normal;
+.access-bulk .ui-select {
+  width: auto;
 }
 .access-bulk strong {
   margin-right: auto;
@@ -84,6 +82,8 @@
 }
 .access-summary {
   text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 .access-summary small {
@@ -102,7 +102,7 @@
   .access-toolbar input[type="search"] {
     flex-basis: 100%;
   }
-  .access-toolbar select {
+  .access-toolbar .ui-select {
     flex: 1;
     min-width: 0;
     max-width: 100%;
@@ -114,6 +114,7 @@
     min-width: 65px;
   }
   .access-directory .collection-list .instance-tools {
-    margin-left: auto;
+    margin-inline-start: auto;
+    max-width: 100%;
   }
 }

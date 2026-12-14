@@ -22,7 +22,7 @@ export function GeneralSettings({
       <SettingSection title={t("language.title")}>
         <SettingRow
           label={t("common:language.label")}
-          help={t("language.uiHelp")}
+          description={t("language.uiHelp")}
         >
           <EnumControl
             label={t("common:language.switch")}

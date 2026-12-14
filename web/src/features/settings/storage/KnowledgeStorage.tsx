@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { SettingsCollection } from "../../../ui/SettingsCollection";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -70,7 +71,6 @@ export function KnowledgeStorage({
           items={rows.map(([id, row]) => ({
             id,
             name: row.name,
-            subtitle: id,
             status: { tone: "neutral", label: id },
           }))}
           add={
@@ -133,7 +133,7 @@ export function KnowledgeStorage({
               <SettingRow
                 key={key}
                 label={key}
-                help={t("libraries.removeHint")}
+                description={t("libraries.removeHint")}
               >
                 <div className="profile-toolbar">
                   <input
@@ -150,6 +150,7 @@ export function KnowledgeStorage({
                     }
                   />
                   <IconButton
+                    className="work-danger"
                     label={t("libraries.remove")}
                     disabled={Object.values(bindings).includes(key)}
                     onClick={() => {
@@ -196,30 +197,31 @@ export function KnowledgeStorage({
               session={session}
               onChange={setSession}
             />
-            <SettingRow label={t("bindings.library")} help={t("bindings.hint")}>
-              <select
+            <SettingRow
+              label={t("bindings.library")}
+              description={t("bindings.hint")}
+            >
+              <ChoiceMenu
+                label={t("bindings.library")}
                 value={bound}
                 disabled={!isMainSession(session)}
-                aria-label={t("bindings.library")}
-                onChange={(e) => {
+                options={[
+                  { value: "", label: t("bindings.default") },
+                  ...(bound && !Object.hasOwn(names, bound)
+                    ? [{ value: bound, label: bound, disabled: true }]
+                    : []),
+                  ...Object.entries(names).map(([value, label]) => ({
+                    value,
+                    label,
+                  })),
+                ]}
+                onChange={(value) => {
                   const sessions = { ...bindings };
-                  if (e.target.value) sessions[session] = e.target.value;
+                  if (value) sessions[session] = value;
                   else delete sessions[session];
                   update({ sessions });
                 }}
-              >
-                <option value="">{t("bindings.default")}</option>
-                {bound && !Object.hasOwn(names, bound) && (
-                  <option value={bound} disabled>
-                    {bound}
-                  </option>
-                )}
-                {Object.entries(names).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+              />
             </SettingRow>
           </div>
         </SettingsCollection>

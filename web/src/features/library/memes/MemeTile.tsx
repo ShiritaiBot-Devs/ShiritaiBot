@@ -1,10 +1,12 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Save, Trash2 } from "lucide-react";
 import type { MemeRecord } from "../../../api/types";
 import type { GalleryProps } from "./MemeGallery";
-import { ActionDialog, IconButton } from "../../../ui/workspace";
+import { ActionDialog, IconButton, SettingRow } from "../../../ui/workspace";
+import { Toolbar } from "../../../ui/primitives";
 import { MemeImage } from "../../../components/MemeImage";
 import { currentLocale } from "../../../i18n";
 export function MemeTile({
@@ -58,38 +60,44 @@ export function MemeTile({
           {t(`sources.${row.source}`)} ·{" "}
           {new Date(row.created).toLocaleDateString(currentLocale())}
         </small>
-        <select
-          aria-label={t("item.categoryLabel", { id: row.id })}
-          disabled={busy}
-          value={row.category}
-          onChange={(e) => {
-            const category = e.target.value;
-            void change(
-              () => client.updateMeme(row.id, { category }),
-              t("item.categoryUpdated"),
-            );
-          }}
-        >
-          {!categories.some((c) => c.name === row.category) && (
-            <option value={row.category}>
-              {t("item.unconfigured", { category: row.category })}
-            </option>
-          )}
-          {categories.map((c) => (
-            <option key={c.name}>{c.name}</option>
-          ))}
-        </select>
-        <textarea
-          aria-label={t("item.descriptionLabel", { id: row.id })}
-          value={draft ?? row.description}
-          maxLength={300}
-          rows={3}
-          disabled={busy}
-          onChange={(e) => setDraft(e.target.value)}
-        />
-        <div className="library-filters">
-          <IconButton
-            label={t("item.saveDescription")}
+        <SettingRow label={t("upload.category")}>
+          <ChoiceMenu
+            label={t("item.categoryLabel", { id: row.id })}
+            disabled={busy}
+            value={row.category}
+            options={[
+              ...(!categories.some((c) => c.name === row.category)
+                ? [
+                    {
+                      value: row.category,
+                      label: t("item.unconfigured", { category: row.category }),
+                    },
+                  ]
+                : []),
+              ...categories.map(({ name }) => ({ value: name, label: name })),
+            ]}
+            onChange={(category) => {
+              void change(
+                () => client.updateMeme(row.id, { category }),
+                t("item.categoryUpdated"),
+              );
+            }}
+          />
+        </SettingRow>
+        <SettingRow label={t("upload.description")} wide>
+          <textarea
+            aria-label={t("item.descriptionLabel", { id: row.id })}
+            value={draft ?? row.description}
+            maxLength={300}
+            rows={3}
+            disabled={busy}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+        </SettingRow>
+        <Toolbar className="sticker-actions">
+          <button
+            type="button"
+            className="primary"
             disabled={
               busy || !draft?.trim() || draft.trim() === row.description
             }
@@ -101,9 +109,12 @@ export function MemeTile({
             }
           >
             <Save size={16} />
-          </IconButton>
-          <IconButton
-            label={t("item.redescribeLabel")}
+            {t("item.saveDescription")}
+          </button>
+          <button
+            type="button"
+            className="ui-quiet"
+            aria-label={t("item.redescribeLabel")}
             disabled={busy}
             onClick={() =>
               void change(async () => {
@@ -113,7 +124,8 @@ export function MemeTile({
             }
           >
             <RefreshCw size={16} />
-          </IconButton>
+            {t("item.redescribe")}
+          </button>
           {confirm ? (
             <>
               <button
@@ -142,7 +154,7 @@ export function MemeTile({
               <Trash2 size={16} />
             </IconButton>
           )}
-        </div>
+        </Toolbar>
       </div>
     </ActionDialog>
   );

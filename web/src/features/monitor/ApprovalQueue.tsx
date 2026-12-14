@@ -10,6 +10,7 @@ import { EmptyState } from "../../ui/EmptyState";
 import { Details } from "../../components/Details";
 import { LoadingBar } from "../../components/LoadingBar";
 import { MonitorRecord } from "./MonitorRecord";
+import { SectionHeader } from "../../ui/primitives";
 
 function ReviewList({
   client,
@@ -42,12 +43,14 @@ function ReviewList({
     }
   }
   return (
-    <section className="monitor-section">
-      <h2>
-        {pending
-          ? t("pendingTitle", { count: data?.total ?? 0 })
-          : t("history.title")}
-      </h2>
+    <section>
+      <SectionHeader
+        title={
+          pending
+            ? t("pendingTitle", { count: data?.total ?? 0 })
+            : t("history.title")
+        }
+      />
       {query.isPending && <LoadingBar label={t("common:loading")} />}
       {query.error && (
         <p role="alert">
@@ -69,14 +72,16 @@ function ReviewList({
             key={row.id}
             title={row.tool}
             status={row.status}
+            statusLabel={t(`status.${row.status}`, {
+              defaultValue: row.status,
+            })}
             detail={row.reason}
           >
             <small>
               {row.scope} ·{" "}
               {t(
                 row.reviewer === "model" ? "reviewer.model" : "reviewer.manual",
-              )}{" "}
-              · {t(`status.${row.status}`, { defaultValue: row.status })}
+              )}
             </small>
             <Details summary={t("arguments")} value={row.args} />
           </MonitorRecord>

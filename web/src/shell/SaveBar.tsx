@@ -25,10 +25,14 @@ export function SaveBar({
           aria-label={t("saveBar.region")}
         >
           <span>{t("saveBar.message")}</span>
-          <button disabled={busy} onClick={onDiscard}>
+          <button className="ui-quiet" disabled={busy} onClick={onDiscard}>
             {t("saveBar.discard")}
           </button>
-          <button className="primary" disabled={busy} onClick={onSave}>
+          <button
+            className="primary ui-control"
+            disabled={busy}
+            onClick={onSave}
+          >
             {t("saveBar.save")}
           </button>
         </section>

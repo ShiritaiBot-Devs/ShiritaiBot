@@ -30,8 +30,13 @@
 }
 .update-select {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   font-weight: 600;
+}
+.update-select .ui-select {
+  width: 100%;
+  font-weight: 400;
 }
 .update-center .update-notes {
   margin-block: 16px;

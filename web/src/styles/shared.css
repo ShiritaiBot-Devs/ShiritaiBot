@@ -135,6 +135,8 @@
 
 .login form > button {
   width: 100%;
+  min-height: 36px;
+  border-radius: 18px;
 }
 
 .login code {
@@ -232,6 +234,7 @@
   color: var(--danger);
 }
 
+:root:has(.login),
 :root[data-workspace-theme] {
   --bg: #fff;
   --bg-raised: #f7f7f8;
@@ -255,7 +258,8 @@
   --radius-sm: 8px;
   color-scheme: light;
 }
-:root[data-workspace-theme="dark"] {
+:root[data-workspace-theme="dark"],
+:root:has(.login[data-login-dark]) {
   color-scheme: dark;
   --bg: #121214;
   --bg-raised: #18181b;

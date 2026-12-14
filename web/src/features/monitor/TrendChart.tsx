@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChartLine, ChartNoAxesCombined } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatBucketTime, formatNumber, dateFormat } from "../../lib/utils";
 import { smoothLine } from "../../lib/charts";
 import { EmptyState } from "../../ui/EmptyState";
+import { SectionHeader } from "../../ui/primitives";
 import { HelpPopover, IconButton } from "../../ui/workspace";
 import type { TokenBucket } from "../../api/types";
 
@@ -49,6 +50,7 @@ export function TrendChart({
 }) {
   const { t } = useTranslation(["charts", "dashboard"]);
   const plot = useRef<HTMLDivElement>(null);
+  const gradientId = useId();
   const [width, setWidth] = useState(640);
   const [index, setIndex] = useState<number | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
@@ -76,7 +78,7 @@ export function TrendChart({
   const left = 44,
     right = Math.max(left + 1, width - 8),
     top = 12,
-    bottom = 136;
+    bottom = width < 440 ? 148 : 188;
   const x = (i: number) =>
     rows.length === 1
       ? (left + right) / 2
@@ -84,7 +86,11 @@ export function TrendChart({
   const y = (v: number) =>
     bottom - (bottom - top) * (log ? Math.log1p(v) / Math.log1p(max) : v / max);
   const active = index !== null && rows[index] ? index : null;
-  const count = Math.min(rows.length, width < 440 ? 3 : 6);
+  const labelWidth = !daily && rows.length > 48 ? 100 : 60;
+  const count = Math.min(
+    rows.length,
+    Math.max(2, Math.min(6, Math.floor((right - left) / labelWidth))),
+  );
   const ticks = Array.from({ length: count }, (_, i) =>
     Math.round((i * (rows.length - 1)) / Math.max(1, count - 1)),
   );
@@ -98,25 +104,29 @@ export function TrendChart({
       : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
   );
   return (
-    <section className="monitor-section monitor-chart">
-      <header className="monitor-toolbar">
-        <div className="monitor-line">
-          <h3>{title}</h3>
-          <HelpPopover label={title}>{help}</HelpPopover>
-        </div>
-        <div className="monitor-line">
-          {controls}
-          {hasSamples && (
-            <IconButton
-              label={t(log ? "dashboard:toLinear" : "dashboard:toLog")}
-              aria-pressed={log}
-              onClick={() => setLog(!log)}
-            >
-              <ChartNoAxesCombined size={16} />
-            </IconButton>
-          )}
-        </div>
-      </header>
+    <section className="monitor-chart">
+      <SectionHeader
+        title={
+          <span className="monitor-line">
+            {title}
+            <HelpPopover label={title}>{help}</HelpPopover>
+          </span>
+        }
+        actions={
+          <div className="monitor-line">
+            {controls}
+            {hasSamples && (
+              <IconButton
+                label={t(log ? "dashboard:toLinear" : "dashboard:toLog")}
+                aria-pressed={log}
+                onClick={() => setLog(!log)}
+              >
+                <ChartNoAxesCombined size={16} />
+              </IconButton>
+            )}
+          </div>
+        }
+      />
       {hasSamples ? (
         <>
           <div className="monitor-legend">
@@ -138,8 +148,8 @@ export function TrendChart({
           <div className="monitor-plot" ref={plot}>
             <svg
               width="100%"
-              height="164"
-              viewBox={`0 0 ${width} 164`}
+              height={bottom + 32}
+              viewBox={`0 0 ${width} ${bottom + 32}`}
               tabIndex={0}
               role="group"
               aria-label={t(daily ? "trendDaily" : "trendHourly", { title })}
@@ -180,7 +190,7 @@ export function TrendChart({
                 }
               }}
             >
-              {[0, 0.5, 1].map((f) => {
+              {[0, 0.25, 0.5, 0.75, 1].map((f) => {
                 const v = log ? Math.expm1(Math.log1p(max) * f) : f * max;
                 return (
                   <g key={f}>
@@ -204,7 +214,7 @@ export function TrendChart({
                 <text
                   key={i}
                   x={x(i)}
-                  y={156}
+                  y={bottom + 22}
                   textAnchor={
                     ticks.length === 1
                       ? "middle"
@@ -218,32 +228,6 @@ export function TrendChart({
                   {formatTick.format(new Date(rows[i].hour))}
                 </text>
               ))}
-              {lines.map((line) => (
-                <g
-                  key={line.key}
-                  opacity={selected && selected !== line.key ? 0.2 : 1}
-                >
-                  {runs(line.values, x, y).map((group) =>
-                    group.length === 1 ? (
-                      <circle
-                        key={group[0].x}
-                        cx={group[0].x}
-                        cy={group[0].y}
-                        r={3}
-                        fill={line.color}
-                      />
-                    ) : (
-                      <path
-                        key={group[0].x}
-                        d={smoothLine(group)}
-                        fill="none"
-                        stroke={line.color}
-                        strokeWidth={2}
-                      />
-                    ),
-                  )}
-                </g>
-              ))}
               {active !== null && (
                 <line
                   x1={x(active)}
@@ -253,6 +237,79 @@ export function TrendChart({
                   className="monitor-cursor"
                 />
               )}
+              {lines.map((line, lineIndex) => {
+                const shade = selected
+                  ? selected === line.key
+                  : lines.length <= 2 || lineIndex === 0;
+                const value = active === null ? null : line.values[active];
+                return (
+                  <g
+                    key={line.key}
+                    opacity={selected && selected !== line.key ? 0.2 : 1}
+                  >
+                    {shade && (
+                      <defs>
+                        <linearGradient
+                          id={`${gradientId}-${lineIndex}`}
+                          gradientUnits="userSpaceOnUse"
+                          x1="0"
+                          x2="0"
+                          y1={top}
+                          y2={bottom}
+                        >
+                          <stop stopColor={line.color} stopOpacity=".16" />
+                          <stop
+                            offset="1"
+                            stopColor={line.color}
+                            stopOpacity="0"
+                          />
+                        </linearGradient>
+                      </defs>
+                    )}
+                    {runs(line.values, x, y).map((group) => {
+                      if (group.length === 1)
+                        return (
+                          <circle
+                            key={group[0].x}
+                            cx={group[0].x}
+                            cy={group[0].y}
+                            r={3}
+                            fill={line.color}
+                          />
+                        );
+                      const path = smoothLine(group);
+                      return (
+                        <g key={group[0].x}>
+                          {shade && (
+                            <path
+                              d={`${path} L ${group[group.length - 1].x},${bottom} L ${group[0].x},${bottom} Z`}
+                              fill={`url(#${gradientId}-${lineIndex})`}
+                            />
+                          )}
+                          <path
+                            d={path}
+                            fill="none"
+                            stroke={line.color}
+                            strokeWidth={2}
+                          />
+                        </g>
+                      );
+                    })}
+                    {active !== null &&
+                      value !== null &&
+                      (!selected || selected === line.key) && (
+                        <circle
+                          cx={x(active)}
+                          cy={y(value)}
+                          r={3.5}
+                          fill="var(--bg)"
+                          stroke={line.color}
+                          strokeWidth={2}
+                        />
+                      )}
+                  </g>
+                );
+              })}
             </svg>
             {active !== null && (
               <div

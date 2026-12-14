@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { formatDateTime } from "../../lib/utils";
+import { StatusDot } from "../../ui/primitives";
 
 export function statusTone(status: string) {
   const parts = status.toLowerCase().split(/[._ -]+/);
@@ -47,37 +47,35 @@ export function statusTone(status: string) {
     )
   )
     return "success";
-  return "neutral";
+  return "muted";
 }
 
 export function MonitorRecord({
   title,
   status,
+  statusLabel = status,
   detail,
-  time,
+  actions,
   children,
 }: {
   title: string;
   status: string;
+  statusLabel?: string;
   detail?: string;
-  time?: string;
+  actions?: ReactNode;
   children?: ReactNode;
 }) {
   return (
-    <article className="monitor-record">
-      <span
-        className="monitor-dot"
-        data-tone={statusTone(status)}
-        aria-hidden="true"
-      />
-      <div>
-        <header>
-          <strong>{title}</strong>
-          {time && <time dateTime={time}>{formatDateTime(time)}</time>}
-        </header>
-        {detail && <p>{detail}</p>}
-        {children}
-      </div>
+    <article className="ui-record monitor-record">
+      <header>
+        <strong>{title}</strong>
+        <div className="monitor-line">
+          <StatusDot tone={statusTone(status)}>{statusLabel}</StatusDot>
+          {actions}
+        </div>
+      </header>
+      {detail && <p>{detail}</p>}
+      {children}
     </article>
   );
 }

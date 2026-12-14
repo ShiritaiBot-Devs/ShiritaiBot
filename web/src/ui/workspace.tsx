@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useId,
   type ComponentPropsWithoutRef,
   type ReactNode,
 } from "react";
@@ -98,21 +99,54 @@ export function HelpPopover({
 export function SettingRow({
   label,
   help,
+  description,
+  error,
+  actions,
   wide,
   children,
 }: {
   label: string;
   help?: string;
+  description?: ReactNode;
+  error?: ReactNode;
+  actions?: ReactNode;
   wide?: boolean;
   children: ReactNode;
 }) {
+  const id = useId();
+  const describedBy = [
+    description && id + "-description",
+    error && id + "-error",
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
-    <div className={"setting-row" + (wide ? " setting-wide" : "")}>
-      <div className="setting-label">
-        {label}
-        {help && <HelpPopover label={label}>{help}</HelpPopover>}
+    <div
+      className={"setting-row" + (wide ? " setting-wide" : "")}
+      role="group"
+      aria-labelledby={id}
+      aria-describedby={describedBy || undefined}
+    >
+      <div className="setting-copy">
+        <div className="setting-label">
+          <span id={id}>{label}</span>
+          {help && <HelpPopover label={label}>{help}</HelpPopover>}
+        </div>
+        {description && (
+          <small className="setting-description" id={id + "-description"}>
+            {description}
+          </small>
+        )}
       </div>
-      <div className="setting-value">{children}</div>
+      <div className="setting-value">
+        {children}
+        {actions}
+        {error && (
+          <small role="alert" id={id + "-error"} className="setting-error">
+            {error}
+          </small>
+        )}
+      </div>
     </div>
   );
 }

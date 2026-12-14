@@ -12,8 +12,10 @@ import {
   toolRisk,
 } from "../../../lib/permissions";
 import type { ToolPermission, ToolRisk } from "../../../api/types";
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { Collapse } from "../../../ui/Collapse";
 import { EmptyState } from "../../../ui/EmptyState";
+import { SectionHeader, Toolbar } from "../../../ui/primitives";
 import { HelpPopover, IconButton, Switch } from "../../../ui/workspace";
 import { LoadingBar } from "../../../components/LoadingBar";
 
@@ -50,6 +52,13 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
     onlyCustom: custom,
   });
 
+  const permissionOptions = (inheritLabel: string) => [
+    { value: "inherit" as const, label: inheritLabel },
+    ...(Object.keys(PERMISSIONS) as ToolPermission[]).map((value) => ({
+      value,
+      label: PERMISSIONS[value],
+    })),
+  ];
   const filtering = Boolean(search.trim() || risk !== "all" || custom);
 
   function isGroupOpen(category: string): boolean {
@@ -89,22 +98,22 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
 
   return (
     <section className="policy-tools">
-      <div className="policy-tools-head">
-        <h2>{t("toolTable")}</h2>
-        {groups.length > 0 && (
-          <div className="policy-group-actions">
+      <SectionHeader
+        title={t("toolTable")}
+        actions={
+          groups.length > 0 && (
             <button
               type="button"
-              className="policy-text-btn"
+              className="ui-quiet"
               onClick={() => setAllGroups(!allOpen)}
             >
               {t(allOpen ? "collapseAll" : "expandAll")}
             </button>
-          </div>
-        )}
-      </div>
-      <div className="policy-filter">
-        <label className="policy-search">
+          )
+        }
+      />
+      <Toolbar className="policy-filter">
+        <label className="policy-search ui-control">
           <Search size={15} />
           <input
             type="search"
@@ -117,21 +126,21 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
             }}
           />
         </label>
-        <select
-          aria-label={t("riskFilter")}
+        <ChoiceMenu
+          label={t("riskFilter")}
           value={risk}
-          onChange={(e) => {
-            setRisk(e.target.value as typeof risk);
+          onChange={(value) => {
+            setRisk(value);
             setClosedWhileFiltering({});
           }}
-        >
-          <option value="all">{t("allRisks")}</option>
-          {RISK_ORDER.map((r) => (
-            <option value={r} key={r}>
-              {RISK_META[r].label}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: "all" as const, label: t("allRisks") },
+            ...RISK_ORDER.map((value) => ({
+              value,
+              label: RISK_META[value].label,
+            })),
+          ]}
+        />
         <label>
           <Switch
             value={custom}
@@ -143,7 +152,7 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
           />
           {t("onlyCustom", { count: customCount })}
         </label>
-      </div>
+      </Toolbar>
       {catalog.error && (
         <p role="alert">{t("toolsFailed", { error: catalog.error.message })}</p>
       )}
@@ -161,7 +170,7 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
               : t("groupInherit");
             return (
               <section
-                className="policy-group"
+                className="policy-group ui-record"
                 key={group.category}
                 data-open={open}
               >
@@ -208,26 +217,15 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
                   </button>
                   {group.canConfigureGroup && (
                     <div className="policy-group-choice">
-                      <select
+                      <ChoiceMenu
                         disabled={state.fullAccess}
-                        aria-label={t("groupPermission", {
-                          group: group.title,
-                        })}
+                        label={t("groupPermission", { group: group.title })}
                         value={group.directOverride ?? "inherit"}
-                        onChange={(e) =>
-                          updateCategory(
-                            group.category,
-                            e.target.value as ToolPermission | "inherit",
-                          )
+                        onChange={(value) =>
+                          updateCategory(group.category, value)
                         }
-                      >
-                        <option value="inherit">{groupInheritLabel}</option>
-                        {Object.entries(PERMISSIONS).map(([value, label]) => (
-                          <option key={value} value={value}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
+                        options={permissionOptions(groupInheritLabel)}
+                      />
                       {group.directOverride && (
                         <IconButton
                           label={t("resetGroup", { group: group.title })}
@@ -258,7 +256,7 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
                           dirtyPolicy,
                         });
                         return (
-                          <li key={name}>
+                          <li className="ui-record" key={name}>
                             <div className="policy-tool-info">
                               <div className="policy-tool-name-row">
                                 <strong>{name}</strong>
@@ -298,20 +296,13 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
                               </small>
                             </div>
                             <div className="policy-tool-choice">
-                              <select
+                              <ChoiceMenu
                                 disabled={state.fullAccess}
-                                aria-label={t("toolPermission", { name })}
+                                label={t("toolPermission", { name })}
                                 value={profile.tools[name] ?? "inherit"}
-                                onChange={(e) =>
-                                  updateTool(
-                                    name,
-                                    e.target.value as
-                                      ToolPermission | "inherit",
-                                  )
-                                }
-                              >
-                                <option value="inherit">
-                                  {t(
+                                onChange={(value) => updateTool(name, value)}
+                                options={permissionOptions(
+                                  t(
                                     inherited.fromCategory
                                       ? "followCategory"
                                       : "followPreset",
@@ -319,16 +310,9 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
                                       permission:
                                         PERMISSIONS[inherited.permission],
                                     },
-                                  )}
-                                </option>
-                                {Object.entries(PERMISSIONS).map(
-                                  ([value, label]) => (
-                                    <option key={value} value={value}>
-                                      {label}
-                                    </option>
                                   ),
                                 )}
-                              </select>
+                              />
                               {Object.hasOwn(profile.tools, name) && (
                                 <IconButton
                                   label={t("resetTool", { name })}

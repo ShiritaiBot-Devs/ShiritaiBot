@@ -1,13 +1,10 @@
 .thread-chip[data-warning="true"],
 .thread-menu [role="menuitemradio"][data-warning="true"],
 .setting-options > button[data-preset="full_access"],
-select[data-preset="full_access"],
-option[data-preset="full_access"],
+.ui-select.policy-full-access,
+.ui-menu [role="menuitemradio"].policy-full-access,
 .thread-context [data-preset="full_access"] {
   color: var(--full-access);
-}
-select[data-preset="full_access"] option:not([data-preset="full_access"]) {
-  color: var(--text);
 }
 .setting-options > button[data-preset="full_access"][aria-pressed="true"] {
   --accent: var(--full-access);

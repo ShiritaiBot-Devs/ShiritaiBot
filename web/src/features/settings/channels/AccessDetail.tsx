@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
@@ -26,22 +27,20 @@ export function UserAccount({
   const { t } = useTranslation("adapters", { keyPrefix: "dm" });
   return (
     <SettingSection title={t("account")}>
-      <SettingRow label={t("tier")} help={t("tierHint")}>
+      <SettingRow label={t("tier")} description={t("tierHint")}>
         {user.tier === "owner" ? (
           t("tiers.owner")
         ) : (
-          <select
-            aria-label={t("tier")}
+          <ChoiceMenu
+            label={t("tier")}
             value={user.tier}
-            onChange={(e) => changeTier(e.target.value as DirectUserTier)}
+            onChange={changeTier}
             disabled={disabled}
-          >
-            {tiers.map((tier) => (
-              <option key={tier} value={tier}>
-                {t(`tiers.${tier}`)}
-              </option>
-            ))}
-          </select>
+            options={tiers.map((value) => ({
+              value,
+              label: t(`tiers.${value}`),
+            }))}
+          />
         )}
       </SettingRow>
       <SettingRow label={t("usage")}>
@@ -154,7 +153,7 @@ export function AccessDetail(
           </SettingRow>
         )}
         {!group && (!row.owner || ignored) && (
-          <SettingRow label={t("dm.ignore")} help={t("dm.ignoreHelp")}>
+          <SettingRow label={t("dm.ignore")} description={t("dm.ignoreHelp")}>
             <Switch
               label={t("dm.ignore")}
               value={ignored}
@@ -169,19 +168,20 @@ export function AccessDetail(
       {sessions.length > 0 && (
         <SettingSection title={t("dm.scope")}>
           <SettingRow label={t("dm.target")}>
-            <select
-              aria-label={t("dm.target")}
+            <ChoiceMenu
+              label={t("dm.target")}
               value={binding}
-              onChange={(e) => selectTarget(e.target.value)}
-            >
-              <option value={channel}>{t("dm.channel")}</option>
-              {sessions.map((s) => (
-                <option value={s.id} key={s.id}>
-                  {s.title || t("dm.untitled", { number: s.number })}
-                  {!!s.active && " · " + t("dm.active")}
-                </option>
-              ))}
-            </select>
+              onChange={selectTarget}
+              options={[
+                { value: channel, label: t("dm.channel") },
+                ...sessions.map((s) => ({
+                  value: s.id,
+                  label:
+                    (s.title || t("dm.untitled", { number: s.number })) +
+                    (s.active ? " · " + t("dm.active") : ""),
+                })),
+              ]}
+            />
           </SettingRow>
         </SettingSection>
       )}
@@ -199,35 +199,32 @@ export function AccessDetail(
           label={t("memory:bindings.store")}
           help={t("memory:settings.hint")}
         >
-          <select
-            aria-label={t("memory:bindings.store")}
+          <ChoiceMenu
+            label={t("memory:bindings.store")}
             value={config.memory.sessions[binding] ?? ""}
-            onChange={(e) => bind("memory", e.target.value)}
-          >
-            <option value="">{t("memory:bindings.useDefault")}</option>
-            {eligible.map(([id, p]) => (
-              <option key={id} value={id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+            onChange={(value) => bind("memory", value)}
+            options={[
+              { value: "", label: t("memory:bindings.useDefault") },
+              ...eligible.map(([value, p]) => ({ value, label: p.name })),
+            ]}
+          />
         </SettingRow>
         <SettingRow
           label={t("knowledge:bindings.library")}
-          help={t("knowledge:bindings.hint")}
+          description={t("knowledge:bindings.hint")}
         >
-          <select
-            aria-label={t("knowledge:bindings.library")}
+          <ChoiceMenu
+            label={t("knowledge:bindings.library")}
             value={config.knowledge.sessions[binding] ?? ""}
-            onChange={(e) => bind("knowledge", e.target.value)}
-          >
-            <option value="">{t("knowledge:bindings.default")}</option>
-            {Object.entries(libraries).map(([id, p]) => (
-              <option key={id} value={id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+            onChange={(value) => bind("knowledge", value)}
+            options={[
+              { value: "", label: t("knowledge:bindings.default") },
+              ...Object.entries(libraries).map(([value, p]) => ({
+                value,
+                label: p.name,
+              })),
+            ]}
+          />
         </SettingRow>
       </SettingSection>
     </div>

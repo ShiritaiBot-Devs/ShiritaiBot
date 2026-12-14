@@ -22,6 +22,7 @@ import type { WatchRecord } from "../../api/client";
 import { formatDateTime } from "../../lib/utils";
 import { Collapse } from "../../ui/Collapse";
 import { IconButton } from "../../ui/workspace";
+import { StatusDot } from "../../ui/primitives";
 import {
   formatNotification,
   formatPolicy,
@@ -105,17 +106,18 @@ export function WatchCard({
   }
 
   return (
-    <article className="watch-card" data-status={row.status}>
+    <article className="ui-record watch-card" data-status={row.status}>
       <div className="watch-card-head">
-        <div className="watch-card-title-group">
-          <span className="watch-status-badge" data-tone={tone}>
-            <i className="watch-status-dot" aria-hidden="true" />
-            {t(`status.${row.status}`)}
-          </span>
+        <button
+          type="button"
+          className="watch-card-title-group"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
           <strong className="watch-card-title">{row.title}</strong>
           <span className="watch-probe-tag">{probeLabel}</span>
-        </div>
-
+        </button>
+        <StatusDot tone={tone}>{t(`status.${row.status}`)}</StatusDot>
         <div className="watch-card-actions">
           {live && (
             <>
@@ -150,7 +152,11 @@ export function WatchCard({
                   label={t("actions.resetToken")}
                   disabled={busy}
                   onClick={() => {
-                    if (window.confirm(t("actions.confirmReset"))) {
+                    if (
+                      window.confirm(
+                        t("actions.confirmReset", { title: row.title }),
+                      )
+                    ) {
                       onAction(row.id, "reset-token");
                     }
                   }}
@@ -222,10 +228,12 @@ export function WatchCard({
 
       {webhookUrl && (
         <div className="watch-webhook-banner">
-          <label>{t("webhook.newUrl")}</label>
+          <strong>{t("webhook.newUrl")}</strong>
           <div className="watch-webhook-row">
             <input
               readOnly
+              className="ui-control"
+              aria-label={t("webhook.newUrl")}
               value={webhookUrl}
               onFocus={(event) => event.target.select()}
             />
@@ -233,7 +241,11 @@ export function WatchCard({
               {copied ? <Check size={14} /> : <Copy size={14} />}
               <span>{copied ? t("actions.copied") : t("actions.copy")}</span>
             </button>
-            <button type="button" onClick={onDismissWebhook}>
+            <button
+              type="button"
+              className="ui-quiet"
+              onClick={onDismissWebhook}
+            >
               {t("actions.hide")}
             </button>
           </div>

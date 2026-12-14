@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -12,7 +13,7 @@ import { isMainSession } from "../../../lib/sessions";
 import { tx } from "../../../i18n";
 import type { ConfigPageProps } from "../../../pages/common";
 import { SessionPicker } from "../../../components/SessionPicker";
-import { ModelOptions } from "../../../components/ModelOptions";
+import { modelOptions } from "../../../components/ModelOptions";
 import { SettingSection, SettingsFields } from "../SettingsFields";
 import { SettingRow, Switch, IconButton } from "../../../ui/workspace";
 import { VISION_FIELDS } from "../../../config/schema";
@@ -53,16 +54,20 @@ export function ModelRoutes({
   }
   return (
     <div className="settings-stack">
-      <SettingSection title={t("scope")}>
-        <SettingRow label={t("scope")}>
-          <select
-            aria-label={t("scope")}
+      <SettingSection title={t("routeList.settings")}>
+        <SettingRow
+          label={t("scope")}
+          description={perSession ? t("sessionHint") : t("routeList.intro")}
+        >
+          <ChoiceMenu
+            label={t("scope")}
             value={scope}
-            onChange={(e) => setScope(e.target.value)}
-          >
-            <option value="global">{t("scopeGlobal")}</option>
-            <option value="session">{t("scopeSession")}</option>
-          </select>
+            options={[
+              { value: "global", label: t("scopeGlobal") },
+              { value: "session", label: t("scopeSession") },
+            ]}
+            onChange={setScope}
+          />
         </SettingRow>
         {perSession ? (
           <SessionPicker
@@ -88,6 +93,7 @@ export function ModelRoutes({
                 <SettingRow
                   key={key}
                   label={t(`${name}.label`)}
+                  description={t(`${name}.description`)}
                   help={t(`${name}.help`)}
                 >
                   <Switch
@@ -113,70 +119,84 @@ export function ModelRoutes({
           const fallback = usesLight
             ? (overrides.light ?? config.routes.light ?? [])
             : global;
+          const description =
+            perSession && !ids.length
+              ? [
+                  t(usesLight ? "inherit.light" : "inherit.global"),
+                  fallback
+                    .map((id) => modelNameById(config.models, id))
+                    .join(" → ") || t("notConfigured"),
+                ].join(" · ")
+              : tx(`models:routes.${key}.description`);
           return (
-            <SettingRow key={key} label={tx(label)} help={tx(help)} wide>
-              <div className="model-route-list">
-                {perSession && !ids.length && (
-                  <small>
-                    {t(usesLight ? "inherit.light" : "inherit.global")} ·{" "}
-                    {fallback
-                      .map((id) => modelNameById(config.models, id))
-                      .join(" → ") || t("notConfigured")}
-                  </small>
-                )}
-                {ids.map((id, i) => (
-                  <div key={i}>
-                    <span>
-                      {i + 1}. {modelNameById(config.models, id)}
-                    </span>
-                    <IconButton
-                      disabled={!i}
-                      label={t("moveUpLabel", { model: id })}
-                      onClick={() => {
-                        const next = [...ids];
-                        [next[i - 1], next[i]] = [next[i], next[i - 1]];
-                        update(key, next);
-                      }}
-                    >
-                      <ArrowUp size={14} />
-                    </IconButton>
-                    <IconButton
-                      label={t("removeFromRoute", { model: id })}
-                      onClick={() =>
-                        update(
-                          key,
-                          ids.filter((_, j) => j !== i),
-                        )
-                      }
-                    >
-                      <Trash2 size={14} />
-                    </IconButton>
-                  </div>
-                ))}
-                <select
+            <div className="model-route" key={key}>
+              <SettingRow
+                label={tx(label)}
+                help={tx(help)}
+                description={description}
+              >
+                <ChoiceMenu
+                  label={t("addToRoute", { route: key })}
                   value=""
-                  aria-label={t("addToRoute", { route: key })}
-                  onChange={(e) => {
-                    if (e.target.value) update(key, [...ids, e.target.value]);
+                  options={[
+                    {
+                      value: "",
+                      label:
+                        "+ " +
+                        t(
+                          perSession && !ids.length
+                            ? "addSessionModel"
+                            : "addModel",
+                        ),
+                      disabled: true,
+                    },
+                    ...modelOptions(
+                      config.models.filter(
+                        (m) =>
+                          !ids.includes(m.id) && routeAccepts(config, key, m),
+                      ),
+                    ),
+                  ]}
+                  onChange={(id) => {
+                    if (id) update(key, [...ids, id]);
                   }}
-                >
-                  <option value="">
-                    +{" "}
-                    {t(
-                      perSession && !ids.length
-                        ? "addSessionModel"
-                        : "addModel",
-                    )}
-                  </option>
-                  <ModelOptions
-                    models={config.models.filter(
-                      (m) =>
-                        !ids.includes(m.id) && routeAccepts(config, key, m),
-                    )}
-                  />
-                </select>
-              </div>
-            </SettingRow>
+                />
+              </SettingRow>
+              {ids.length > 0 && (
+                <ol className="model-route-list" aria-label={tx(label)}>
+                  {ids.map((id, i) => (
+                    <li key={i}>
+                      <div>
+                        <span>{modelNameById(config.models, id)}</span>
+                        <IconButton
+                          disabled={!i}
+                          label={t("moveUpLabel", { model: id })}
+                          onClick={() => {
+                            const next = [...ids];
+                            [next[i - 1], next[i]] = [next[i], next[i - 1]];
+                            update(key, next);
+                          }}
+                        >
+                          <ArrowUp size={14} />
+                        </IconButton>
+                        <IconButton
+                          className="work-danger"
+                          label={t("removeFromRoute", { model: id })}
+                          onClick={() =>
+                            update(
+                              key,
+                              ids.filter((_, j) => j !== i),
+                            )
+                          }
+                        >
+                          <Trash2 size={14} />
+                        </IconButton>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
           );
         })}
       </SettingSection>

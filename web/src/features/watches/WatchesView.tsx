@@ -1,5 +1,5 @@
-import { useContext, useMemo, useState } from "react";
-import { createPortal } from "react-dom";
+import { ChoiceMenu } from "../../ui/ChoiceMenu";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
@@ -13,7 +13,8 @@ import type { WatchRecord } from "../../api/client";
 import type { PageProps } from "../../pages/common";
 import { EmptyState } from "../../ui/EmptyState";
 import { SegmentedControl } from "../../ui/SegmentedControl";
-import { IconButton, WorkspaceActionsHost } from "../../ui/workspace";
+import { MetricStrip, SectionHeader, Toolbar } from "../../ui/primitives";
+import { IconButton } from "../../ui/workspace";
 import { LoadingBar } from "../../components/LoadingBar";
 import i18n from "../../i18n";
 import { WatchCard } from "./WatchCard";
@@ -45,7 +46,6 @@ function matchesStatus(row: WatchRecord, filter: StatusFilter): boolean {
 
 export function WatchesView({ client, act }: PageProps) {
   const { t } = useTranslation("watches");
-  const host = useContext(WorkspaceActionsHost);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [scopeFilter, setScopeFilter] = useState("");
   const [secret, setSecret] = useState<{ id: string; url: string } | null>(
@@ -164,81 +164,90 @@ export function WatchesView({ client, act }: PageProps) {
 
   return (
     <div className="watch-view">
-      {host &&
-        createPortal(
-          <IconButton
-            label={t("refresh")}
-            disabled={watches.isFetching}
-            onClick={() => void watches.refetch()}
-          >
-            <RefreshCw
-              size={16}
-              className={watches.isFetching ? "spinner" : undefined}
-            />
-          </IconButton>,
-          host,
-        )}
-
-      {all.length > 0 && (
-        <div className="watch-stats" aria-label={t("title")}>
-          <div>
-            <Radio size={15} aria-hidden="true" />
-            <span>{t("stats.total")}</span>
-            <strong>{counts.total}</strong>
-          </div>
-          <div>
-            <CheckCircle2 size={15} aria-hidden="true" />
-            <span>{t("stats.active")}</span>
-            <strong data-tone={counts.active > 0 ? "success" : "neutral"}>
-              {counts.active}
-            </strong>
-          </div>
-          <div>
-            <PauseCircle size={15} aria-hidden="true" />
-            <span>{t("stats.paused")}</span>
-            <strong data-tone={counts.paused > 0 ? "warning" : "neutral"}>
-              {counts.paused}
-            </strong>
-          </div>
-          <div>
-            <AlertTriangle size={15} aria-hidden="true" />
-            <span>{t("stats.error")}</span>
-            <strong data-tone={counts.error > 0 ? "danger" : "neutral"}>
-              {counts.error}
-            </strong>
-          </div>
-        </div>
-      )}
-
-      {all.length > 0 && (
-        <div className="watch-toolbar">
-          <SegmentedControl
-            label={t("filters.status")}
-            value={statusFilter}
-            onChange={setStatusFilter}
-            options={[
-              { value: "all", label: t("filters.all") },
-              { value: "live", label: t("filters.live") },
-              { value: "paused", label: t("filters.paused") },
-              { value: "ended", label: t("filters.ended") },
-            ]}
-          />
-          {scopes.length > 1 && (
-            <select
-              className="watch-scope-filter"
-              aria-label={t("filters.session")}
-              value={scopeFilter}
-              onChange={(e) => setScopeFilter(e.target.value)}
+      <section>
+        <SectionHeader
+          title={t("overview")}
+          actions={
+            <IconButton
+              label={t("refresh")}
+              disabled={watches.isFetching}
+              onClick={() => void watches.refetch()}
             >
-              <option value="">{t("filters.allSessions")}</option>
-              {scopes.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
+              <RefreshCw
+                size={16}
+                className={watches.isFetching ? "spinner" : undefined}
+              />
+            </IconButton>
+          }
+        />
+        {watches.data && (
+          <MetricStrip>
+            <div>
+              <span>
+                <Radio size={15} aria-hidden="true" />
+                {t("stats.total")}
+              </span>
+              <strong>{counts.total}</strong>
+            </div>
+            <div>
+              <span>
+                <CheckCircle2 size={15} aria-hidden="true" />
+                {t("stats.active")}
+              </span>
+              <strong>{counts.active}</strong>
+            </div>
+            <div>
+              <span>
+                <PauseCircle size={15} aria-hidden="true" />
+                {t("stats.paused")}
+              </span>
+              <strong>{counts.paused}</strong>
+            </div>
+            <div>
+              <span>
+                <AlertTriangle size={15} aria-hidden="true" />
+                {t("stats.error")}
+              </span>
+              <strong
+                className={counts.error ? "watch-danger-text" : undefined}
+              >
+                {counts.error}
+              </strong>
+            </div>
+          </MetricStrip>
+        )}
+      </section>
+      {all.length > 0 && (
+        <SectionHeader
+          title={t("list")}
+          actions={
+            <Toolbar className="watch-toolbar">
+              <SegmentedControl
+                label={t("filters.status")}
+                value={statusFilter}
+                onChange={setStatusFilter}
+                options={[
+                  { value: "all", label: t("filters.all") },
+                  { value: "live", label: t("filters.live") },
+                  { value: "paused", label: t("filters.paused") },
+                  { value: "ended", label: t("filters.ended") },
+                ]}
+              />
+              {(scopes.length > 1 || scopeFilter) && (
+                <ChoiceMenu
+                  className="watch-scope-filter"
+                  label={t("filters.session")}
+                  value={scopeFilter}
+                  options={[
+                    { value: "", label: t("filters.allSessions") },
+                    ...scopes.map(({ id, label }) => ({ value: id, label })),
+                  ]}
+                  onChange={setScopeFilter}
+                />
+              )}
+            </Toolbar>
+          }
+        />
       )}
 
       {watches.isPending && <LoadingBar label={t("loading")} />}
@@ -254,7 +263,19 @@ export function WatchesView({ client, act }: PageProps) {
       )}
 
       {watches.isSuccess && all.length > 0 && filtered.length === 0 && (
-        <EmptyState icon={Radio} text={t("emptyFiltered")} />
+        <div className="watch-empty">
+          <EmptyState icon={Radio} text={t("emptyFiltered")} />
+          <button
+            type="button"
+            className="ui-quiet"
+            onClick={() => {
+              setStatusFilter("all");
+              setScopeFilter("");
+            }}
+          >
+            {t("filters.clear")}
+          </button>
+        </div>
       )}
 
       {filtered.length > 0 && (

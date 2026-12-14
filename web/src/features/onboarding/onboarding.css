@@ -10,8 +10,7 @@
   background: rgb(0 0 0 / 56%);
 }
 .ob-dialog {
-  --ob-blue: #4d6bfe;
-  --ob-tint: color-mix(in srgb, var(--ob-blue) 9%, var(--panel));
+  --ob-tint: color-mix(in srgb, var(--accent) 9%, var(--panel));
   position: fixed;
   z-index: 91;
   top: 50%;
@@ -34,9 +33,6 @@
     width 340ms cubic-bezier(0.22, 1, 0.36, 1),
     height 340ms cubic-bezier(0.22, 1, 0.36, 1);
   animation: ob-enter 260ms ease-out;
-}
-[data-workspace-theme="dark"] .ob-dialog {
-  --ob-blue: #5b7bff;
 }
 .ob-dialog[data-step="welcome"] {
   height: 580px;
@@ -78,10 +74,10 @@
   background: var(--border);
 }
 .ob-progress i[data-state="active"] {
-  background: var(--ob-blue);
+  background: var(--accent);
 }
 .ob-progress i[data-state="done"] {
-  background: color-mix(in srgb, var(--ob-blue) 42%, var(--panel));
+  background: color-mix(in srgb, var(--accent) 42%, var(--panel));
 }
 .ob-dialog button {
   font-size: 13px;
@@ -171,7 +167,7 @@
   inset: 0;
   background: radial-gradient(
     ellipse,
-    color-mix(in srgb, var(--ob-blue) 20%, transparent),
+    color-mix(in srgb, var(--accent) 20%, transparent),
     transparent 71%
   );
   animation: ob-breathe 5s ease-in-out infinite;
@@ -239,15 +235,20 @@
 .ob-tags svg {
   width: 14px;
   height: 14px;
-  color: var(--ob-blue);
+  color: var(--accent);
 }
 .ob-dialog .ob-primary {
-  background: var(--ob-blue);
-  color: white;
+  background: var(--accent);
+  color: var(--accent-ink);
   border: 0;
-  border-radius: 10px;
-  min-height: 42px;
+  border-radius: calc(var(--ui-control-height) / 2);
+  min-height: var(--ui-control-height);
+  padding-block: 0;
   font-weight: 600;
+}
+.ob-dialog .ob-primary:hover:not(:disabled) {
+  background: var(--accent-strong);
+  color: var(--accent-ink);
 }
 .ob-welcome .ob-primary {
   min-width: 72%;
@@ -255,12 +256,13 @@
 .ob-dialog label,
 .ob-field {
   display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   font-size: 13px;
   font-weight: 550;
 }
 .ob-dialog input:not([type="checkbox"]),
-.ob-dialog select,
 .ob-dialog textarea {
   width: 100%;
   min-width: 0;
@@ -268,12 +270,18 @@
   background: var(--panel);
   color: var(--text);
   border: 1px solid var(--border-strong);
-  padding: 8px 10px;
-  border-radius: 8px;
+  padding: 8px 14px;
+  border-radius: 12px;
 }
-.ob-dialog input:not([type="checkbox"]),
-.ob-dialog select {
-  min-height: 36px;
+.ob-dialog input:not([type="checkbox"]) {
+  height: var(--ui-control-height);
+  min-height: var(--ui-control-height);
+  padding-block: 0;
+  border-radius: calc(var(--ui-control-height) / 2);
+}
+.ob-dialog .ui-select {
+  width: 100%;
+  font-weight: 400;
 }
 .ob-dialog .settings-secret {
   display: flex;
@@ -339,7 +347,7 @@
   padding: 6px 4px;
 }
 .ob-dialog button[aria-pressed="true"] {
-  border-color: var(--ob-blue);
+  border-color: var(--accent);
   background: var(--ob-tint);
   color: var(--text-strong);
 }
@@ -503,7 +511,7 @@
 }
 .ob-accordion-body .ob-link {
   margin: 8px 0;
-  color: var(--ob-blue);
+  color: var(--accent);
 }
 @keyframes ob-fade {
   from {

@@ -1,39 +1,8 @@
-.appearance-settings header,
 .appearance-pickers,
 .appearance-modes button > span:last-child,
-.appearance-swatches,
-.appearance-hex {
+.appearance-swatches {
   display: flex;
   align-items: center;
-}
-.appearance-settings header {
-  justify-content: space-between;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
-}
-.appearance-settings h3 {
-  margin: 0;
-}
-.appearance-settings header button {
-  background: transparent;
-  color: var(--muted);
-  font-size: 12.5px;
-  min-height: 30px;
-  padding: 4px 8px;
-  border: 0;
-}
-.studio-page .appearance-settings .setting-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-  padding-block: 16px;
-}
-.appearance-settings .setting-label {
-  font-weight: 600;
-  font-size: 14px;
-}
-.appearance-settings small {
-  display: block;
-  font-size: 13px;
-  margin-top: 2px;
 }
 .appearance-modes {
   width: 318px;
@@ -135,128 +104,6 @@
   background: currentColor;
 }
 
-.appearance-select {
-  position: relative;
-  justify-self: end;
-  width: 140px;
-}
-.appearance-select:has(span) {
-  width: 190px;
-}
-.appearance-settings .appearance-select {
-  justify-content: start;
-  padding: 0 32px 0 14px;
-  height: 36px;
-  border-radius: 18px;
-  font-size: 13px;
-  text-align: start;
-  background: color-mix(in srgb, var(--panel) 82%, transparent);
-  border-color: var(--border-strong);
-}
-.appearance-settings .appearance-select:has(span) {
-  padding-left: 40px;
-}
-.appearance-settings
-  .appearance-select:is(:hover, [data-state="open"]):not(:disabled) {
-  background: color-mix(in srgb, var(--text) 7%, var(--panel));
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-.appearance-glass {
-  z-index: 210;
-  width: min(258px, calc(100vw - 24px));
-  max-height: var(--radix-dropdown-menu-content-available-height);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--text) 20%, transparent) transparent;
-  padding: 6px;
-  border-radius: 18px;
-  border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
-  color: var(--text);
-  --menu-surface: color-mix(in srgb, var(--panel) 94%, var(--text));
-  background: var(--menu-surface);
-  box-shadow:
-    inset 0 1px 1px #fff2,
-    0 12px 36px #0002,
-    0 2px 6px #0001;
-  transform-origin: var(--radix-dropdown-menu-content-transform-origin);
-}
-@supports (backdrop-filter: blur(1px)) {
-  .appearance-glass {
-    background: color-mix(in srgb, var(--menu-surface) 74%, transparent);
-    backdrop-filter: blur(22px) saturate(155%);
-  }
-}
-@media (prefers-reduced-transparency: reduce) {
-  .appearance-glass {
-    background: var(--menu-surface);
-    backdrop-filter: none;
-  }
-}
-.appearance-glass [role="menuitemradio"] {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 34px;
-  padding: 5px 10px;
-  cursor: pointer;
-  outline: none;
-  user-select: none;
-  border-radius: 10px;
-}
-.appearance-glass [data-first] {
-  margin-bottom: 11px;
-}
-.appearance-glass [data-first]::after {
-  content: "";
-  position: absolute;
-  bottom: -6px;
-  inset-inline: 10px;
-  height: 1px;
-  background: color-mix(in srgb, var(--text) 14%, transparent);
-}
-.appearance-glass [data-highlighted] {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
-}
-.appearance-glass [role="menuitemradio"] > span {
-  display: flex;
-  opacity: 0.8;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .appearance-glass[data-state="open"] {
-    animation: appearance-open 140ms var(--ease-out);
-  }
-  @keyframes appearance-open {
-    from {
-      opacity: 0;
-      transform: scale(0.96);
-    }
-  }
-}
-.appearance-select span,
-.appearance-select > svg {
-  position: absolute;
-  pointer-events: none;
-  top: 50%;
-  transform: translateY(-50%);
-}
-.appearance-select > svg {
-  right: 12px;
-  color: var(--muted);
-}
-.appearance-select span {
-  left: 5px;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  font-weight: 600;
-  font-size: 13px;
-}
 .appearance-pickers {
   justify-content: end;
   gap: 14px;
@@ -281,60 +128,13 @@
   outline: 1.5px solid var(--text);
   outline-offset: 2px;
 }
-.appearance-color {
-  display: grid;
-  justify-items: end;
-}
-.appearance-color [role="alert"] {
-  color: var(--danger);
-  font-size: 12px;
-  max-width: 220px;
-  text-align: end;
-}
-.appearance-hex {
-  background: var(--input-bg);
-  border: 1px solid var(--border-strong);
-  border-radius: 18px;
-  height: 36px;
-  padding: 0 10px;
-  gap: 8px;
-}
-.appearance-hex:focus-within,
-.appearance-settings .appearance-select:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-.appearance-hex input {
-  padding: 0;
-  border: none;
-  font:
-    13px/1.5 ui-monospace,
-    Consolas,
-    monospace;
-  width: 8ch;
-}
-.appearance-hex input[type="color"] {
-  cursor: pointer;
-  padding: 0;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  overflow: hidden;
-  outline: 1px solid var(--border-strong);
-}
-.appearance-hex input::-webkit-color-swatch-wrapper {
-  padding: 0;
-}
-.appearance-hex input::-webkit-color-swatch {
-  border: none;
-}
-.appearance-hex input::-moz-color-swatch {
-  border: none;
+.appearance-settings button.ui-select:not(:has(span)) {
+  width: 140px;
 }
 .code-appearance {
   margin-top: 24px;
 }
-.code-appearance .appearance-select:has(span) {
+.code-appearance .ui-select:has(span) {
   width: 225px;
   max-width: 100%;
 }
@@ -377,7 +177,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }
-  .code-appearance .appearance-select:has(span) {
+  .code-appearance .ui-select:has(span) {
     width: 100%;
   }
 }
@@ -389,15 +189,14 @@
     gap: 14px;
   }
   .appearance-modes {
-    justify-self: center;
+    margin-inline: auto;
     width: min(100%, 338px);
   }
   .appearance-pickers:has(.appearance-swatches) {
     justify-content: space-between;
     gap: 6px;
   }
-  .appearance-settings:where(:not(.code-appearance))
-    .appearance-select:has(span) {
+  .appearance-settings:where(:not(.code-appearance)) .ui-select:has(span) {
     width: 150px;
   }
   .appearance-pickers {
@@ -412,7 +211,7 @@
   .appearance-pickers {
     justify-content: start;
   }
-  .appearance-select {
-    justify-self: start;
+  .ui-select {
+    margin-inline-end: auto;
   }
 }

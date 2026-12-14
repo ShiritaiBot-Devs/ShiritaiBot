@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../ui/ChoiceMenu";
 import { IconButton, SettingRow, useModernWorkspace } from "../ui/workspace";
 import { RotateCcw } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -16,7 +17,7 @@ import {
 } from "../lib/sessions";
 import i18n from "../i18n";
 
-export function SessionOptions({
+export function sessionOptions({
   ids,
   directory,
   showOwner = true,
@@ -31,7 +32,7 @@ export function SessionOptions({
       directory.get(id) ?? { id, title: sessionTitle(id) },
     ]),
   );
-  // HTML optgroups cannot nest, so combine platform and user in one heading.
+  // Keep the existing platform and owner grouping.
   return sessionGroups([...items.keys()], {}, items).flatMap((group) => {
     const buckets = new Map<string, SessionItem[]>();
     for (const item of group.items) {
@@ -40,24 +41,20 @@ export function SessionOptions({
       rows.push(item);
       buckets.set(key, rows);
     }
-    return Array.from(buckets, ([key, rows]) => {
+    return [...buckets.values()].flatMap((rows) => {
       const owner = sessionOwner(rows[0]);
       if (owner) rows.sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
       const counts = new Map<string, number>();
       for (const row of rows)
         counts.set(row.title, (counts.get(row.title) ?? 0) + 1);
-      return (
-        <optgroup key={key} label={owner ?? group.label}>
-          {rows.map(({ id, title, number }) => (
-            <option key={id} value={id} title={id}>
-              {number && counts.get(title)! > 1
-                ? `${title} · #${number}`
-                : title}
-              {owner && showOwner ? ` · ${owner}` : ""}
-            </option>
-          ))}
-        </optgroup>
-      );
+      return rows.map(({ id, title, number }) => ({
+        value: id,
+        title: id,
+        group: owner ?? group.label,
+        label:
+          (number && counts.get(title)! > 1 ? `${title} · #${number}` : title) +
+          (owner && showOwner ? ` · ${owner}` : ""),
+      }));
     });
   });
 }
@@ -111,20 +108,15 @@ export function SessionPicker({
 
   const controls = (
     <div className={modern ? "flex min-w-0 items-center gap-1" : "inline"}>
-      <select
+      <ChoiceMenu
         id={id}
         className={modern ? "min-w-0 flex-1" : undefined}
         title={names.get(session) ?? sessionTitle(session)}
-        aria-label={label}
+        label={label}
         value={session}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        <SessionOptions
-          ids={sessions}
-          directory={directory}
-          showOwner={false}
-        />
-      </select>
+        onChange={onChange}
+        options={sessionOptions({ ids: sessions, directory, showOwner: false })}
+      />
       {onReset && (
         <IconButton
           label={i18n.t("common:sessionPicker.reset")}

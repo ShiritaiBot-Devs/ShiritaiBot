@@ -1,4 +1,5 @@
 {
+  "clearFilters": "清除筛选",
   "recentEntries_other": "最近 {count} 条",
   "runtime": {
     "title": "运行日志",

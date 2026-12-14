@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../ui/ChoiceMenu";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -272,11 +273,11 @@ export function UpdateCenter({
                     {!git && options.length > 0 && (
                       <label className="update-select">
                         {t("picker")}
-                        <select
+                        <ChoiceMenu
                           value={target.kind + ":" + target.ref}
-                          onChange={(e) => setChoice(e.target.value)}
-                        >
-                          {options.map((option) => {
+                          label={t("picker")}
+                          onChange={setChoice}
+                          options={options.map((option) => {
                             const row = versions.find(
                               (row) => row.tag === option.ref,
                             );
@@ -290,20 +291,17 @@ export function UpdateCenter({
                                   : isNewer(row, current)
                                     ? t("new")
                                     : "");
-                            return (
-                              <option
-                                key={option.kind + ":" + option.ref}
-                                value={option.kind + ":" + option.ref}
-                              >
-                                {option.kind === "commit"
+                            return {
+                              value: option.kind + ":" + option.ref,
+                              label:
+                                (option.kind === "commit"
                                   ? t("devBuild") + " "
-                                  : ""}
-                                {option.label}
-                                {badge ? " · " + badge : ""}
-                              </option>
-                            );
+                                  : "") +
+                                option.label +
+                                (badge ? " · " + badge : ""),
+                            };
                           })}
-                        </select>
+                        />
                       </label>
                     )}
                     {!git && (releases.data?.total ?? 0) > PAGE_SIZE && (

@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -27,21 +28,21 @@ export function MemeGallery({ client, act, categories }: GalleryProps) {
     <div className="library-browser">
       <LibraryToolbar
         selector={
-          <select
-            aria-label={t("library.category")}
+          <ChoiceMenu
+            label={t("library.category")}
             value={category}
-            onChange={(e) => {
-              setCategory(e.target.value);
+            options={[
+              { value: "", label: t("library.all") },
+              ...categories.map(({ name }) => ({
+                value: name,
+                label: `${name} (${data?.counts[name] ?? 0})`,
+              })),
+            ]}
+            onChange={(value) => {
+              setCategory(value);
               setPage(1);
             }}
-          >
-            <option value="">{t("library.all")}</option>
-            {categories.map((c) => (
-              <option value={c.name} key={c.name}>
-                {c.name} ({data?.counts[c.name] ?? 0})
-              </option>
-            ))}
-          </select>
+          />
         }
         action={
           <UploadMeme client={client} act={act} categories={categories} />
@@ -52,8 +53,8 @@ export function MemeGallery({ client, act, categories }: GalleryProps) {
           "aria-label": t("search.label"),
           placeholder: t("search.placeholder"),
         }}
-        onSearch={() => {
-          setQuery(text.trim());
+        onSearch={(value) => {
+          setQuery(value);
           setPage(1);
         }}
       />
@@ -113,6 +114,7 @@ export function MemeGallery({ client, act, categories }: GalleryProps) {
 }
 function UploadMeme({ client, act, categories }: GalleryProps) {
   const { t } = useTranslation(["memes", "common"]);
+  const [category, setCategory] = useState("");
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false);
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -138,7 +140,10 @@ function UploadMeme({ client, act, categories }: GalleryProps) {
     <ActionDialog
       open={open}
       onOpenChange={(next) => {
-        if (!busy) setOpen(next);
+        if (!busy) {
+          setOpen(next);
+          if (next) setCategory("");
+        }
       }}
       title={t("upload.title")}
       closeLabel={t("common:close")}
@@ -154,7 +159,7 @@ function UploadMeme({ client, act, categories }: GalleryProps) {
         </button>
       }
     >
-      <form onSubmit={submit}>
+      <form className="sticker-upload" onSubmit={submit}>
         <label>
           {t("upload.image")}
           <input
@@ -166,12 +171,16 @@ function UploadMeme({ client, act, categories }: GalleryProps) {
         </label>
         <label>
           {t("upload.category")}
-          <select name="category">
-            <option value="">{t("upload.auto")}</option>
-            {categories.map((c) => (
-              <option key={c.name}>{c.name}</option>
-            ))}
-          </select>
+          <ChoiceMenu
+            label={t("upload.category")}
+            value={category}
+            onChange={setCategory}
+            options={[
+              { value: "", label: t("upload.auto") },
+              ...categories.map(({ name }) => ({ value: name, label: name })),
+            ]}
+          />
+          <input type="hidden" name="category" hidden value={category} />
         </label>
         <label>
           {t("upload.description")}

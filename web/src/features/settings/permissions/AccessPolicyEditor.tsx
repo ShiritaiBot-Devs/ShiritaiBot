@@ -151,7 +151,10 @@ function PolicyEditor(props: EditorProps) {
       });
     return (
       <SettingSection title={t("toolTable")}>
-        <SettingRow label={t("accessSource.session")} help={t("storedHelp")}>
+        <SettingRow
+          label={t("accessSource.session")}
+          description={t("storedHelp")}
+        >
           <span>
             {profile.mode === "agent" ? "Agent" : "Chat"} ·{" "}
             {preset === "custom"
@@ -164,23 +167,19 @@ function PolicyEditor(props: EditorProps) {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                className="policy-text-btn"
+                className="ui-quiet"
                 onClick={() => setConfirmRemoval(false)}
               >
                 {t("common:cancel")}
               </button>
-              <button
-                type="button"
-                className="policy-text-btn"
-                onClick={remove}
-              >
+              <button type="button" className="danger" onClick={remove}>
                 {t("confirmRemoveStored")}
               </button>
             </div>
           ) : (
             <button
               type="button"
-              className="policy-text-btn"
+              className="ui-quiet"
               onClick={() => setConfirmRemoval(true)}
             >
               {t("restoreInherited")}
@@ -194,13 +193,13 @@ function PolicyEditor(props: EditorProps) {
     <div className="settings-stack">
       {warningDialog}
       <SettingSection title={t("toolTable")}>
-        <SettingRow label={t("sourceLabel")} help={t("sourceHelp")}>
+        <SettingRow label={t("sourceLabel")} description={t("sourceHelp")}>
           <div className="flex flex-wrap items-center gap-2">
             <span>{t(`accessSource.${source}`)}</span>
             {hasOverride && (
               <button
                 type="button"
-                className="policy-text-btn inline-flex items-center gap-1"
+                className="ui-quiet"
                 onClick={() => update(null)}
               >
                 <RotateCcw size={13} /> {t("restoreInherited")}

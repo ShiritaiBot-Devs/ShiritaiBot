@@ -1,49 +1,26 @@
-.monitor-record {
-  display: grid;
-  grid-template-columns: 8px minmax(0, 1fr);
-  gap: 8px;
-  padding: 10px 0;
-  align-items: start;
-  overflow-wrap: anywhere;
-}
-.monitor-record + .monitor-record {
-  border-top: 1px solid var(--border);
-}
 .monitor-record header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 4px 12px;
 }
-.monitor-record strong {
-  font-size: 13px;
+.monitor-record header > strong {
+  font-size: 14px;
+  font-weight: 600;
 }
 .monitor-record p {
   font-size: 13px;
   margin: 2px 0;
-  color: var(--text);
-}
-.monitor-record time {
-  white-space: nowrap;
-}
-.monitor-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  margin-top: 8px;
-  background: currentColor;
-}
-.monitor-view [data-tone="neutral"] {
   color: var(--muted);
 }
-.monitor-view [data-tone="danger"] {
+.monitor-log-line [data-tone="danger"] {
   color: var(--danger);
 }
-.monitor-view [data-tone="warning"] {
-  color: light-dark(#986408, #e9b957);
+.monitor-log-line [data-tone="warning"] {
+  color: var(--ui-warning);
 }
-.monitor-view [data-tone="success"] {
+.monitor-log-line [data-tone="success"] {
   color: var(--success);
 }
 .monitor-record details {
@@ -59,26 +36,21 @@
   overflow-wrap: anywhere;
 }
 .monitor-search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0 8px;
-  min-width: 120px;
+  position: relative;
+  min-width: min(180px, 100%);
   flex: 1;
   color: var(--muted);
 }
-.monitor-search:focus-within {
-  outline: 2px solid var(--focus);
+.monitor-search > svg {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
 }
-.monitor-search input {
-  outline: 0;
-  box-shadow: none;
-  flex: 1;
-  border: none;
-  background: transparent;
-  padding-inline: 0;
+.monitor-view .ui-toolbar .monitor-search input.ui-control[type="search"] {
+  width: 100%;
+  padding-inline-start: 36px;
 }
 .monitor-filters {
   display: grid;
@@ -86,13 +58,15 @@
 }
 .monitor-filters label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   font-size: 12px;
 }
-.monitor-filters select {
-  max-width: 170px;
+.monitor-filters .ui-select {
+  min-width: 0;
+  width: min(170px, 100%);
 }
 .monitor-log {
   overflow: auto;
@@ -106,7 +80,9 @@
 .monitor-log-line {
   margin: 0;
   font:
-    12px/1.55 ui-monospace,
+    12px/1.6 "JetBrains Mono",
+    ui-monospace,
+    Consolas,
     monospace;
   color: var(--text);
   white-space: pre-wrap;

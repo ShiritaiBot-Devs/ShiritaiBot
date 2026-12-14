@@ -1,3 +1,4 @@
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -46,28 +47,23 @@ export function MemoryBrowser({ client }: { client: ApiClient }) {
           value: text,
           onChange: (e) => setText(e.target.value),
         }}
-        onSearch={() => {
+        onSearch={(value) => {
           reset();
-          setQuery(text.trim());
+          setQuery(value);
         }}
         selector={
-          <select
-            aria-label={t("browse.store")}
+          <ChoiceMenu
+            label={t("browse.store")}
             value={profile}
-            onChange={(e) => {
-              reset();
-              setProfile(e.target.value);
-            }}
-          >
-            {(profiles.data?.length
+            options={(profiles.data?.length
               ? profiles.data
               : [{ id: "default", name: t("profiles.default") }]
-            ).map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name}
-              </option>
-            ))}
-          </select>
+            ).map(({ id, name }) => ({ value: id, label: name }))}
+            onChange={(value) => {
+              reset();
+              setProfile(value);
+            }}
+          />
         }
       />
       <LibraryFilters>
@@ -95,7 +91,7 @@ export function MemoryBrowser({ client }: { client: ApiClient }) {
       {!!listing.data?.items.length && (
         <ul className="library-results">
           {listing.data?.items.map((row) => (
-            <li key={row.id}>
+            <li key={row.id} className="ui-record">
               <button
                 className="library-summary"
                 aria-expanded={open === row.id}

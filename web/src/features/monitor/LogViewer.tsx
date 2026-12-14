@@ -7,6 +7,8 @@ import type { PageProps } from "../../pages/common";
 import { formatTime } from "../../lib/utils";
 import { HelpPopover, IconButton, Switch } from "../../ui/workspace";
 import { EmptyState } from "../../ui/EmptyState";
+import { ChoiceMenu } from "../../ui/ChoiceMenu";
+import { Toolbar } from "../../ui/primitives";
 import { LoadingBar } from "../../components/LoadingBar";
 import { statusTone } from "./MonitorRecord";
 
@@ -35,10 +37,11 @@ export function LogViewer({ client, act }: PageProps) {
   }, [logs.data, follow]);
   return (
     <section className="monitor-stack" aria-label={t("runtime.title")}>
-      <div className="monitor-toolbar">
+      <Toolbar>
         <label className="monitor-search">
           <Search size={15} />
           <input
+            className="ui-control"
             type="search"
             aria-label={t("runtime.filter")}
             placeholder={t("filterPlaceholder")}
@@ -47,6 +50,19 @@ export function LogViewer({ client, act }: PageProps) {
           />
         </label>
         <div className="monitor-line">
+          {(filter || level || source) && (
+            <button
+              type="button"
+              className="ui-quiet"
+              onClick={() => {
+                setFilter("");
+                setLevel("");
+                setSource("");
+              }}
+            >
+              {t("clearFilters")}
+            </button>
+          )}
           <label className="monitor-line">
             <Switch label={t("follow")} value={follow} onChange={setFollow} />
             {t("follow")}
@@ -72,72 +88,73 @@ export function LogViewer({ client, act }: PageProps) {
               >
                 <label>
                   {t("filter.label")}
-                  <select
+                  <ChoiceMenu
+                    label={t("filter.label")}
                     value={level}
-                    onChange={(e) => setLevel(e.target.value)}
-                  >
-                    {(["", "log", "warning", "error"] as const).map((v) => (
-                      <option key={v} value={v}>
-                        {t(`filter.${v || "all"}`)}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setLevel}
+                    options={(["", "log", "warning", "error"] as const).map(
+                      (value) => ({
+                        value,
+                        label: t(`filter.${value || "all"}`),
+                      }),
+                    )}
+                  />
                 </label>
                 <label>
                   {t("source.label")}
-                  <select
+                  <ChoiceMenu
+                    label={t("source.label")}
                     value={source}
-                    onChange={(e) => setSource(e.target.value)}
-                  >
-                    <option value="">{t("source.all")}</option>
-                    {[
-                      ...new Set([
-                        ...(logs.data?.sources ?? []),
-                        ...(source ? [source] : []),
-                      ]),
-                    ].map((v) => (
-                      <option key={v}>{v}</option>
-                    ))}
-                  </select>
+                    onChange={setSource}
+                    options={[
+                      { value: "", label: t("source.all") },
+                      ...Array.from(
+                        new Set(
+                          [...(logs.data?.sources ?? []), source].filter(
+                            Boolean,
+                          ),
+                        ),
+                        (value) => ({ value, label: value }),
+                      ),
+                    ]}
+                  />
                 </label>
                 <label>
                   {t("record.label")}
-                  <select
+                  <ChoiceMenu
+                    label={t("record.label")}
                     disabled={!record.data}
                     value={record.data?.level ?? "info"}
-                    onChange={(e) => {
-                      const v = e.target.value;
+                    onChange={(value) => {
                       void act(async () => {
                         cache.setQueryData(
                           ["log-level"],
-                          await client.setLogLevel(v),
+                          await client.setLogLevel(value),
                         );
                       }, t("record.updated"));
                     }}
-                  >
-                    {(["debug", "info", "warning", "error"] as const).map(
-                      (v) => (
-                        <option key={v} value={v}>
-                          {v === "info" || v === "debug"
-                            ? t(`record.${v}`)
-                            : v.toUpperCase()}
-                        </option>
-                      ),
-                    )}
-                  </select>
+                    options={(
+                      ["debug", "info", "warning", "error"] as const
+                    ).map((value) => ({
+                      value,
+                      label:
+                        value === "info" || value === "debug"
+                          ? t(`record.${value}`)
+                          : value.toUpperCase(),
+                    }))}
+                  />
                 </label>
                 <label>
                   {t("count")}
-                  <select
-                    value={limit}
-                    onChange={(e) => setLimit(Number(e.target.value))}
-                  >
-                    {[200, 500, 1000, 2000].map((n) => (
-                      <option key={n} value={n}>
-                        {t("recentEntries", { count: n })}
-                      </option>
-                    ))}
-                  </select>
+                  <ChoiceMenu
+                    label={t("count")}
+                    value={String(limit)}
+                    onChange={(value) => setLimit(Number(value))}
+                    options={[200, 500, 1000, 2000].map((count) => ({
+                      value: String(count),
+                      label: t("recentEntries", { count }),
+                    }))}
+                  />
                 </label>
               </Popover.Content>
             </Popover.Portal>
@@ -153,7 +170,7 @@ export function LogViewer({ client, act }: PageProps) {
             {t("runtime.hint")}
           </HelpPopover>
         </div>
-      </div>
+      </Toolbar>
       {logs.isPending && <LoadingBar label={t("loading")} />}
       {logs.error && (
         <p role="alert">

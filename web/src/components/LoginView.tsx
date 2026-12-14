@@ -35,7 +35,12 @@ export function LoginView({
   }
 
   return (
-    <div className="login">
+    <div
+      className="login"
+      data-login-dark={
+        matchMedia("(prefers-color-scheme: dark)").matches || undefined
+      }
+    >
       <DesktopSidebarDrag />
       <div className="brand-mark">
         <img src="/icon.png" alt="" />

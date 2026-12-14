@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import * as Popover from "@radix-ui/react-popover";
+import { SectionHeader } from "../../ui/primitives";
 import type { RoutineRecord } from "../../api/types";
 import { currentLocale } from "../../i18n";
 import {
@@ -11,6 +11,7 @@ import {
   routineDays,
   sortByDue,
   weekdayNames,
+  utcToKey,
 } from "../../lib/routineCalendar";
 import { IconButton } from "../../ui/workspace";
 import { RoutineList, type RoutineListProps } from "./RoutineList";
@@ -18,7 +19,8 @@ import { RoutineList, type RoutineListProps } from "./RoutineList";
 export function CalendarView({ rows, ...rest }: RoutineListProps) {
   const { t } = useTranslation("routine");
   const today = dayKey(new Date())!;
-  const [month, setMonth] = useState(() => keyToUtc(today.slice(0, 7) + "-01"));
+  const [selected, setSelected] = useState(today);
+  const month = keyToUtc(selected);
   const year = month.getUTCFullYear(),
     index = month.getUTCMonth();
   const byDay = useMemo(() => {
@@ -32,79 +34,87 @@ export function CalendarView({ rows, ...rest }: RoutineListProps) {
     return grouped;
   }, [rows]);
   const unscheduled = rows.filter((row) => !row.due);
+
+  const daily = byDay.get(selected) ?? [];
+  const moveMonth = (step: number) =>
+    setSelected(utcToKey(new Date(Date.UTC(year, index + step, 1))));
+  const dateLabel = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(currentLocale(), {
+      ...options,
+      timeZone: "UTC",
+    }).format(month);
   return (
     <>
-      <header className="schedule-month">
-        <strong>
-          {new Intl.DateTimeFormat(currentLocale(), {
-            month: "long",
-            year: "numeric",
-            timeZone: "UTC",
-          }).format(month)}
-        </strong>
-        <IconButton
-          label={t("prevMonth")}
-          onClick={() => setMonth(new Date(Date.UTC(year, index - 1, 1)))}
-        >
-          <ChevronLeft size={16} />
-        </IconButton>
-        <button onClick={() => setMonth(keyToUtc(today.slice(0, 7) + "-01"))}>
-          {t("today")}
-        </button>
-        <IconButton
-          label={t("nextMonth")}
-          onClick={() => setMonth(new Date(Date.UTC(year, index + 1, 1)))}
-        >
-          <ChevronRight size={16} />
-        </IconButton>
-      </header>
-      <div className="schedule-grid">
-        {weekdayNames(currentLocale() === "zh-CN" ? "narrow" : "short").map(
-          (day, i) => (
-            <small key={i}>{day}</small>
-          ),
+      <section>
+        <SectionHeader
+          title={dateLabel({ month: "long", year: "numeric" })}
+          actions={
+            <>
+              <IconButton label={t("prevMonth")} onClick={() => moveMonth(-1)}>
+                <ChevronLeft size={16} />
+              </IconButton>
+              <button className="ui-quiet" onClick={() => setSelected(today)}>
+                {t("today")}
+              </button>
+              <IconButton label={t("nextMonth")} onClick={() => moveMonth(1)}>
+                <ChevronRight size={16} />
+              </IconButton>
+            </>
+          }
+        />
+        <div className="schedule-grid">
+          {weekdayNames(currentLocale() === "zh-CN" ? "narrow" : "short").map(
+            (day, i) => (
+              <small key={i}>{day}</small>
+            ),
+          )}
+          {monthGrid(year, index).map((date) => {
+            const items = byDay.get(date) ?? [];
+            const first =
+              items.find((row) => row.kind !== "course") ?? items[0];
+            return (
+              <button
+                key={date}
+                className="schedule-date"
+                data-outside={keyToUtc(date).getUTCMonth() !== index}
+                aria-current={date === today ? "date" : undefined}
+                aria-pressed={date === selected}
+                onClick={() => setSelected(date)}
+                aria-label={t("dayLabel", { day: date, count: items.length })}
+              >
+                <b>{Number(date.slice(-2))}</b>
+                {first && (
+                  <span>
+                    {first.title}
+                    {items.length > 1 && ` +${items.length - 1}`}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+      <section>
+        <SectionHeader
+          title={dateLabel({ month: "long", day: "numeric" })}
+          actions={
+            <span aria-live="polite">
+              {t("progress", {
+                done: daily.filter((row) => row.status === "completed").length,
+                total: daily.length,
+              })}
+            </span>
+          }
+        />
+        {daily.length ? (
+          <RoutineList rows={daily} {...rest} />
+        ) : (
+          <p className="muted">{t("dayEmpty")}</p>
         )}
-        {monthGrid(year, index).map((date) => {
-          const items = byDay.get(date) ?? [];
-          const visible = items.filter((row) => row.kind !== "course");
-          return (
-            <Popover.Root key={date}>
-              <Popover.Trigger asChild>
-                <button
-                  className="schedule-date"
-                  data-outside={keyToUtc(date).getUTCMonth() !== index}
-                  aria-current={date === today ? "date" : undefined}
-                  aria-label={t("dayLabel", { day: date, count: items.length })}
-                >
-                  <b>{Number(date.slice(-2))}</b>
-                  {visible.slice(0, 2).map((row) => (
-                    <span key={row.id}>{row.title}</span>
-                  ))}
-                  {visible.length > 2 && <small>+{visible.length - 2}</small>}
-                </button>
-              </Popover.Trigger>
-              <Popover.Portal>
-                <Popover.Content
-                  className="schedule-agenda"
-                  collisionPadding={8}
-                  sideOffset={4}
-                  aria-label={date}
-                >
-                  <strong>{date}</strong>
-                  {items.length ? (
-                    <RoutineList rows={items} {...rest} />
-                  ) : (
-                    <p>{t("dayEmpty")}</p>
-                  )}
-                </Popover.Content>
-              </Popover.Portal>
-            </Popover.Root>
-          );
-        })}
-      </div>
+      </section>
       {unscheduled.length > 0 && (
         <section>
-          <h3>{t("unscheduled")}</h3>
+          <SectionHeader title={t("unscheduled")} />
           <RoutineList rows={unscheduled} {...rest} />
         </section>
       )}

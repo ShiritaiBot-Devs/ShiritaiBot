@@ -56,11 +56,11 @@ export function QQOfficialSetup({
         </p>
       )}
       {!!chats.data?.length && (
-        <details>
+        <details className="ui-details">
           <summary>{t("qqSetup.knownChats")}</summary>
-          <ul>
+          <ul className="list-none p-0">
             {chats.data.map((chat) => (
-              <li key={chat.session}>
+              <li key={chat.session} className="ui-record">
                 {chat.name && <span>{chat.name} · </span>}
                 <code>{chat.session.split("/").at(-1)}</code>
                 {" · "}

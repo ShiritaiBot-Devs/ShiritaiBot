@@ -24,21 +24,13 @@ export function WorkPrompt({
   const update = (text: string) =>
     setConfig({ ...config, [WORK_PROMPT_FIELD.key]: text });
   return (
-    <SettingSection title={label} help={t(WORK_PROMPT_FIELD.help)}>
-      {builtin && <small>{t("workPrompt.builtin")}</small>}
-      <textarea
-        aria-label={label}
-        ref={input}
-        rows={9}
-        maxLength={16000}
-        placeholder={template}
-        value={value}
-        onChange={(event) => update(event.target.value)}
-      />
-      {defaults.isError && <p role="alert">{t("workPrompt.loadFailed")}</p>}
-      <div className="flex flex-wrap gap-2">
-        {builtin ? (
+    <SettingSection
+      title={label}
+      help={t(WORK_PROMPT_FIELD.help)}
+      actions={
+        builtin ? (
           <button
+            className="ui-quiet"
             type="button"
             disabled={!template}
             onClick={() => {
@@ -49,10 +41,24 @@ export function WorkPrompt({
             <Pencil size={15} /> {t("workPrompt.editDefault")}
           </button>
         ) : (
-          <button type="button" onClick={() => update("")}>
+          <button className="ui-quiet" type="button" onClick={() => update("")}>
             <RotateCcw size={15} /> {t("workPrompt.restore")}
           </button>
-        )}
+        )
+      }
+    >
+      <div className="grid gap-2 pt-4">
+        {builtin && <small>{t("workPrompt.builtin")}</small>}
+        <textarea
+          aria-label={label}
+          ref={input}
+          rows={9}
+          maxLength={16000}
+          placeholder={template}
+          value={value}
+          onChange={(event) => update(event.target.value)}
+        />
+        {defaults.isError && <p role="alert">{t("workPrompt.loadFailed")}</p>}
       </div>
     </SettingSection>
   );

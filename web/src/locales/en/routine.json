@@ -16,6 +16,8 @@
   },
   "allSessions": "All sessions",
   "viewSession": "View session",
+  "view": "Schedule view",
+  "progress": "{done} of {total} completed",
   "created": "Created.",
   "legacy": "Unattributed (history)",
   "dayEmpty": "Nothing scheduled for this day.",

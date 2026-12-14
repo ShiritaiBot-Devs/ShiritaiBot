@@ -22,11 +22,13 @@ import {
 } from "../../lib/usageCosts";
 import { configuredModelName, modelName } from "../../lib/models";
 import { LoadingBar } from "../../components/LoadingBar";
-import { SessionOptions } from "../../components/SessionPicker";
+import { ChoiceMenu } from "../../ui/ChoiceMenu";
+import { sessionOptions } from "../../components/SessionPicker";
 import { useSessionDirectory } from "../../hooks/useSessionDirectory";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { EmptyState } from "../../ui/EmptyState";
 import { HelpPopover } from "../../ui/workspace";
+import { MetricStrip, SectionHeader, Toolbar } from "../../ui/primitives";
 import { UsageTrends } from "./UsageTrends";
 
 function UsageTable({
@@ -40,8 +42,8 @@ function UsageTable({
 }) {
   const { t } = useTranslation("dashboard");
   return (
-    <section className="monitor-section">
-      <h3>{t("usage.title")}</h3>
+    <section>
+      <SectionHeader title={t("usage.title")} />
       {rows.length ? (
         <div
           className="monitor-table-wrap"
@@ -209,73 +211,82 @@ export function UsageStatistics({
         ] as const)
       : [];
   return (
-    <div className="monitor-stack">
-      <header className="monitor-toolbar">
-        <div className="monitor-line">
-          <h2>{t("title")}</h2>
-          {data && totals && (
-            <HelpPopover label={t("title")}>
-              <p>
-                {t(
-                  data.bucket_hours === 24 ? "summaryDaily" : "summaryHourly",
-                  { zone: ownerTimeZone() },
-                )}
-              </p>
-              <p>
-                {t("statsNote", {
-                  start: formatDateTime(data.start),
-                  end: formatDateTime(data.end),
-                  cached: formatNumber(totals.cached_tokens),
-                })}
-              </p>
-            </HelpPopover>
-          )}
-        </div>
-        <div className="monitor-options">
-          <select
-            value={session}
-            aria-label={t("sessionFilter")}
-            onChange={(e) => setSession(e.target.value)}
-          >
-            <option value="">{t("allSessions")}</option>
-            <option value="unattributed">{t("unattributed")}</option>
-            <SessionOptions
-              ids={[
-                "web:owner",
-                ...(sessions.data ?? []),
-                ...directory.keys(),
-                ...(session && session !== "unattributed" ? [session] : []),
-              ]}
-              directory={directory}
-            />
-          </select>
-          <SegmentedControl
-            label={t("range")}
-            value={range}
-            onChange={setRange}
-            options={(
-              [
-                ["24", "h24"],
-                ["72", "d3"],
-                ["168", "d7"],
-                ["720", "d30"],
-              ] as const
-            ).map(([value, key]) => ({ value, label: t(`ranges.${key}`) }))}
-          />
-        </div>
-      </header>
-      {sessions.error && (
-        <p role="alert">
-          {t("sessionsFailed", { error: sessions.error.message })}
-        </p>
-      )}
-      {stats.error && (
-        <p role="alert">{t("statsFailed", { error: stats.error.message })}</p>
-      )}
-      {stats.isPending && <LoadingBar label={t("loadingStats")} />}
-      {data && totals && (
-        <>
-          <div className="monitor-metrics">
+    <>
+      <section>
+        <SectionHeader
+          title={
+            <span className="monitor-line">
+              {t("title")}
+              {data && totals && (
+                <HelpPopover label={t("title")}>
+                  <p>
+                    {t(
+                      data.bucket_hours === 24
+                        ? "summaryDaily"
+                        : "summaryHourly",
+                      { zone: ownerTimeZone() },
+                    )}
+                  </p>
+                  <p>
+                    {t("statsNote", {
+                      start: formatDateTime(data.start),
+                      end: formatDateTime(data.end),
+                      cached: formatNumber(totals.cached_tokens),
+                    })}
+                  </p>
+                </HelpPopover>
+              )}
+            </span>
+          }
+          actions={
+            <Toolbar className="monitor-options">
+              <ChoiceMenu
+                value={session}
+                label={t("sessionFilter")}
+                onChange={setSession}
+                options={[
+                  { value: "", label: t("allSessions") },
+                  { value: "unattributed", label: t("unattributed") },
+                  ...sessionOptions({
+                    ids: [
+                      "web:owner",
+                      ...(sessions.data ?? []),
+                      ...directory.keys(),
+                      ...(session && session !== "unattributed"
+                        ? [session]
+                        : []),
+                    ],
+                    directory,
+                  }),
+                ]}
+              />
+              <SegmentedControl
+                label={t("range")}
+                value={range}
+                onChange={setRange}
+                options={(
+                  [
+                    ["24", "h24"],
+                    ["72", "d3"],
+                    ["168", "d7"],
+                    ["720", "d30"],
+                  ] as const
+                ).map(([value, key]) => ({ value, label: t(`ranges.${key}`) }))}
+              />
+            </Toolbar>
+          }
+        />
+        {sessions.error && (
+          <p role="alert">
+            {t("sessionsFailed", { error: sessions.error.message })}
+          </p>
+        )}
+        {stats.error && (
+          <p role="alert">{t("statsFailed", { error: stats.error.message })}</p>
+        )}
+        {stats.isPending && <LoadingBar label={t("loadingStats")} />}
+        {data && totals && (
+          <MetricStrip className="monitor-metrics">
             {metrics.map(({ id, icon: Icon, value }) => (
               <div key={id}>
                 <span>
@@ -290,28 +301,34 @@ export function UsageStatistics({
                     </HelpPopover>
                   )}
                 </span>
-                <strong>{value}</strong>
-                {id === "cost" && (
-                  <button
-                    type="button"
-                    className="monitor-currency"
-                    aria-label={t(currency === "USD" ? "toCny" : "toUsd")}
-                    onClick={() => {
-                      const next = currency === "USD" ? "CNY" : "USD";
-                      setCurrency(next);
-                      try {
-                        localStorage.setItem(CURRENCY_STORAGE_KEY, next);
-                      } catch {
-                        /* storage is optional */
-                      }
-                    }}
-                  >
-                    {currency}
-                  </button>
-                )}
+                <strong>
+                  {value}
+                  {id === "cost" && (
+                    <button
+                      type="button"
+                      className="monitor-currency"
+                      aria-label={t(currency === "USD" ? "toCny" : "toUsd")}
+                      onClick={() => {
+                        const next = currency === "USD" ? "CNY" : "USD";
+                        setCurrency(next);
+                        try {
+                          localStorage.setItem(CURRENCY_STORAGE_KEY, next);
+                        } catch {
+                          /* storage is optional */
+                        }
+                      }}
+                    >
+                      {currency}
+                    </button>
+                  )}
+                </strong>
               </div>
             ))}
-          </div>
+          </MetricStrip>
+        )}
+      </section>
+      {data && totals && (
+        <>
           <UsageTrends stats={data} names={names} />
           <UsageTable
             rows={data.models ?? []}
@@ -324,6 +341,6 @@ export function UsageStatistics({
           />
         </>
       )}
-    </div>
+    </>
   );
 }

@@ -1,8 +1,9 @@
+import { ChoiceMenu } from "../../ui/ChoiceMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react";
 import { ActionDialog } from "../../ui/workspace";
-import { SessionOptions } from "../../components/SessionPicker";
+import { sessionOptions } from "../../components/SessionPicker";
 import type { SessionItem } from "../../lib/sessions";
 import { localInputToIso, ownerTimeZone } from "../../lib/utils";
 import type { RoutineKind } from "../../api/types";
@@ -59,35 +60,35 @@ export function CreateRoutineDialog({
       }}
       trigger={
         <button
-          className="work-icon"
+          className="primary"
           aria-label={t("create")}
           title={t("create")}
         >
           <Plus size={16} />
+          {t("create")}
         </button>
       }
     >
-      <form onSubmit={submit}>
+      <form className="schedule-create" onSubmit={submit}>
         <label>
           {t("new.session")}
-          <select value={session} onChange={(e) => onSession(e.target.value)}>
-            <SessionOptions ids={destinations} directory={directory} />
-          </select>
+          <ChoiceMenu
+            label={t("new.session")}
+            value={session}
+            onChange={onSession}
+            options={sessionOptions({ ids: destinations, directory })}
+          />
         </label>
         <label>
           {t("new.kind")}
-          <select
+          <ChoiceMenu
+            label={t("new.kind")}
             value={kind}
-            onChange={(e) => setKind(e.target.value as RoutineKind)}
-          >
-            {(["todo", "event", "course", "reminder", "job"] as const).map(
-              (k) => (
-                <option value={k} key={k}>
-                  {t(`kinds.${k}`)}
-                </option>
-              ),
-            )}
-          </select>
+            options={(
+              ["todo", "event", "course", "reminder", "job"] as const
+            ).map((value) => ({ value, label: t(`kinds.${value}`) }))}
+            onChange={setKind}
+          />
         </label>
         <label>
           {t("new.content")}
