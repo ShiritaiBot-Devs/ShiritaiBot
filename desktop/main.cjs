@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, screen, shell, Tray } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, screen, shell, Tray } = require("electron");
 const { execFile, spawn } = require("node:child_process");
 const { constants, existsSync, mkdirSync } = require("node:fs");
 const { access, mkdir, readFile, readdir } = require("node:fs/promises");
@@ -10,6 +10,7 @@ const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
 const { closeBehaviors, dataFolder, isValidAppearance, loadPreferences, writePreferences } = require("./preferences.cjs");
 const { createUpdater, launchWindowsInstaller } = require("./updates.cjs");
+const createCopyTextHandler = require("./copy-text.cjs");
 
 const mac = process.platform === "darwin";
 const windows = process.platform === "win32";
@@ -477,6 +478,7 @@ if (!app.requestSingleInstanceLock()) {
       await savePreferences({ dataDirectory: directory });
       return settings();
     });
+    ipcMain.handle("desktop:copy-text", createCopyTextHandler({ clipboard, validSender }));
     if (!mac) Menu.setApplicationMenu(null);
     ipcMain.on("desktop:action", (event, action) => {
       if (!validSender(event)) return;

@@ -6,6 +6,7 @@ directories:
   buildResources: build/icons
 files:
   - main.cjs
+  - copy-text.cjs
   - preload.cjs
   - startup.html
   - preferences.cjs

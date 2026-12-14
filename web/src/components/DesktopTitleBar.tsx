@@ -50,6 +50,7 @@ declare global {
       ) => Promise<DesktopPreferences>;
       selectFolder: (current?: string) => Promise<string | null>;
       selectDataFolder: (current: string) => Promise<DesktopPreferences | null>;
+      copyText: (text: string) => Promise<boolean>;
       onMaximized: (callback: (maximized: boolean) => void) => () => void;
     };
   }

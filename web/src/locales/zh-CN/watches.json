@@ -4,6 +4,7 @@
   "list": "监听列表",
   "loading": "正在读取监听列表…",
   "loadFailed": "读取监听列表失败：{error}",
+  "copyFailed": "复制失败，请手动选中链接后复制。",
   "refresh": "刷新",
   "empty": "当前没有事件监听。你可以在对话中让助手帮你创建监听任务。",
   "emptyFiltered": "当前筛选条件下没有匹配的监听。",
