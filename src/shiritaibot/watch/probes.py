@@ -217,40 +217,55 @@ async def http(params, cursor, private, *, baseline=False):
     headers["Accept-Encoding"] = "identity"
     if cursor:
         headers["If-None-Match"] = cursor
-    async with httpx.AsyncClient(trust_env=False, timeout=20) as client:
-        async with client.stream(
-            params.get("method", "GET"),
-            url.copy_with(host=str(ips[0])),
-            headers=headers,
-            extensions={"sni_hostname": host},
-        ) as response:
-            if response.status_code == 304 and cursor:
-                return Observation(data={}, unchanged=True, cursor=cursor)
-            if response.headers.get("content-encoding", "identity").lower() != "identity":
-                raise ValueError("unsupported HTTP response encoding")
-            body = bytearray()
-            async for chunk in response.aiter_raw(16384):
-                body.extend(chunk[: 262144 - len(body)])
-                if len(body) >= 262144:
-                    break
-            text = body.decode(response.encoding or "utf-8", errors="replace")
-            try:
-                data = json.loads(text)
-            except ValueError:
-                data = None
-            return Observation(
-                data={
-                    "status": response.status_code,
-                    "text": text,
-                    "json": data,
-                    "headers": {
-                        k: v
-                        for k, v in response.headers.items()
-                        if k not in {"set-cookie", "authorization"}
-                    },
-                },
-                cursor=response.headers.get("etag", ""),
-            )
+    # Prefer IPv4 and fall back across the resolved addresses: a host may publish an
+    # AAAA record that this machine cannot reach, and connecting to it first would
+    # hang until the whole probe times out.
+    ordered = sorted(ips, key=lambda ip: ip.version != 4)
+    deadline = asyncio.get_running_loop().time() + 20
+    failure = None
+    for ip in ordered:
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            break
+        try:
+            async with httpx.AsyncClient(trust_env=False, timeout=min(remaining, 6)) as client:
+                async with client.stream(
+                    params.get("method", "GET"),
+                    url.copy_with(host=str(ip)),
+                    headers=headers,
+                    extensions={"sni_hostname": host},
+                ) as response:
+                    if response.status_code == 304 and cursor:
+                        return Observation(data={}, unchanged=True, cursor=cursor)
+                    if response.headers.get("content-encoding", "identity").lower() != "identity":
+                        raise ValueError("unsupported HTTP response encoding")
+                    body = bytearray()
+                    async for chunk in response.aiter_raw(16384):
+                        body.extend(chunk[: 262144 - len(body)])
+                        if len(body) >= 262144:
+                            break
+                    text = body.decode(response.encoding or "utf-8", errors="replace")
+                    try:
+                        data = json.loads(text)
+                    except ValueError:
+                        data = None
+                    return Observation(
+                        data={
+                            "status": response.status_code,
+                            "text": text,
+                            "json": data,
+                            "headers": {
+                                k: v
+                                for k, v in response.headers.items()
+                                if k not in {"set-cookie", "authorization"}
+                            },
+                        },
+                        cursor=response.headers.get("etag", ""),
+                    )
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, OSError) as exc:
+            failure = failure or exc
+            continue
+    raise failure or TimeoutError("HTTP probe timed out")
 
 
 class ProbeRegistry:
