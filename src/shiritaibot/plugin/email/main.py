@@ -43,6 +43,8 @@ from shiritaibot.api import (
 from shiritaibot.core.errors import describe_error
 from shiritaibot.i18n import Text, join_list, t
 
+from .history import register_history
+
 Security = Literal["ssl", "starttls", "none"]
 
 
@@ -52,6 +54,7 @@ INTERNALDATE = re.compile(
     rb'INTERNALDATE "\s*(\d{1,2})-([A-Za-z]{3})-(\d{4}) (\d{2}):(\d{2}):(\d{2}) ([-+])(\d{2})(\d{2})"'
 )
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+FLAGS = re.compile(rb"\bFLAGS\s+\(([^)]*)\)", re.I)
 
 
 def parse_internaldate(response: bytes) -> datetime | None:
@@ -244,6 +247,7 @@ class EmailPlugin(Plugin):
         self.state_path = self.context.data_dir / "imap_state.json"
         self.started_at = datetime.now(UTC)
         self.lock = asyncio.Lock()
+        register_history(self.context)
         self.settings.smtp_host = self.settings.smtp_host.strip()
         if self.settings.smtp_enabled and self.settings.smtp_host and self.settings.notify_to:
             self.context.register_notifier(self.notify)
@@ -278,7 +282,7 @@ class EmailPlugin(Plugin):
                         kind="email.received",
                         dedup_key="batch:" + hashlib.sha256(batch.encode()).hexdigest(),
                         title=(
-                            t("emailPlugin.event.single", subject=mails[0][1]['subject'])
+                            t("emailPlugin.event.single", subject=mails[0][1]["subject"])
                             if len(mails) == 1
                             else t("emailPlugin.event.many", count=len(mails))
                             + join_list(mail["subject"] for _, mail in mails)
@@ -392,17 +396,24 @@ class EmailPlugin(Plugin):
             uids = sorted(int(x) for x in (data[0] or b"").split() if int(x) > last)
             mails = []
             for uid in uids[: cfg.max_per_poll]:
-                status, data = client.uid("FETCH", str(uid), "(INTERNALDATE BODY.PEEK[])")
+                status, data = client.uid("FETCH", str(uid), "(INTERNALDATE FLAGS BODY.PEEK[])")
                 check_imap_response("message fetch", status, data)
-                part = next((part for part in data if isinstance(part, tuple)), None)
-                if part is None:
+                index = next(
+                    (idx for idx, item in enumerate(data) if isinstance(item, tuple)), None
+                )
+                if index is None:
                     raise imaplib.IMAP4.error("message fetch failed")
-                received_at = parse_internaldate(part[0])
+                metadata, raw = data[index]
+                if index + 1 < len(data) and isinstance(data[index + 1], bytes):
+                    metadata += b" " + data[index + 1]
+                received_at = parse_internaldate(metadata)
                 if cutoff is not None and received_at is None:
                     raise imaplib.IMAP4.error("message INTERNALDATE missing")
                 if cutoff is None or (received_at is not None and received_at >= cutoff):
-                    mail = describe(part[1], cfg.max_body_chars)
+                    mail = describe(raw, cfg.max_body_chars)
                     mail["received_at"] = received_at.isoformat() if received_at else None
+                    if flags := FLAGS.search(metadata):
+                        mail["read"] = b"\\seen" in flags[1].lower().split()
                     mails.append((uid, mail))
                 last = uid
             return validity, last, mails, len(uids) > cfg.max_per_poll
@@ -442,7 +453,9 @@ class EmailPlugin(Plugin):
         message["Message-ID"] = make_msgid(domain=cfg.smtp_host)
         message.set_content(t("emailPlugin.footer", text=text, source=source))
         await asyncio.to_thread(self.deliver, message, password)
-        self.logger.log(Text("emailPlugin.log.forwarded", count=len(cfg.notify_to), value=headline[:60]))
+        self.logger.log(
+            Text("emailPlugin.log.forwarded", count=len(cfg.notify_to), value=headline[:60])
+        )
 
     def deliver(self, message: EmailMessage, password: str) -> None:
         cfg = self.settings
