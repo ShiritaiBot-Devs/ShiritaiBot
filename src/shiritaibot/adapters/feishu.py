@@ -230,8 +230,8 @@ class Feishu:
         if self.active_context is not None and not self.active_context(ctx):
             return
         if observer := getattr(self.hooks, "watch_message", None):
-            observer(MessageEvent(session, text, message.sender_id, platform="feishu", adapter=cfg.id,
-                                  group_id=message.chat_id if group else "", message_id=message.message_id))
+            await observer(MessageEvent(session, text, message.sender_id, platform="feishu", adapter=cfg.id,
+                                        group_id=message.chat_id if group else "", message_id=message.message_id))
         forward = ""
         if message.message_type == "merge_forward":
             if not group and self.settings.value.private_require_keyword:

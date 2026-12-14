@@ -16,6 +16,8 @@ Run `watch_lint` to check a script. Replay an existing watch's latest complete o
 
 An HTTP probe can set `"allow_hosts":["www.nmc.cn"]` in `params` to allow that host to resolve into Clash's `198.18.0.0/15` or `2001:2::/48` range. Command probes accept either `command` or a direct argument vector such as `["powershell","-NoProfile","-ExecutionPolicy","Bypass","-File","probe.ps1"]`. Set `"parse":"json"` to read up to 256 KiB of UTF-8 JSON from `data["json"]`. The stdout and stderr previews each retain 16 KiB.
 
+To diagnose missed alerts, inspect the last ten `timeline` entries with `watch_list`. `pending_semantic` counts samples awaiting review, not negative results. Reviews resume in order when the budget resets. Check `probe_errors` and `last_probe_error` even when the script succeeds. Pushes queue during backoff; event IDs are deduplicated per watch for 30 days. Cancellation, expiry or a rule rebuild clears queued work.
+
 <!-- watch-sandbox:begin -->
 
 - Built-in functions — `abs`, `all`, `any`, `bool`, `dict`, `enumerate`, `float`, `int`, `len`, `list`, `max`, `min`, `range`, `round`, `set`, `sorted`, `str`, `sum`, `tuple`, `zip`

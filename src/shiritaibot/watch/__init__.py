@@ -38,6 +38,7 @@ from shiritaibot.prompts import prompt
 from shiritaibot.watch import sandbox
 from shiritaibot.watch.models import Observation, WatchItem
 from shiritaibot.watch.probes import ProbeRegistry, command_description
+from shiritaibot.watch.storage import WatchStorage, sample_receipt
 
 
 class WatchStageError(ValueError):
@@ -81,7 +82,8 @@ class WatchManager:
         self.slot_changed = asyncio.Condition()
         self.sampling = 0
         self.wake = asyncio.Event()
-        self.incoming = asyncio.Queue()
+        self.storage = WatchStorage(app)
+        self.running = {}
         self.live_samples = OrderedDict()
 
     @property
@@ -96,7 +98,7 @@ class WatchManager:
         return {
             k: v
             for k, v in row.items()
-            if k not in {"token_hash", "approval", "pending_hit", "replay_sample", "tool_policy"}
+            if k not in {"token_hash", "approval", "pending_hit", "pending_alert", "replay_sample", "tool_policy"}
         }
 
     @staticmethod
@@ -121,29 +123,8 @@ class WatchManager:
             raise KeyError("watch not found")
         return row
 
-    async def save(self, row, *receipts):
-        receipts = [r for r in receipts if r]
-        if not receipts:
-            await self.store.put("watch", row["id"], row, row["scope"])
-            return
-        # Record idempotency receipts even for events that did not trigger.
-        stamp = now().timestamp()
-        async with self.store.lock:
-            db = self.store.db
-            try:
-                await db.execute(
-                    "UPDATE records SET data=?, updated=? WHERE kind='watch' AND id=?",
-                    (canonical(row), stamp, row["id"]),
-                )
-                await db.executemany(
-                    "INSERT INTO records VALUES('watch_seen',?,?,?,?,?)",
-                    [(r, row["id"], "{}", stamp, stamp) for r in receipts],
-                )
-                await db.commit()
-            except BaseException:
-                await db.rollback()
-                raise
-        self.store.bus.emit({"kind": "watch", "id": row["id"]})
+    async def save(self, row, *receipts, **options):
+        await self.storage.save(row, *receipts, **options)
 
     def ctx(self, row):
         return Context(
@@ -241,6 +222,11 @@ class WatchManager:
             "fires": 0,
             "last_fired_at": None,
             "l2_calls_today": {},
+            "pending_semantic": 0,
+            "probe_errors": 0,
+            "last_probe_error": "",
+            "last_probe_ok_at": None,
+            "timeline": [],
             "errors": 0,
             "last_error": "",
             "approval": approval,
@@ -294,17 +280,22 @@ class WatchManager:
         self.wake.set()
         return {"watch_id": row["id"], **self.public(row), **({"webhook_url": url} if url else {})}
 
+    def budget_day(self):
+        return (
+            now().astimezone(ZoneInfo(self.app.config.value.proactive.timezone)).date().isoformat()
+        )
+
+    def calls_today(self, row):
+        budget = row["l2_calls_today"]
+        return budget.get("count", 0) if budget.get("date") == self.budget_day() else 0
+
     async def semantic(self, row, evidence, persist):
         if not row.get("semantic"):
             return None
-        day = (
-            now().astimezone(ZoneInfo(self.app.config.value.proactive.timezone)).date().isoformat()
-        )
-        budget = row["l2_calls_today"]
-        count = budget.get("count", 0) if budget.get("date") == day else 0
+        count = self.calls_today(row)
         if count >= self.cfg.max_l2_calls_per_day:
-            return Verdict(matched=False, confidence=0, reason=t("watch.budget"))
-        row["l2_calls_today"] = {"date": day, "count": count + 1}
+            return None
+        row["l2_calls_today"] = {"date": self.budget_day(), "count": count + 1}
         if persist:
             await self.save(row)
         material = {"condition": row["semantic"]["condition"], "evidence": self.clean(evidence)}
@@ -399,7 +390,7 @@ class WatchManager:
                 )
             with stage("probe_error"):
                 snapshot = (
-                    stored.get("replay_sample")
+                    await self.storage.replay(stored)
                     if stored is not None
                     else self.live_samples.get(cache_key)
                 )
@@ -474,8 +465,9 @@ class WatchManager:
             verdict = (
                 await self.semantic(row, evidence, False) if eligible and mode == "live" else None
             )
-            needs_semantic = bool(eligible and item.semantic and mode == "replay")
+            needs_semantic = bool(eligible and item.semantic and verdict is None)
         return {
+            **({"reason": t("watch.budget")} if needs_semantic and mode == "live" else {}),
             **({"probe_error": probe_error} if probe_error else {}),
             "mode": mode,
             "baseline": baseline,
@@ -501,13 +493,14 @@ class WatchManager:
     @staticmethod
     def matched(row, hit, verdict):
         return hit and (
-            verdict is None
-            or verdict.matched
+            not row.get("semantic")
+            or verdict is not None
+            and verdict.matched
             and verdict.confidence >= row["semantic"]["min_confidence"]
         )
 
-    def pending(self, row, kind, payload):
-        row["pending_hit"] = ExternalEvent(
+    def pending(self, row, kind, payload, field="pending_hit"):
+        row[field] = ExternalEvent(
             source="watch",
             kind=kind,
             dedup_key=f"{row['id']}:{uid()}",
@@ -517,16 +510,113 @@ class WatchManager:
         ).model_dump(mode="json")
 
     async def deliver(self, row):
-        if row["pending_hit"]:
+        for field in ("pending_alert", "pending_hit"):
+            if not row.get(field):
+                continue
             await self.app.proactive.emit(
-                ExternalEvent.model_validate(row["pending_hit"]),
+                ExternalEvent.model_validate(row[field]),
                 routine_session=row["scope"],
                 routine_actor=row["actor"],
             )
-            row["pending_hit"] = None
+            row[field] = None
             await self.save(row)
 
-    async def sample(self, row, ctx, obs=None, request_id=""):
+    def record(self, row, result, data=None, reason="", sampled_at=None):
+        row["last_result"] = result
+        entry = {
+            "at": now().isoformat(),
+            "result": result,
+            "sample": excerpt(data, 256) if data is not None else "",
+            "reason": excerpt(reason, 256),
+        }
+        if sampled_at:
+            entry["sampled_at"] = sampled_at
+        row["timeline"] = [entry, *row.get("timeline", [])[:9]]
+
+    def probe_health(self, row, error):
+        if not error:
+            row.update(probe_errors=0, last_probe_error="", last_probe_ok_at=now().isoformat())
+            return
+        row["probe_errors"] = row.get("probe_errors", 0) + 1
+        row["last_probe_error"] = self.clean(error)
+        if row["probe_errors"] == self.cfg.max_errors:
+            self.pending(
+                row,
+                "watch.failed",
+                {"instructions": t("watch.probeFailed"), "evidence": row["last_probe_error"]},
+                "pending_alert",
+            )
+
+    async def failure(self, row, exc, result, data=None):
+        row["errors"] += 1
+        row["last_error"] = self.clean(str(exc) or type(exc).__name__)
+        base = (row.get("schedule") or {}).get("interval") or row.get("min_interval") or 30
+        row["retry_at"] = now().timestamp() + min(1800, base * 2 ** min(12, row["errors"]))
+        if row["next_check"] is not None:
+            row["next_check"] = row["retry_at"]
+        if row["errors"] >= self.cfg.max_errors:
+            row.update(status="error", next_check=None, pending_alert=None)
+            self.pending(row, "watch.failed", {"evidence": row["last_error"]})
+        self.record(row, result, data, row["last_error"])
+        await self.save(row)
+        await self.deliver(row)
+
+    def cooling(self, row):
+        last = row["last_fired_at"]
+        return (
+            row["cooldown"]
+            and last
+            and (now() - datetime.fromisoformat(last)).total_seconds() < row["cooldown"]
+        )
+
+    def trigger(self, row, evidence, data, verdict=None):
+        row["fires"] += 1
+        row.update(last_evidence=evidence, last_fired_at=now().isoformat())
+        if row["repeat"] == "once" or row["max_fires"] and row["fires"] >= row["max_fires"]:
+            row.update(status="fired", next_check=None)
+        self.pending(
+            row,
+            "watch.triggered",
+            {
+                "instructions": row["instructions"],
+                "notify": row["notify"],
+                "evidence": evidence,
+                "data": data,
+                "semantic": self.clean(verdict.reason) if verdict else "",
+            },
+        )
+
+    async def resolve_semantic(self, row):
+        if (
+            not row.get("pending_semantic")
+            or self.calls_today(row) >= self.cfg.max_l2_calls_per_day
+        ):
+            return
+        job = await self.storage.first(row["id"], "semantic")
+        try:
+            self.probes.access.context(self.ctx(row), sampling=True)
+            candidate = self.storage.decode(job)
+            verdict = await self.semantic(row, candidate["evidence"], True)
+        except Exception as exc:
+            await self.failure(row, exc, "semantic_error")
+            return
+        if verdict is None:
+            return
+        row.update(errors=0, last_error="", retry_at=0)
+        row["pending_semantic"] -= 1
+        result = "semantic_rejected"
+        if self.matched(row, True, verdict):
+            if self.cooling(row):
+                result = "cooldown"
+            else:
+                self.trigger(row, candidate["evidence"], candidate["data"], verdict)
+                result = "triggered"
+        self.record(row, result, candidate["data"], self.clean(verdict.reason), candidate["at"])
+        await self.save(row, done=job)
+        await self.deliver(row)
+        self.wake.set()
+
+    async def sample(self, row, ctx, job=None):
         self.upgrade_baseline(row)
         stamp = now()
         if row["expires_at"] is not None and datetime.fromisoformat(row["expires_at"]) <= stamp:
@@ -534,25 +624,25 @@ class WatchManager:
             await self.save(row)
         if row["status"] != "active":
             return
-        receipt = fingerprint([row["id"], "request", request_id]) if request_id else ""
-        if receipt and await self.store.get("watch_seen", receipt) is not None:
-            return
         row["last_checked_at"] = stamp.isoformat()
+        data = None
+        phase = "probe_error"
         try:
             ctx = self.probes.access.context(ctx, sampling=True)
             baseline = row["needs_baseline"]
-            if baseline:
-                obs = await self.probes.observe({**row, "cursor": ""}, ctx)
-            elif obs is None:
-                obs = await self.probes.observe(row, ctx)
+            incoming = self.storage.decode(job) if job else None
+            obs = (
+                Observation.model_validate(incoming)
+                if incoming is not None
+                else await self.probes.observe({**row, "cursor": ""} if baseline else row, ctx)
+            )
+            data = self.clean(obs.data)
             if baseline:
                 self.validate_baseline(row, obs)
-            identity = obs.event_id or (
-                obs.cursor if row["probe"]["type"].startswith("plugin:") else ""
-            )
-            sample_id = (
-                fingerprint([row["id"], row["probe"], "sample", identity]) if identity else ""
-            )
+            phase = "rule_error"
+            probe_error = obs.data.get("error") if row["probe"]["type"] == "http" else None
+            self.probe_health(row, probe_error)
+            sample_id = sample_receipt(row, obs)
             seen = bool(sample_id and await self.store.get("watch_seen", sample_id) is not None)
             unchanged = obs.unchanged or (seen and not baseline)
             state = row["state"]
@@ -565,66 +655,57 @@ class WatchManager:
                 )
                 if baseline and (not row["fire_on_initial"] or seen):
                     hit = False
-            last = row["last_fired_at"]
-            if (
-                hit
-                and last
-                and (stamp - datetime.fromisoformat(last)).total_seconds() < row["cooldown"]
-            ):
-                hit = False
-            verdict = await self.semantic(row, evidence, True) if hit else None
             next_check = self.next_check(row)
         except Exception as exc:
-            row["errors"] += 1
-            row["last_error"] = self.clean(str(exc) or type(exc).__name__)
-            base = (row.get("schedule") or {}).get("interval") or row.get("min_interval") or 30
-            row["retry_at"] = stamp.timestamp() + min(1800, base * 2 ** min(12, row["errors"]))
-            if row["next_check"] is not None:
-                row["next_check"] = row["retry_at"]
-            if row["errors"] >= self.cfg.max_errors:
-                row.update(status="error", next_check=None)
-                self.pending(row, "watch.failed", {"evidence": row["last_error"]})
-            await self.save(row)
-            await self.deliver(row)
+            if phase == "probe_error":
+                self.probe_health(row, str(exc) or type(exc).__name__)
+            await self.failure(row, exc, phase, data)
             return
         row.update(
             state=state,
-            cursor=obs.cursor,
+            cursor=row["cursor"] if probe_error else obs.cursor,
             errors=0,
             last_error="",
             retry_at=0,
-            last_ok_at=stamp.isoformat(),
+            last_ok_at=row["last_ok_at"] if probe_error else stamp.isoformat(),
             next_check=next_check,
         )
         if not unchanged:
-            row["last_observation"] = self.clean(obs.data)
-        row["last_result"] = "unchanged" if unchanged else "checked"
+            row["last_observation"] = data
+        result = "unchanged" if unchanged else "checked"
+        candidate = None
         if baseline:
             row.update(
                 needs_baseline=False,
                 baseline_at=stamp.isoformat(),
                 baseline_fingerprint=fingerprint(obs.data),
-                last_result="baseline",
             )
-        if self.matched(row, hit, verdict):
-            row["last_result"] = "triggered"
-            row["fires"] += 1
-            row.update(last_evidence=self.clean(evidence), last_fired_at=stamp.isoformat())
-            if row["repeat"] == "once" or row["max_fires"] and row["fires"] >= row["max_fires"]:
-                row.update(status="fired", next_check=None)
-            self.pending(
-                row,
-                "watch.triggered",
-                {
-                    "instructions": row["instructions"],
-                    "notify": row["notify"],
-                    "evidence": row["last_evidence"],
-                    "data": self.clean(obs.data),
-                    "semantic": self.clean(verdict.reason) if verdict else "",
-                },
-            )
-        await self.save(row, receipt, sample_id if not unchanged and not seen else "")
+            result = "baseline"
+        if probe_error:
+            result = "probe_error"
+        if hit and self.cooling(row):
+            result = "cooldown"
+        elif hit and row.get("semantic"):
+            candidate = {"evidence": self.clean(evidence), "data": data, "at": stamp.isoformat()}
+            row["pending_semantic"] = row.get("pending_semantic", 0) + 1
+            result = "pending_semantic"
+        elif hit:
+            self.trigger(row, self.clean(evidence), data)
+            result = "triggered"
+        reason = row["last_probe_error"]
+        if candidate and self.calls_today(row) >= self.cfg.max_l2_calls_per_day:
+            reason = t("watch.budget")
+        self.record(row, result, data, reason)
+        await self.save(
+            row,
+            job["receipt"] if job else "",
+            sample_id if not unchanged else "",
+            done=job,
+            candidate=candidate,
+        )
         await self.deliver(row)
+        if candidate:
+            await self.resolve_semantic(row)
 
     async def update(self, key, changes, ctx, status=None):
         self.owner(ctx)
@@ -681,6 +762,10 @@ class WatchManager:
                         replay_sample=None,
                         last_result=None,
                         last_ok_at=None,
+                        probe_errors=0,
+                        last_probe_error="",
+                        last_probe_ok_at=None,
+                        timeline=[],
                         errors=0,
                         retry_at=0,
                         last_error="",
@@ -696,7 +781,7 @@ class WatchManager:
                 async with self.quota_lock:
                     if previous == "error" and row["status"] in {"active", "paused"}:
                         await self.capacity(ctx)
-                    await self.save(row)
+                    await self.save(row, reset=rebuild)
                 if row["status"] == "active" and row["needs_baseline"] and resample:
                     async with self.slot():
                         await self.sample(row, ctx)
@@ -739,7 +824,6 @@ class WatchManager:
                 and row.get("definition_version", 1) != expected_version
             ):
                 return
-            await self.deliver(row)
             stamp = now()
             if (
                 row["status"] in {"active", "paused", "error"}
@@ -748,53 +832,56 @@ class WatchManager:
             ):
                 row.update(status="expired", next_check=None)
                 await self.save(row)
+            pushing = token is not None or obs is not None
+            if pushing and row["status"] == "active" and self.cfg.enabled:
+                async with self.store.transaction() as db:
+                    await self.storage.push(db, row, obs, request_id)
+                self.wake.set()
+            await self.deliver(row)
             if row["status"] != "active" or not self.cfg.enabled:
                 return self.public(row)
-            if scheduled and (row["next_check"] is None or row["next_check"] > stamp.timestamp()):
-                return
-            if (
-                not scheduled
-                and obs is None
-                and not self.probes.minimum(row["probe"]["type"], row["probe"]["params"])
-            ):
-                raise ValueError("push probe is waiting for input")
             if row.get("retry_at", 0) > stamp.timestamp():
-                if token is not None:
-                    raise ValueError("watch is backing off")
                 return self.public(row)
             async with self.slot():
-                await self.sample(row, self.ctx(row), obs, request_id)
+                if (
+                    scheduled
+                    and row.get("pending_semantic")
+                    and self.calls_today(row) < self.cfg.max_l2_calls_per_day
+                ):
+                    await self.resolve_semantic(row)
+                    return self.public(row)
+                job = None
+                if (scheduled or pushing) and not row.get("needs_baseline"):
+                    job = await self.storage.first(key, "input")
+                if not job and (scheduled or pushing):
+                    if row["next_check"] is None or row["next_check"] > stamp.timestamp():
+                        return self.public(row)
+                elif not job and not row["min_interval"]:
+                    raise ValueError("push probe is waiting for input")
+                await self.sample(row, self.ctx(row), job)
+                if job:
+                    self.wake.set()
             return self.public(row)
 
     async def event(self, data, session):
+        async with self.store.transaction() as db:
+            await self.enqueue(db, data, session)
+
+    async def enqueue(self, db, data, session):
         if not self.cfg.enabled or data.get("source") == "watch":
             return
-        for row in await self.store.with_status("watch", ("active",), limit=-1):
+        for row in await self.storage.subscriptions(db):
             probe = row["probe"]
             if probe["type"] != "event" or (
                 session != row["scope"] if session else row["scope"].startswith("group:")
             ):
                 continue
             if all(data.get(k) == v for k, v in probe["params"].items()):
-                await self.check(
-                    row["id"],
-                    obs=Observation(data=data, default_triggered=True, event_id=data.get("id", "")),
-                    expected_version=row.get("definition_version", 1),
-                )
+                obs = Observation(data=data, default_triggered=True, event_id=data.get("id") or "")
+                await self.storage.push(db, row, obs)
+                self.wake.set()
 
-    def enqueue(self, data, scope):
-        if self.cfg.enabled:
-            self.incoming.put_nowait((data, scope))
-
-    async def consume(self):
-        while True:
-            data, scope = await self.incoming.get()
-            try:
-                await self.event(data, scope)
-            except Exception as exc:
-                await self.store.activity("watch.ingress_failed", self.clean(str(exc)))
-
-    def message(self, event):
+    async def message(self, event):
         data = {
             k: getattr(event, k)
             for k in (
@@ -807,7 +894,7 @@ class WatchManager:
                 "group_id",
             )
         }
-        self.enqueue(
+        await self.event(
             {**data, "source": "message", "kind": "message.received", "id": event.message_id},
             event.session,
         )
@@ -816,13 +903,11 @@ class WatchManager:
         if kind not in self.probes.plugins() or not self.cfg.enabled:
             return
         probe = {"type": kind, "params": params}
-        for row in await self.store.with_status("watch", ("active",), scope=session, limit=-1):
-            if row["probe"] == probe:
-                await self.check(
-                    row["id"],
-                    obs=Observation.model_validate(observation),
-                    expected_version=row.get("definition_version", 1),
-                )
+        async with self.store.transaction() as db:
+            for row in await self.storage.subscriptions(db):
+                if row["scope"] == session and row["probe"] == probe:
+                    await self.storage.push(db, row, Observation.model_validate(observation))
+                    self.wake.set()
 
     async def tick(self):
         if not self.cfg.enabled:
@@ -830,11 +915,22 @@ class WatchManager:
         stamp = now()
         rows = await self.store.query(
             """SELECT id FROM records WHERE kind='watch' AND
-            (json_type(data,'$.pending_hit')='object' OR
+            (json_type(data,'$.pending_hit')='object' OR json_type(data,'$.pending_alert')='object' OR
              (json_extract(data,'$.status') IN ('active','paused','error') AND
-              (julianday(json_extract(data,'$.expires_at'))<=julianday('now') OR
-               json_extract(data,'$.next_check')<=?)))""",
-            (stamp.timestamp(),),
+              julianday(json_extract(data,'$.expires_at'))<=julianday(?)) OR
+             (json_extract(data,'$.status')='active' AND coalesce(json_extract(data,'$.retry_at'),0)<=?
+              AND (json_extract(data,'$.next_check')<=? OR
+                   EXISTS (SELECT 1 FROM watch_jobs WHERE watch_id=records.id AND stage='input') OR
+                   (json_extract(data,'$.pending_semantic')>0 AND
+                    CASE WHEN json_extract(data,'$.l2_calls_today.date')=?
+                    THEN json_extract(data,'$.l2_calls_today.count') ELSE 0 END < ?))))""",
+            (
+                stamp.isoformat(),
+                stamp.timestamp(),
+                stamp.timestamp(),
+                self.budget_day(),
+                self.cfg.max_l2_calls_per_day,
+            ),
         )
 
         async def scheduled(key):
@@ -842,12 +938,24 @@ class WatchManager:
                 await self.check(key, scheduled=True)
             except Exception as exc:
                 await self.store.activity("watch.scheduler_failed", self.clean(str(exc)), key)
+            finally:
+                self.running.pop(key, None)
 
-        async with asyncio.TaskGroup() as group:
-            for row in rows:
-                group.create_task(scheduled(row["id"]))
+        for row in rows:
+            key = row["id"]
+            if key not in self.running:
+                self.running[key] = asyncio.create_task(scheduled(key))
 
     async def run(self):
+        try:
+            await self.schedule()
+        finally:
+            tasks = list(self.running.values())
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def schedule(self):
         cleaned = 0.0
         recover_subscriptions = True
         while True:
@@ -877,9 +985,12 @@ class WatchManager:
                     recover_subscriptions = False
                 await self.tick()
                 if now().timestamp() - cleaned > 86400:
-                    await self.store.execute("""DELETE FROM records WHERE kind='watch_seen' AND
-                        NOT EXISTS (SELECT 1 FROM records AS w WHERE w.kind='watch' AND w.id=records.scope
-                         AND json_extract(w.data,'$.status') IN ('active','paused','error'))""")
+                    await self.store.execute(
+                        """DELETE FROM records WHERE kind='watch_seen' AND
+                        (created<? OR NOT EXISTS (SELECT 1 FROM records AS w WHERE w.kind='watch' AND w.id=records.scope
+                         AND json_extract(w.data,'$.status') IN ('active','paused','error')))""",
+                        (now().timestamp() - 30 * 86400,),
+                    )
                     cleaned = now().timestamp()
             except Exception as exc:
                 await self.store.activity("watch.scheduler_failed", self.clean(str(exc)))

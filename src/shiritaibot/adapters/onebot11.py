@@ -703,7 +703,7 @@ class AdapterHub:
             is_owner=owner, is_wake=not group or wake or direct_command, segments=parts, raw=incoming.raw,
         )
         if observer := getattr(self.hooks, "watch_message", None):
-            observer(event)
+            await observer(event)
         if group and not (wake or direct_command):
             if text.startswith("/") or (self.hooks is not None and await self.hooks.dispatch(event)):
                 return
@@ -972,7 +972,7 @@ class AdapterHub:
             )
 
         if observer := getattr(self.hooks, "watch_message", None):
-            observer(message(not group or bool(mentioned or keyword)))
+            await observer(message(not group or bool(mentioned or keyword)))
         approver = (
             thread_context(Context(channel, user, owner=user == cfg.owner_id, dm_friend=friend), identity)
             if identity else None

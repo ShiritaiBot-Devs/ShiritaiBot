@@ -60,9 +60,10 @@ def register_watch_routes(api, runtime, protected):
             raise HTTPException(403) from None
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
-        if result and result["errors"]:
-            raise HTTPException(503)
-        return {"accepted": bool(result and result["status"] in {"active", "fired"})}
+        return {
+            "accepted": bool(result and result["status"] in {"active", "fired"}),
+            "pending_semantic": result.get("pending_semantic", 0) if result else 0,
+        }
 
     @api.post("/api/watch/{key}/{action}", dependencies=protected)
     async def action(key: str, action: str):

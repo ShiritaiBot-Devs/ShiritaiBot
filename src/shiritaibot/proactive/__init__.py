@@ -280,7 +280,7 @@ class ProactiveEngine:
         self.interaction_lock = asyncio.Lock()
         self.runtime: RuntimePort | None = None
         # Long-term memory reads each handled event afterwards (memory/extract.py).
-        self.watch_observer: Callable[[dict, str], None] | None = None
+        self.watch_observer: Callable[[Any, dict, str], Awaitable[None]] | None = None
         self.memory_sink: Callable[[dict], Awaitable[None]] | None = None
         self.channels: dict[str, list[Callable[[str, str], Awaitable[None]]]] = {}
         # shiritaibot.plugin.core.hooks.HookBus: on_proactive_event / _judged / _done.
@@ -306,6 +306,13 @@ class ProactiveEngine:
             else {}
         )
         key = fingerprint([event.source, event.dedup_key])
+
+        async def observe(db):
+            if self.watch_observer and event.source != "watch":
+                await self.watch_observer(
+                    db, event.model_dump(mode="json"), routine_session or event.payload.get("session", "")
+                )
+
         if await self.store.insert(
             "event",
             key,
@@ -315,13 +322,12 @@ class ProactiveEngine:
                 "received_at": now().isoformat(),
                 **origin,
             },
+            on_insert=observe,
         ):
             event_log(key).log(
                 Text("proactive.log.received", brief=brief(event.title, 80), source=event.source, kind=event.kind, urgency=event.urgency)
             )
             self.wake.set()
-            if self.watch_observer and event.source != "watch":
-                self.watch_observer(event.model_dump(mode="json"), routine_session or event.payload.get("session", ""))
         else:
             event_log(key).debug(Text("proactive.log.duplicate", brief=brief(event.title, 60)))
         return key
@@ -504,8 +510,11 @@ class ProactiveEngine:
                 else prompt_text("TRIAGE_SUBAGENT_DONE"),
             )
         elif watch:
+            reason = t("watch.triggered")
+            if event.kind == "watch.failed":
+                reason = event.payload.get("instructions") or t("watch.failed")
             decision = Decision(importance=4 if always else 3, decision="notify", message=event.title,
-                                reason=t("watch.failed" if event.kind == "watch.failed" else "watch.triggered"))
+                                reason=reason)
         elif scheduled:
             # Scheduled instructions skip the classifier; reminders bypass quiet hours.
             decision = Decision(

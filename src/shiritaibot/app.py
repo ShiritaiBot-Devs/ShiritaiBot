@@ -191,7 +191,6 @@ class Application:
             asyncio.create_task(self.runtime.goals.watch()),
             asyncio.create_task(self.routine.run()),
             asyncio.create_task(self.watch.run()),
-            asyncio.create_task(self.watch.consume()),
             asyncio.create_task(self.proactive.run()),
             asyncio.create_task(self.short_term.run()),
             asyncio.create_task(self.memory.run()),

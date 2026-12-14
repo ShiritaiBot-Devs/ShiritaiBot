@@ -205,11 +205,18 @@ export function WatchCard({
         )}
         <span className="watch-meta-item">
           <Clock size={12} aria-hidden="true" />
-          {row.last_ok_at
-            ? t("summary.lastOk", { time: formatDateTime(row.last_ok_at) })
+          {row.last_checked_at
+            ? t("summary.lastChecked", {
+                time: formatDateTime(row.last_checked_at),
+              })
             : t("summary.neverChecked")}
           {checkStatusText ? ` · ${checkStatusText}` : ""}
         </span>
+        {!!row.pending_semantic && (
+          <StatusDot tone="warning">
+            {t("summary.pending", { count: row.pending_semantic })}
+          </StatusDot>
+        )}
         <span className="watch-meta-item">
           <Zap size={12} aria-hidden="true" />
           {t("summary.fires", { count: row.fires })}
@@ -219,7 +226,18 @@ export function WatchCard({
         </span>
       </div>
 
-      {row.last_error && (
+      {!!row.probe_errors && (
+        <div className="watch-error-banner" role="alert">
+          <AlertTriangle size={14} aria-hidden="true" />
+          <span>
+            {t("summary.probeErrors", {
+              count: row.probe_errors,
+              error: row.last_probe_error,
+            })}
+          </span>
+        </div>
+      )}
+      {row.last_error && row.last_error !== row.last_probe_error && (
         <div className="watch-error-banner" role="alert">
           <AlertTriangle size={14} aria-hidden="true" />
           <span>{row.last_error}</span>
@@ -335,6 +353,15 @@ export function WatchCard({
               </div>
             )}
 
+            <div>
+              <dt>{t("details.lastProbeOk")}</dt>
+              <dd>{formatDateTime(row.last_probe_ok_at)}</dd>
+            </div>
+            <div>
+              <dt>{t("details.lastOk")}</dt>
+              <dd>{formatDateTime(row.last_ok_at)}</dd>
+            </div>
+
             {row.baseline_at && (
               <div>
                 <dt>{t("details.baselineAt")}</dt>
@@ -376,6 +403,28 @@ export function WatchCard({
                 <code className="watch-id">{row.id}</code>
               </dd>
             </div>
+            {!!row.timeline?.length && (
+              <div className="watch-kv-wide">
+                <dt>{t("details.timeline")}</dt>
+                <dd>
+                  <ol className="watch-timeline">
+                    {row.timeline.map((entry, index) => (
+                      <li key={`${entry.at}:${index}`}>
+                        <time dateTime={entry.at}>
+                          {formatDateTime(entry.at)}
+                        </time>
+                        {" · "}
+                        {t(`checkResult.${entry.result}`)}
+                        {entry.sampled_at &&
+                          ` · ${t("details.sampledAt", { time: formatDateTime(entry.sampled_at) })}`}
+                        {entry.reason && ` · ${entry.reason}`}
+                        {entry.sample && <code>{entry.sample}</code>}
+                      </li>
+                    ))}
+                  </ol>
+                </dd>
+              </div>
+            )}
           </dl>
         </div>
       </Collapse>

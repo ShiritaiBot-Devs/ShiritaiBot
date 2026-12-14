@@ -97,6 +97,18 @@ export interface WatchSemantic {
   min_confidence: number;
 }
 
+type WatchResult =
+  | "baseline"
+  | "unchanged"
+  | "checked"
+  | "triggered"
+  | "pending_semantic"
+  | "semantic_rejected"
+  | "cooldown"
+  | "probe_error"
+  | "rule_error"
+  | "semantic_error";
+
 export interface WatchRecord {
   id: string;
   title: string;
@@ -123,7 +135,18 @@ export interface WatchRecord {
   last_fired_at: string | null;
   next_check?: number | null;
   needs_baseline?: boolean;
-  last_result?: "baseline" | "unchanged" | "checked" | "triggered" | null;
+  last_result?: WatchResult | null;
+  pending_semantic?: number;
+  probe_errors?: number;
+  last_probe_error?: string;
+  last_probe_ok_at?: string | null;
+  timeline?: {
+    at: string;
+    sampled_at?: string;
+    result: WatchResult;
+    sample: string;
+    reason: string;
+  }[];
   last_error: string;
   errors?: number;
   fires: number;

@@ -4,6 +4,7 @@
   "grantInvalid": "The read-only tool grant changed. Authorize it again.",
   "triggered": "Watch condition matched.",
   "failed": "The watch stopped after repeated errors. Report the reason.",
+  "probeFailed": "The probe failed repeatedly. Tell the user the target's status is unknown and the watch is still retrying.",
   "budget": "Daily semantic check budget exhausted.",
   "toolResultLimit": "Tool output exceeds 1 MiB. Narrow the query.",
   "tools": {
@@ -11,7 +12,7 @@
     "lint": "Check watch script syntax and allowed operations without executing it. Returns diagnostics with line and column.",
     "test": "Test check(data,state) live or replay with data. Set use_last_observation to replay the previous live sample, or supply a watch id to replay its stored sample. Pass state to override the previous input state.",
     "create": "Report to this session when an external condition matches. Run watch_test first. Use routine_create for time-only reminders.",
-    "list": "List this session’s watches and their last successful checks.",
+    "list": "List this session’s watches, probe health, pending semantic counts and ten most recent check entries.",
     "update": "Edit, pause or resume a watch. Command changes require fresh approval unless full access is active.",
     "delete": "Cancel a watch in this session."
   }

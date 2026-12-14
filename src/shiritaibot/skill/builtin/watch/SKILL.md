@@ -16,6 +16,8 @@ license: AGPL-3.0-or-later
 
 HTTP 探针可在 `params` 里设置 `"allow_hosts":["www.nmc.cn"]`，允许此域名解析到 Clash 的 `198.18.0.0/15` 或 `2001:2::/48` 网段。命令探针支持原有 `command` 或直接传 `argv`，例如 `["powershell","-NoProfile","-ExecutionPolicy","Bypass","-File","probe.ps1"]`。加 `"parse":"json"` 后可从 `data["json"]` 读取最多 256 KiB 的 UTF-8 JSON，stdout 和 stderr 的文本预览各保留 16 KiB。
 
+排查未通知时，用 `watch_list` 查看最近十条 `timeline`。`pending_semantic` 是排队等待语义核验的样本数，预算恢复后按顺序补判，不代表未命中。`probe_errors` 和 `last_probe_error` 表示采集失败，即使脚本正常返回也不能据此认定目标正常。推送在退避期间排队；有 ID 的事件按监听去重 30 天。取消、到期或重建规则会清空待处理队列。
+
 <!-- watch-sandbox:begin -->
 
 - 内置函数 — `abs`, `all`, `any`, `bool`, `dict`, `enumerate`, `float`, `int`, `len`, `list`, `max`, `min`, `range`, `round`, `set`, `sorted`, `str`, `sum`, `tuple`, `zip`

@@ -220,6 +220,22 @@
   color: var(--danger);
 }
 
+.watch-timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.watch-timeline li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.watch-timeline code {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 @container (max-width: 590px) {
   .watch-kv-grid {
     grid-template-columns: minmax(0, 1fr);

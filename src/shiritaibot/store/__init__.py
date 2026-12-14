@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -151,14 +152,26 @@ class Store:
         self.bus.emit({"kind": kind, "id": key})
         return body
 
-    async def insert(self, kind: str, key: str, data: dict, scope: str = "") -> bool:
+    @asynccontextmanager
+    async def transaction(self):
+        async with self.lock:
+            try:
+                yield self.db
+                await self.db.commit()
+            except BaseException:
+                await self.db.rollback()
+                raise
+
+    async def insert(self, kind: str, key: str, data: dict, scope: str = "", *, on_insert=None) -> bool:
         stamp = now().timestamp()
-        return bool(
-            await self.execute(
+        async with self.transaction() as db:
+            result = await db.execute(
                 "INSERT OR IGNORE INTO records VALUES(?,?,?,?,?,?)",
                 (kind, key, scope, canonical({**data, "id": key, "scope": scope}), stamp, stamp),
             )
-        )
+            if result.rowcount and on_insert:
+                await on_insert(db)
+            return bool(result.rowcount)
 
     async def get(self, kind: str, key: str) -> dict | None:
         rows = await self.query("SELECT data FROM records WHERE kind=? AND id=?", (kind, key))

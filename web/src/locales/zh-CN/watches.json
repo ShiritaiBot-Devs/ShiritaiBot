@@ -35,6 +35,12 @@
     "baseline": "已建立基线",
     "unchanged": "数据未变化",
     "checked": "已检查，未触发",
+    "pending_semantic": "等待语义核验",
+    "semantic_rejected": "语义核验未通过",
+    "cooldown": "冷却期内，未触发",
+    "probe_error": "采集失败",
+    "rule_error": "规则执行失败",
+    "semantic_error": "语义核验失败",
     "triggered": "已触发"
   },
   "waitingBaseline": "等待建立基线",
@@ -61,7 +67,9 @@
     "background": "后台任务"
   },
   "summary": {
-    "lastOk": "最近检查 {time}",
+    "lastChecked": "最近检查 {time}",
+    "pending_other": "{count} 条待核验",
+    "probeErrors_other": "探针连续采集失败 {count} 次：{error}",
     "neverChecked": "尚未检查",
     "fires_other": "触发 {count} 次",
     "lastFired": "最近触发 {time}"
@@ -100,6 +108,9 @@
     "script": "过滤脚本",
     "lastChecked": "最近检查",
     "lastOk": "最近成功检查",
+    "lastProbeOk": "最近成功采集",
+    "timeline": "最近检查记录",
+    "sampledAt": "采样于 {time}",
     "nextCheck": "下次检查",
     "baselineAt": "基线建立时间",
     "lastFired": "最近触发",
