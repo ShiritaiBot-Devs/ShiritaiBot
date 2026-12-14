@@ -277,9 +277,6 @@
       "placeholder2": "输入机器人密钥",
       "placeholder3": "输入应用密钥"
     },
-    "qq_sandbox": {
-      "label": "使用沙盒 API"
-    },
     "owner_id": {
       "label": "主人 OpenID",
       "help": "填写此 App 下的单聊 OpenID。",

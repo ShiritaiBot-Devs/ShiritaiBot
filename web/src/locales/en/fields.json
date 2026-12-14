@@ -277,9 +277,6 @@
       "placeholder2": "Enter the bot secret",
       "placeholder3": "Enter the app secret"
     },
-    "qq_sandbox": {
-      "label": "Use the sandbox API"
-    },
     "owner_id": {
       "label": "Owner OpenID",
       "help": "Your one-on-one chat OpenID under this App.",

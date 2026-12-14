@@ -4,7 +4,7 @@
 
 In the WebUI, open **Settings → Connections → Add → Official QQ bot**. Open QQ's setup page and scan the QR code in the QQ mobile app. Paste `AppID:AppSecret` into the App Secret field, or fill in each field separately. Enable the connection and save to see its status. Each App ID supports one enabled adapter.
 
-New adapters default to WebSocket and need outbound access to the QQ API and Gateway. Set `qq_sandbox = true` for the sandbox. Existing configurations use Webhook until switched in Connections. For Webhook, configure the public HTTPS callback at the QQ Open Platform, forward it through your reverse proxy, and include the domain in `--allowed-host`. For instance ID `qq-official`, the callback path is `/api/adapters/qq-official/qq-official/callback`. If QQ requires an API IP allowlist, enter the instance's outgoing IP.
+New adapters default to WebSocket and need outbound access to the QQ API and Gateway. The QQ Open Platform no longer has sandbox groups, so `qq_sandbox` is always off for this channel; test with an admin account instead. Existing configurations use Webhook until switched in Connections. For Webhook, configure the public HTTPS callback at the QQ Open Platform, forward it through your reverse proxy, and include the domain in `--allowed-host`. For instance ID `qq-official`, the callback path is `/api/adapters/qq-official/qq-official/callback`. If QQ requires an API IP allowlist, enter the instance's outgoing IP.
 
 Send `/id` in a private chat, or mention the bot with `/id` in a group, to see the sender and chat OpenIDs. Set `owner_id` in Connections to the owner's private OpenID. Private users and group members have separate OpenIDs.
 

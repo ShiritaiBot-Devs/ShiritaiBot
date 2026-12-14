@@ -321,11 +321,8 @@ export function adapterFields(
         options: ["websocket", "webhook"],
         optionLabels: { websocket: "WebSocket", webhook: "Webhook" },
       },
-      {
-        key: "qq_sandbox",
-        label: "fields:adapter.qq_sandbox.label",
-        kind: "boolean",
-      },
+      // qq_sandbox stays in AdapterConfig for older configs, but the backend
+      // forces it off for qq_official, so the switch is not shown.
       {
         key: "owner_id",
         label: "fields:adapter.owner_id.label",

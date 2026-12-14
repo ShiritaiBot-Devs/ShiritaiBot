@@ -4,7 +4,7 @@
 
 在 WebUI 打开 **设置 → 协议连接 → 添加 → QQ 官方机器人**。打开 QQ 官方扫码创建页，在手机 QQ 扫码创建机器人，把凭据分别填入 App ID 和 App Secret，也可以把 `AppID:AppSecret` 粘贴到 App Secret 字段。启用并保存后，WebUI 会显示连接状态。同一 App ID 只能启用一个实例。
 
-新配置默认使用 WebSocket，本机只需能访问 QQ API 和 Gateway。沙箱可设置 `qq_sandbox = true`。已有配置沿用 Webhook，可在协议连接中切换。若使用 Webhook，在开放平台配置公网 HTTPS 回调，并通过反向代理转发，启动时用 `--allowed-host` 允许该域名。例如实例 ID 为 `qq-official` 时，回调路径是 `/api/adapters/qq-official/qq-official/callback`。平台要求 API IP 白名单时填写实例的出口 IP。
+新配置默认使用 WebSocket，本机只需能访问 QQ API 和 Gateway。新版开放平台已取消沙箱群，官方通道会强制关闭 `qq_sandbox`，管理员账号可直接测试。已有配置沿用 Webhook，可在协议连接中切换。若使用 Webhook，在开放平台配置公网 HTTPS 回调，并通过反向代理转发，启动时用 `--allowed-host` 允许该域名。例如实例 ID 为 `qq-official` 时，回调路径是 `/api/adapters/qq-official/qq-official/callback`。平台要求 API IP 白名单时填写实例的出口 IP。
 
 在 QQ 单聊发送 `/id`，或在群里 @ 机器人后发送 `/id`，即可查看当前发送者和会话的 OpenID。将主人单聊 OpenID 填入通道连接中的 `owner_id`。单聊用户和各群成员的 OpenID 分开使用。
 
