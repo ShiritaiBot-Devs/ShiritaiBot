@@ -4,6 +4,7 @@
   "list": "Watch list",
   "loading": "Loading watches…",
   "loadFailed": "Couldn't load watches: {error}",
+  "copyFailed": "Couldn't copy. Select the link and copy it instead.",
   "refresh": "Refresh",
   "empty": "No watches yet. Ask the assistant in chat to set up a watch for you.",
   "emptyFiltered": "No watches match the current filter.",

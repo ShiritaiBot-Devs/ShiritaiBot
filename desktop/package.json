@@ -11,6 +11,7 @@
     "dev": "node dev.cjs",
     "prepare:app": "npm --prefix ../web run build && node stage.mjs",
     "start": "electron .",
+    "test:copy": "electron tests/copy-text.test.cjs",
     "pack": "npm run prepare:app && electron-builder --dir --publish never",
     "dist": "npm run prepare:app && electron-builder --publish never"
   },

@@ -23,6 +23,8 @@ import { formatDateTime } from "../../lib/utils";
 import { Collapse } from "../../ui/Collapse";
 import { IconButton } from "../../ui/workspace";
 import { StatusDot } from "../../ui/primitives";
+import { useNotice } from "../../hooks/useNotice";
+import { copyText } from "../../lib/clipboard";
 import {
   formatNotification,
   formatPolicy,
@@ -71,6 +73,7 @@ export function WatchCard({
   onDismissWebhook,
 }: WatchCardProps) {
   const { t } = useTranslation("watches");
+  const { fail } = useNotice();
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -97,11 +100,11 @@ export function WatchCard({
   async function copyUrl() {
     if (!webhookUrl) return;
     try {
-      await navigator.clipboard.writeText(webhookUrl);
+      await copyText(webhookUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      /* Clipboard may be unavailable in non-HTTPS contexts. */
+      fail(t("copyFailed"));
     }
   }
 

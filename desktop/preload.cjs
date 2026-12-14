@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld("shiritaiDesktop", {
   savePreference: (key, value) => ipcRenderer.invoke("desktop:save-preferences", key, value),
   selectFolder: (current) => ipcRenderer.invoke("desktop:folder", "workspace", current),
   selectDataFolder: (current) => ipcRenderer.invoke("desktop:folder", "data", current),
+  copyText: (text) => ipcRenderer.invoke("desktop:copy-text", text),
   onStartupProgress: (listener) => {
     ipcRenderer.on("desktop:startup-progress", (_event, stage, indexHost) => listener(stage, indexHost));
   },
