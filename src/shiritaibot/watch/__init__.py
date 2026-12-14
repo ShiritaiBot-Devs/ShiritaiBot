@@ -215,6 +215,7 @@ class WatchManager:
             "needs_baseline": bool(minimum),
             "baseline_at": None,
             "state": {},
+            "state_size": 0,
             "cursor": "",
             "last_checked_at": None,
             "last_ok_at": None,
@@ -630,6 +631,15 @@ class WatchManager:
         try:
             ctx = self.probes.access.context(ctx, sampling=True)
             baseline = row["needs_baseline"]
+            state = row["state"]
+            if not state and row.get("state_size") and not baseline:
+                # 记录过非空状态却读到空状态：说明 state 在持久化/加载链路里丢了。
+                # 此时整份快照都会被当成“新增”，只能重建基线，绝不能逐条触发。
+                # 需要在读取快照之前就切到基线路径（清空 cursor 全量重取），
+                # 否则本轮若命中 304/unchanged 就不会重放脚本，state 会一直空下去。
+                row["state_reset_at"] = stamp.isoformat()
+                row["needs_baseline"] = True
+                baseline = True
             incoming = self.storage.decode(job) if job else None
             obs = (
                 Observation.model_validate(incoming)
@@ -645,7 +655,6 @@ class WatchManager:
             sample_id = sample_receipt(row, obs)
             seen = bool(sample_id and await self.store.get("watch_seen", sample_id) is not None)
             unchanged = obs.unchanged or (seen and not baseline)
-            state = row["state"]
             evidence = None
             hit = False
             if not unchanged:
@@ -663,6 +672,9 @@ class WatchManager:
             return
         row.update(
             state=state,
+            # 空 state 记 0，让“state_size 非 0”严格等价于“曾有过非空 state”；
+            # 否则不使用 state 的脚本（canonical({}) 长度为 2）会被误判为 state 丢失。
+            state_size=len(canonical(state)) if state else 0,
             cursor=row["cursor"] if probe_error else obs.cursor,
             errors=0,
             last_error="",
@@ -757,6 +769,7 @@ class WatchManager:
                         baseline_at=None,
                         baseline_fingerprint=None,
                         state={},
+                        state_size=0,
                         cursor="",
                         last_observation=None,
                         replay_sample=None,
