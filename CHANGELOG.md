@@ -2,7 +2,7 @@
 
 本文件记录 ShiritaiBot 的重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/)，版本号遵循语义化版本。
 
-## 未发布
+## 0.7.0 - 2026-12-14
 
 ### 新增
 
