@@ -80,6 +80,7 @@
     "args": "参数",
     "noArgs": "无参数",
     "calls": "工具调用",
+    "count": "调用了 {count} 个工具",
     "groups": {
       "workspace": "工作区与命令",
       "lookup": "搜索与查询",

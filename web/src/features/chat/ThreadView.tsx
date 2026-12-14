@@ -102,7 +102,20 @@ export function ThreadView({
             el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         }}
       >
-        <div className="thread-messages" ref={stream}>
+        <div
+          className="thread-messages"
+          ref={stream}
+          onClickCapture={(event) => {
+            // Keep the disclosure in view as the expanded history grows.
+            if (
+              event.target instanceof Element &&
+              event.target.closest(
+                '.thread-timeline button[aria-expanded="false"]',
+              )
+            )
+              follow.current = false;
+          }}
+        >
           {loadError && (
             <p role="alert">
               {t("workspace.webChatsFailed", { error: loadError })}

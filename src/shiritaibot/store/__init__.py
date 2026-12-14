@@ -383,7 +383,7 @@ class Store:
         )
         messages, finished = [], set()
         for row in rows:
-            message = {**json.loads(row["data"]), "_seq": row["seq"]}
+            message = {**json.loads(row["data"]), "_seq": row["seq"], "_turn_id": row["turn"]}
             if row["diff"]:
                 message["_file_diffs"] = json.loads(row["diff"])["files"]
             if (

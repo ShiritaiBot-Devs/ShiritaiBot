@@ -80,6 +80,7 @@
     "args": "Arguments",
     "noArgs": "No arguments",
     "calls": "Tool calls",
+    "count": "Called {count} tools",
     "groups": {
       "workspace": "Workspace and commands",
       "lookup": "Search and lookup",

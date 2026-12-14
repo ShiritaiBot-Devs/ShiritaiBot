@@ -7,7 +7,7 @@ export interface ToolItem {
 
 export type TimelineEntry =
   | { kind: "user"; message: HistoryMessage }
-  | { kind: "assistant"; message: HistoryMessage }
+  | { kind: "assistant"; message: HistoryMessage; steps?: TimelineEntry[] }
   | { kind: "tools"; items: ToolItem[]; seq?: number };
 
 function displayedCall(call: ToolCall): ToolCall {
@@ -30,21 +30,35 @@ function displayedCall(call: ToolCall): ToolCall {
 
 export function buildTimeline(history: HistoryMessage[]): TimelineEntry[] {
   const entries: TimelineEntry[] = [];
+  let turn: string | undefined;
+  let start = 0;
   for (const message of history) {
+    if (message._turn_id !== turn) {
+      turn = message._turn_id;
+      start = entries.length;
+    }
     if (message.role === "user") {
       entries.push({ kind: "user", message });
+      start = entries.length;
       continue;
     }
+    const last = entries.length > start ? entries.at(-1) : undefined;
     if (message.role === "assistant") {
       if (message.content?.trim()) {
-        entries.push({ kind: "assistant", message });
+        // A cancelled turn may have elapsed time on a tool request, with no final reply.
+        const final =
+          message._elapsed_seconds !== undefined && !message.tool_calls?.length;
+        const steps =
+          final && !message._help_image ? entries.splice(start) : undefined;
+        entries.push({ kind: "assistant", message, steps });
+        if (message._elapsed_seconds !== undefined || message._help_image)
+          start = entries.length;
       }
       if (!message.tool_calls?.length) continue;
       const items = message.tool_calls.map((call) => ({
         call: displayedCall(call),
       }));
-      const last = entries[entries.length - 1];
-      if (last?.kind === "tools") {
+      if (last?.kind === "tools" && !message.content?.trim()) {
         last.items.push(...items);
       } else {
         entries.push({ kind: "tools", items, seq: message._seq });
@@ -52,7 +66,6 @@ export function buildTimeline(history: HistoryMessage[]): TimelineEntry[] {
       continue;
     }
     if (message.role === "tool") {
-      const last = entries[entries.length - 1];
       if (last?.kind !== "tools" || !message.tool_call_id) continue;
       const item = last.items.find(
         (candidate) =>

@@ -1112,6 +1112,7 @@ export interface HistoryMessage {
   _original_content?: string;
   _client_ids?: string[];
   _elapsed_seconds?: number;
+  _turn_id?: string;
   _turn_status?: string;
   role: "user" | "assistant" | "tool";
   content?: string;
