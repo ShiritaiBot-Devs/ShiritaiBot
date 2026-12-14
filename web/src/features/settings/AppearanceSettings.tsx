@@ -1,44 +1,182 @@
-import { Monitor, Moon, Sun } from "lucide-react";
+import { AppearanceMenu, ColorField, Row } from "./AppearanceControls";
+import { CodeAppearance } from "./CodeAppearance";
+import { Monitor, Moon, RotateCcw, Sun } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { Theme } from "../../hooks/useAppearance";
-export function AppearanceSettings({
-  theme,
-  onTheme,
+import { useWorkspaceAppearance } from "../../providers/ThemeProvider";
+import {
+  fonts,
+  palette,
+  presets,
+  readable,
+  type Appearance,
+  type Scheme,
+  type Style,
+} from "../../lib/appearance";
+import "./appearance.css";
+
+const modes = [
+  { value: "system", Icon: Monitor },
+  { value: "light", Icon: Sun },
+  { value: "dark", Icon: Moon },
+] as const;
+
+function Preview({
+  scheme,
+  appearance,
 }: {
-  theme: Theme;
-  onTheme: (v: Theme) => void;
+  scheme: Scheme;
+  appearance: Appearance;
 }) {
-  const { t } = useTranslation("shell");
+  const { background, foreground, accent } = palette(
+    scheme,
+    appearance[scheme],
+  );
   return (
-    <div className="settings-stack">
-      <section className="settings-group">
-        <h2>{t("workspace.colorMode")}</h2>
-        <div className="setting-options">
-          {(
-            [
-              { value: "system", Icon: Monitor },
-              { value: "light", Icon: Sun },
-              { value: "dark", Icon: Moon },
-            ] as const
-          ).map(({ value, Icon }) => (
-            <button
-              type="button"
-              key={value}
-              aria-pressed={theme === value}
-              onClick={() => onTheme(value)}
+    <span
+      className="appearance-window"
+      style={{ background, color: foreground }}
+    >
+      <span>
+        <img src="/icon.png" alt="" />
+      </span>
+      <i style={{ background: accent }} />
+      <i />
+      <i />
+      <b style={{ color: accent }} />
+    </span>
+  );
+}
+
+const swatches = {
+  light: ["#4d6bfe", "#7952cb", "#c03d7b", "#c75923", "#087864"],
+  dark: ["#5b7bff", "#b09af8", "#f280b1", "#ff9e63", "#5fd5b7"],
+};
+
+export function AppearanceSettings() {
+  const { t } = useTranslation("shell");
+  const { prefs, change, appearance, scheme, setStyle } =
+    useWorkspaceAppearance();
+  const style = appearance[scheme];
+  const colors = palette(scheme, style);
+  const defaults = presets.shiritai[scheme];
+  const isDefault =
+    style.preset === "shiritai" &&
+    (Object.keys(defaults) as (keyof typeof defaults)[]).every(
+      (key) => colors[key] === defaults[key],
+    );
+
+  return (
+    <>
+      <section className="appearance-settings">
+        <header>
+          <h3>{t("style.title")}</h3>
+          <button
+            type="button"
+            disabled={isDefault}
+            onClick={() => void setStyle({ preset: "shiritai" })}
+          >
+            <RotateCcw size={14} />
+            {t("style.reset")}
+          </button>
+        </header>
+        <Row
+          label={t("workspace.colorMode")}
+          hint={t("style.modeHint", { mode: t(`workspace.${scheme}`) })}
+        >
+          <div
+            className="appearance-modes"
+            role="group"
+            aria-label={t("workspace.colorMode")}
+          >
+            {modes.map(({ value, Icon }) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={value === prefs?.theme}
+                onClick={() => void change("theme", value)}
+              >
+                <span className="appearance-preview" aria-hidden>
+                  {value !== "dark" && (
+                    <Preview scheme="light" appearance={appearance} />
+                  )}
+                  {value !== "light" && (
+                    <Preview scheme="dark" appearance={appearance} />
+                  )}
+                </span>
+                <span>
+                  <Icon size={13} />
+                  {t(`workspace.${value}`)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </Row>
+        <Row label={t("style.preset")} hint={t("style.presetHint")}>
+          <AppearanceMenu
+            label={t("style.preset")}
+            value={style.preset}
+            options={(Object.keys(presets) as Style["preset"][]).map((key) => ({
+              value: key,
+              label: t(`style.presets.${key}`),
+            }))}
+            onChange={(preset) => void setStyle({ preset })}
+          >
+            <span
+              aria-hidden
+              style={{ color: colors.accent, background: colors.background }}
             >
-              <span aria-hidden className={"theme-preview theme-" + value}>
-                <i />
-                <b />
-              </span>
-              <span>
-                <Icon size={15} />
-                {t(`workspace.${value}`)}
-              </span>
-            </button>
-          ))}
-        </div>
+              Aa
+            </span>
+          </AppearanceMenu>
+        </Row>
+        {(["accent", "background", "foreground"] as const).map((name) => (
+          <Row
+            key={name}
+            label={t(`style.${name}`)}
+            hint={t(`style.${name}Hint`)}
+          >
+            <div className="appearance-pickers">
+              {name === "accent" && (
+                <div className="appearance-swatches">
+                  {swatches[scheme].map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      aria-label={hex.toUpperCase()}
+                      aria-pressed={colors.accent === hex}
+                      onClick={() => void setStyle({ ...style, accent: hex })}
+                    >
+                      <span style={{ background: hex }} />
+                    </button>
+                  ))}
+                </div>
+              )}
+              <ColorField
+                key={scheme + style.preset}
+                label={t(`style.${name}`)}
+                color={colors[name]}
+                valid={(hex) => readable({ ...colors, [name]: hex })}
+                onChange={(hex) => void setStyle({ ...style, [name]: hex })}
+              />
+            </div>
+          </Row>
+        ))}
+        <Row label={t("style.font")} hint={t("style.fontHint")}>
+          <AppearanceMenu
+            label={t("style.font")}
+            value={colors.font}
+            options={(Object.keys(fonts) as (keyof typeof fonts)[]).map(
+              (key) => ({
+                value: key,
+                label: t(`style.fonts.${key}`),
+                fontFamily: fonts[key],
+              }),
+            )}
+            onChange={(font) => void setStyle({ ...style, font })}
+          />
+        </Row>
       </section>
-    </div>
+      <CodeAppearance />
+    </>
   );
 }

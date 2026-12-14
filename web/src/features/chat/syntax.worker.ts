@@ -1,8 +1,7 @@
 import { createHighlighterCore } from "@shikijs/core";
 import { createJavaScriptRegexEngine } from "@shikijs/engine-javascript";
 import { transformerColorizedBrackets } from "@shikijs/colorized-brackets";
-import light from "@shikijs/themes/light-plus";
-import dark from "@shikijs/themes/dark-plus";
+import type { CodeThemeId } from "../../lib/codeThemes";
 import type { SyntaxLanguage } from "./syntaxLanguages";
 
 const grammars = {
@@ -33,8 +32,58 @@ const grammars = {
   xml: () => import("@shikijs/langs/xml"),
 } satisfies Record<SyntaxLanguage, () => Promise<unknown>>;
 
+const themes = {
+  "light-plus": () => import("@shikijs/themes/light-plus"),
+  "dark-plus": () => import("@shikijs/themes/dark-plus"),
+  "github-light": () => import("@shikijs/themes/github-light"),
+  "github-dark": () => import("@shikijs/themes/github-dark"),
+  "tokyo-night": () => import("@shikijs/themes/tokyo-night"),
+  dracula: () => import("@shikijs/themes/dracula"),
+  "one-dark-pro": () => import("@shikijs/themes/one-dark-pro"),
+};
+
+// CSS variables let an edited palette recolor existing tokens without registering
+// another theme or sending the source back through the worker.
+function paletteTheme(name: string, accessible: boolean) {
+  return {
+    name,
+    fg: "var(--code-foreground)",
+    bg: "var(--code-background)",
+    tokenColors: [
+      {
+        scope: ["keyword", "storage", "constant.language", "entity.name.tag"],
+        settings: {
+          foreground: "var(--code-keyword)",
+          fontStyle: accessible ? "bold" : "",
+        },
+      },
+      {
+        scope: ["string", "markup.inline.raw"],
+        settings: { foreground: "var(--code-string)" },
+      },
+      {
+        scope: ["comment", "punctuation.definition.comment"],
+        settings: { foreground: "var(--code-comment)", fontStyle: "italic" },
+      },
+      {
+        scope: "constant.numeric",
+        settings: { foreground: "var(--code-number)" },
+      },
+      {
+        scope: [
+          "entity.name.function",
+          "support.function",
+          "variable.function",
+          "entity.name.type",
+        ],
+        settings: { foreground: "var(--code-function)" },
+      },
+    ],
+  };
+}
+
 const highlighter = createHighlighterCore({
-  themes: [light, dark],
+  themes: [paletteTheme("palette", false), paletteTheme("accessible", true)],
   langs: [],
   engine: createJavaScriptRegexEngine({ forgiving: true }),
 });
@@ -43,24 +92,33 @@ export type HighlightRequest = {
   id: number;
   language: SyntaxLanguage;
   source: string;
+  theme: CodeThemeId;
 };
 export type HighlightReply = { id: number; html: string | null };
 
 self.onmessage = async ({
-  data: { id, language, source },
+  data: { id, language, source, theme },
 }: MessageEvent<HighlightRequest>) => {
   let html: string | null = null;
   try {
     const syntax = await highlighter;
+    const name =
+      theme === "accessible-dark" || theme === "accessible-light"
+        ? "accessible"
+        : theme === "custom" || theme === "tokyo-light"
+          ? "palette"
+          : theme;
+    const builtin = name !== "accessible" && name !== "palette";
+    if (builtin && !syntax.getLoadedThemes().includes(name))
+      await syntax.loadTheme((await themes[name]()).default);
     if (!syntax.getLoadedLanguages().includes(language))
       await syntax.loadLanguage((await grammars[language]()).default);
     html = syntax.codeToHtml(source, {
       lang: language,
-      themes: { light: "light-plus", dark: "dark-plus" },
-      defaultColor: false,
+      theme: name,
       structure: "inline",
       transformers: [
-        brackets,
+        ...(builtin ? [brackets] : []),
         {
           root(node) {
             // Keep newlines as text inside our existing <pre>, including when selecting across lines.

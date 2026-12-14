@@ -7,6 +7,16 @@ const { promisify } = require("node:util");
 const exec = promisify(execFile);
 const closeBehaviors = new Set(["ask", "quit", "tray"]);
 
+function isValidAppearance(value) {
+  if (typeof value !== "string" || value.length > 2048) return false;
+  try {
+    const parsed = JSON.parse(value);
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
+  } catch {
+    return false;
+  }
+}
+
 async function installerFolder() {
   if (process.platform !== "win32") return "";
   try {
@@ -30,6 +40,7 @@ async function loadPreferences(userData, { useInstallerFolder = true } = {}) {
     closeBehavior: closeBehaviors.has(saved.closeBehavior) ? saved.closeBehavior : "ask",
     notifications: saved.notifications !== false,
     theme: ["dark", "light"].includes(saved.theme) ? saved.theme : "system",
+    ...(isValidAppearance(saved.appearance) ? { appearance: saved.appearance } : {}),
     dataDirectory: saved.dataDirectory || installed || join(userData, "data"),
   };
 }
@@ -52,4 +63,4 @@ async function dataFolder(path, executable) {
   return resolved;
 }
 
-module.exports = { closeBehaviors, dataFolder, loadPreferences, writePreferences };
+module.exports = { closeBehaviors, dataFolder, isValidAppearance, loadPreferences, writePreferences };

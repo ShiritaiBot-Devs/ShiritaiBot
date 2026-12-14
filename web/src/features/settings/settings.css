@@ -293,46 +293,6 @@
   align-items: center;
   gap: 6px;
 }
-.setting-options .theme-preview {
-  display: block;
-  position: relative;
-  width: 100%;
-  height: 48px;
-  background: #fbfbfc;
-  border: 1px solid #a4a5ac;
-  border-radius: 5px;
-  overflow: hidden;
-}
-.theme-preview:before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 25%;
-  background: #e1e2e8;
-}
-.theme-preview i,
-.theme-preview b {
-  position: absolute;
-  top: 14px;
-  left: 34%;
-  width: 45%;
-  height: 4px;
-  border-radius: 3px;
-  background: #aaaab5;
-}
-.theme-preview b {
-  top: 24px;
-  width: 29%;
-}
-.setting-options .theme-dark {
-  background: #232329;
-}
-.theme-dark:before {
-  background: #35353e;
-}
-.setting-options .theme-system {
-  background: linear-gradient(100deg, #fbfbfc 50%, #232329 50%);
-}
 .settings-advanced > summary {
   cursor: pointer;
   font-size: 13px;

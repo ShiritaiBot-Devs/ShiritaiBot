@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { useWorkspaceAppearance } from "../../providers/ThemeProvider";
+import type { CodeThemeId } from "../../lib/codeThemes";
 import type { HighlightRequest, HighlightReply } from "./syntax.worker";
 import { syntaxLanguage, type SyntaxLanguage } from "./syntaxLanguages";
 
@@ -31,9 +33,11 @@ export function useSyntaxHighlight(
   source: string,
   language: SyntaxLanguage | undefined,
 ) {
+  const theme = useWorkspaceAppearance().codeTheme.id;
   const [result, setResult] = useState<{
     source: string;
     language: string;
+    theme: CodeThemeId;
     html: string;
   } | null>(null);
   useEffect(() => {
@@ -44,12 +48,13 @@ export function useSyntaxHighlight(
       try {
         const highlighter = getWorker();
         pending.set(id, (html) => {
-          if (html !== null) setResult({ source, language, html });
+          if (html !== null) setResult({ source, language, theme, html });
         });
         highlighter.postMessage({
           id,
           source,
           language,
+          theme,
         } satisfies HighlightRequest);
       } catch {
         pending.delete(id);
@@ -59,8 +64,10 @@ export function useSyntaxHighlight(
       window.clearTimeout(timer);
       pending.delete(id);
     };
-  }, [source, language]);
-  return result?.language === language ? result : null;
+  }, [source, language, theme]);
+  return result?.theme === theme && result.language === language
+    ? result
+    : null;
 }
 
 export function HighlightedCode({

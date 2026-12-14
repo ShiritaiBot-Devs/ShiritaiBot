@@ -244,12 +244,6 @@ export function WorkspaceShell() {
       setDrafts((prev) => prev.filter((item) => item !== id)),
     draftSessions: drafts,
   };
-  const appearance = (
-    <AppearanceSettings
-      theme={prefs.theme}
-      onTheme={(v) => void change("theme", v)}
-    />
-  );
   const pageProps = {
     page,
     session: session || "web:owner",
@@ -310,9 +304,11 @@ export function WorkspaceShell() {
         onSave={draft.dirty && !saving ? () => void save() : undefined}
       >
         {busy && <LoadingBar label={t("busy.working")} />}
-        {route.path === "settings/appearance"
-          ? appearance
-          : page !== "chat" && content}
+        {route.path === "settings/appearance" ? (
+          <AppearanceSettings />
+        ) : (
+          page !== "chat" && content
+        )}
       </ModernWorkspace>
       {updates}
     </>

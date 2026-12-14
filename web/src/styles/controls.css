@@ -367,6 +367,7 @@
   background: white;
 }
 .work-switch[data-state="checked"] span {
+  background: var(--accent-ink);
   transform: translateX(14px);
 }
 .unified-workspace .field-grid:has(> .setting-row) {

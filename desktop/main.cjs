@@ -8,7 +8,7 @@ const { delimiter, dirname, join } = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
-const { closeBehaviors, dataFolder, loadPreferences, writePreferences } = require("./preferences.cjs");
+const { closeBehaviors, dataFolder, isValidAppearance, loadPreferences, writePreferences } = require("./preferences.cjs");
 const { createUpdater, launchWindowsInstaller } = require("./updates.cjs");
 
 const mac = process.platform === "darwin";
@@ -149,6 +149,11 @@ function trusted(url) {
 function captionOverlay() {
   const theme = preferences.theme;
   const dark = theme === "dark" || (theme === "system" && nativeTheme.shouldUseDarkColors);
+  const palette = preferences.appearance && JSON.parse(preferences.appearance)[dark ? "dark" : "light"];
+  if (typeof palette?.background === "string" && /^#[0-9a-f]{6}$/i.test(palette.background) &&
+      typeof palette.foreground === "string" && /^#[0-9a-f]{6}$/i.test(palette.foreground)) {
+    return { height: 44, color: palette.background, symbolColor: palette.foreground };
+  }
   return { height: 44, color: dark ? "#121214" : "#ffffff",
     symbolColor: dark ? "#ececef" : "#242426" };
 }
@@ -453,6 +458,7 @@ if (!app.requestSingleInstanceLock()) {
       }
       if ((key === "closeBehavior" && closeBehaviors.has(value)) ||
         (key === "notifications" && typeof value === "boolean") ||
+        (key === "appearance" && isValidAppearance(value)) ||
         (key === "theme" && ["system", "light", "dark"].includes(value))) {
         await savePreferences({ [key]: value });
       }

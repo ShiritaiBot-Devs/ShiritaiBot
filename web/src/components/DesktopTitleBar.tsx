@@ -38,7 +38,12 @@ declare global {
         callback: (state: DesktopUpdateState) => void,
       ) => () => void;
       savePreference: <
-        K extends "closeBehavior" | "notifications" | "launchAtLogin" | "theme",
+        K extends
+          | "closeBehavior"
+          | "notifications"
+          | "launchAtLogin"
+          | "theme"
+          | "appearance",
       >(
         key: K,
         value: DesktopPreferences[K],
@@ -52,6 +57,7 @@ declare global {
 
 export interface DesktopPreferences {
   theme: "system" | "light" | "dark";
+  appearance?: string;
   closeBehavior: "ask" | "quit" | "tray";
   notifications: boolean;
   launchAtLogin?: boolean;

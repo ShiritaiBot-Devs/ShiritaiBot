@@ -180,8 +180,30 @@
   padding: 4px 12px;
   color: var(--muted);
 }
+.thread-code:has(> .thread-code-head):has(.thread-syntax, .thread-diff) {
+  --text: var(--code-foreground);
+  background: color-mix(
+    in srgb,
+    var(--code-foreground) 7%,
+    var(--code-background)
+  );
+  box-shadow: 0 0 0 1px var(--border);
+}
+.thread-code:has(.thread-syntax, .thread-diff) {
+  --muted: color-mix(
+    in srgb,
+    var(--code-foreground) 80%,
+    var(--code-background)
+  );
+  --border: color-mix(
+    in srgb,
+    var(--code-foreground) 16%,
+    var(--code-background)
+  );
+}
 .thread-prose .thread-code pre,
 .thread-code pre.thread-diff {
+  border-radius: 0 0 8px 8px;
   background: var(--code-background);
   color: var(--code-foreground);
 }
@@ -189,22 +211,19 @@
   font-family: Consolas, Menlo, Monaco, monospace;
   tab-size: 4;
 }
-.thread-syntax span[style] {
-  color: var(--shiki-light);
-  font-style: var(--shiki-light-font-style, normal);
-  font-weight: var(--shiki-light-font-weight, normal);
-}
-[data-workspace-theme="dark"] .thread-syntax span[style] {
-  color: var(--shiki-dark);
-  font-style: var(--shiki-dark-font-style, normal);
-  font-weight: var(--shiki-dark-font-weight, normal);
-}
 .thread-tool small,
 .thread-diff {
   font-variant-numeric: tabular-nums;
 }
 .thread-code .thread-diff {
   padding: 8px 0;
+}
+[data-code-theme^="accessible-"] .thread-code .thread-diff {
+  --success: var(--code-keyword);
+  --danger: var(--code-string);
+}
+[data-code-theme^="accessible-"] .thread-diff-sign {
+  font-weight: 700;
 }
 .thread-diff-hunk,
 .thread-diff-line {
