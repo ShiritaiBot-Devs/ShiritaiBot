@@ -11,8 +11,10 @@ import base64
 import io
 import json
 import re
+from collections import OrderedDict
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from time import monotonic
 
 import httpx
 
@@ -32,6 +34,9 @@ FILE_IMAGE_VIEW = re.compile(r"\[(?:本地图片|Local image) file=([0-9a-f]{16,
 # Base64 of this stays within the strictest provider per-image limit (5 MB).
 MAX_IMAGE_BYTES = 3_750_000
 MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024
+DOWNLOAD_FAILURE_TTL = 15 * 60
+MAX_DOWNLOAD_FAILURES = 1024
+_failed_downloads: OrderedDict[str, float] = OrderedDict()
 
 
 def sniff(data: bytes) -> str | None:
@@ -178,10 +183,16 @@ class ImageResolver:
         try:
             data = await asyncio.to_thread(path.read_bytes)
         except OSError:
-            if local:
+            data = None
+        if data is None:
+            if local or _failed_downloads.get(ref, 0) > monotonic():
                 return None
+            _failed_downloads.pop(ref, None)
             data = await self._download(row["data"].get("url", ""))
             if data is None:
+                _failed_downloads[ref] = monotonic() + DOWNLOAD_FAILURE_TTL
+                if len(_failed_downloads) > MAX_DOWNLOAD_FAILURES:
+                    _failed_downloads.popitem(last=False)
                 return None
 
             # QQ CDN links expire, so later turns read the local copy.
