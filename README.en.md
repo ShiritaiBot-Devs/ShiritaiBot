@@ -22,8 +22,6 @@
 
 </div>
 
-> **Permission upgrade**  Legacy full access policies switch to Autonomous on upgrade. Safe and normal operations run directly by default. Sensitive and dangerous operations go through model review. Other presets keep their settings. Re-enabling Full access overrides tool denials, sensitive path restrictions, shell isolation and approvals for everyone who can trigger the bot in that scope.
-
 > **Language note:** ShiritaiBot uses Simplified Chinese by default. To switch the bot to English, set **Settings → General → Language** [设置 → 通用 → 语言] in the WebUI, or send `/lang en` in a chat. The WebUI has its own language switch under **Settings → General**, on the sign-in page, and in the onboarding wizard. The WebUI, the bot's replies, built-in tools and Skills, and the user guides are all available in English: [plugins](docs/PLUGINS.en.md), [Skills](docs/SKILLS.en.md), [MCP](docs/MCP.en.md), [knowledge base](docs/KNOWLEDGE.en.md), [stickers](docs/MEMES.en.md), [official QQ bot](docs/QQ-OFFICIAL.en.md), and [Feishu / Lark](docs/FEISHU.en.md). The internal design documents (`DESIGN.md`, `MEMORY.md`, `IMPLEMENTATION.md`) are still in Chinese. Menu names in this README match the English WebUI, with the Chinese label in brackets.
 
 ## Why ShiritaiBot?
