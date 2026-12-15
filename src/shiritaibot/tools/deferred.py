@@ -72,9 +72,9 @@ class ToolBundle:
         name = function["name"]
         if name not in META_NAMES:
             return function
-        if not self.deferred_names:
-            raise PublicError("tools.missing")
         if name == "tool_search":
+            if not self.deferred_names:
+                raise PublicError("tools.missing")
             return function
         args = object_args(function["arguments"])
         target = args.get("name")
@@ -87,8 +87,6 @@ class ToolBundle:
             raise PublicError("tools.missing")
         if registry.permissions.decision(ctx, tool) == "deny":
             raise PublicError("approvals.policyDenied")
-        if target not in self.deferred_names:
-            raise PublicError("tools.missing")
         return {"name": target, "arguments": canonical(object_args(args.get("arguments", {})))}
 
     async def execute(self, registry, ctx, function, hooks=None, info=None):
