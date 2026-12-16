@@ -9,6 +9,7 @@ import { MonitorOverview } from "../features/monitor/MonitorOverview";
 import { MonitorView } from "../features/monitor/MonitorView";
 import { RoutinesView } from "../features/routines/RoutinesView";
 import { WatchesView } from "../features/watches/WatchesView";
+import { lazy } from "react";
 import { MemoryBrowser } from "../features/library/memory/MemoryBrowser";
 import { MemoryStorage } from "../features/settings/storage/MemoryStorage";
 import { KnowledgeStorage } from "../features/settings/storage/KnowledgeStorage";
@@ -32,6 +33,10 @@ import { useAuth } from "../providers/AuthProvider";
 import { useWorkspaceDraft } from "../providers/ConfigDraftProvider";
 import type { workspaceRoute } from "./workspaceNavigation";
 import type { PageId } from "../navigation";
+
+const MemoryStarMap = lazy(
+  () => import("../features/library/memory/MemoryStarMap"),
+);
 
 export function WorkspacePage({
   page,
@@ -64,6 +69,7 @@ export function WorkspacePage({
   if (route.group?.id === "monitor")
     return <MonitorView page={page} client={api} act={act} />;
   if (route.path === "library/memory") return <MemoryBrowser client={api} />;
+  if (page === "starMap") return <MemoryStarMap client={api} />;
   if (page === "routine") return <RoutinesView client={api} act={act} />;
   if (page === "watches") return <WatchesView client={api} act={act} />;
   if (!draft.config) {

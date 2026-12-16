@@ -5,6 +5,7 @@ import {
   Lock,
   Brain,
   Network,
+  Orbit,
   Activity,
   BookOpen,
   Bot,
@@ -48,6 +49,7 @@ export const features: WorkspaceGroup[] = [
       ["library/memes", "memes"],
     ],
   },
+  { id: "starMap", icon: Orbit, entries: [["memory-star-map", "starMap"]] },
   {
     id: "monitor",
     icon: Activity,

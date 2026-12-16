@@ -1,4 +1,27 @@
 {
+  "graph": {
+    "search": "Search this map by name, text or ID",
+    "refresh": "Refresh map",
+    "effects": "Starlight",
+    "stars": "Stars: {total}",
+    "matches": "Matches: {total}",
+    "previous": "Focus previous star",
+    "next": "Focus next star",
+    "in": "Zoom in",
+    "out": "Zoom out",
+    "reset": "Reset view",
+    "canvas": "3D memory star map. Drag or use arrow keys to rotate, hold Shift to pan, scroll or use plus and minus to zoom. Use two fingers to pan or pinch.",
+    "participant": "Participant",
+    "subject": "Fact subject",
+    "similar": "Similar meaning",
+    "timeline": "Session sequence",
+    "limited": "Showing a selection of prominent or recent memories and links",
+    "focus": "Focus this star",
+    "seen": "Sightings: {total}",
+    "evidence": "Evidence: {total}",
+    "until": "Through {date}",
+    "cutoff": "Memory cutoff"
+  },
   "profiles": {
     "default": "Default memory",
     "feishu": "Feishu memory"

@@ -25,6 +25,7 @@ import type {
   MemeListing,
   MemeRecord,
   MemoryDetail,
+  MemoryGraph,
   MemoryProfile,
   MemoryRecord,
   MemoryStatus,
@@ -261,6 +262,7 @@ export interface ApiClient {
     grant?: ApprovalGrantMode,
   ): Promise<unknown>;
   memoryProfiles(): Promise<MemoryProfile[]>;
+  memoryGraph(profile: string): Promise<MemoryGraph>;
   memories(
     kind?: string,
     query?: string,
@@ -636,6 +638,8 @@ export function createClient(getToken: () => string): ApiClient {
         ...(grant && grant !== "once" ? { grant } : {}),
       }),
     memoryProfiles: () => request<MemoryProfile[]>("/memory/profiles"),
+    memoryGraph: (profile) =>
+      request<MemoryGraph>("/memory/graph?" + new URLSearchParams({ profile })),
     memories: (kind = "", query = "", profile = "default") =>
       request<MemoryRecord[]>(
         "/memory?" +
