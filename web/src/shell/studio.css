@@ -203,25 +203,30 @@
 .studio-system {
   margin-top: auto;
   padding-block: 8px;
-  flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
   border-top: 1px solid var(--border);
   flex-shrink: 0;
 }
-.studio-system[data-web="true"] {
+:where(:root:not([data-desktop])) .studio-system {
   /* Five web controls need 232px, plus room for focus outlines. */
   margin-inline: -4px;
+  flex-wrap: wrap;
 }
-.studio-system[data-web="true"] .studio-status {
+:where(:root:not([data-desktop])) .studio-system .studio-status {
   flex-basis: 100%;
   padding-inline: 4px;
 }
 .studio-status {
+  min-width: 0;
   margin: 0 auto 0 0;
   gap: 4px;
   color: var(--muted);
   white-space: nowrap;
+}
+.studio-status small {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .studio-status i,
 .studio-dirty {
@@ -247,18 +252,19 @@
   width: 40px;
   height: 40px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--button-bg);
+  --system-button-bg: var(--button-bg);
+  background: var(--system-button-bg);
   color: var(--text-strong);
   box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 10%, transparent);
 }
 .studio-system .work-icon:hover:not(:disabled) {
-  background: var(--accent-soft);
+  --system-button-bg: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent-strong);
 }
 .studio-system .work-icon:active:not(:disabled) {
-  background: var(--accent);
+  --system-button-bg: var(--accent);
+  background: var(--system-button-bg);
   color: var(--accent-ink);
   box-shadow: none;
 }
@@ -266,7 +272,7 @@
   position: absolute;
   top: 5px;
   right: 5px;
-  box-shadow: 0 0 0 1px var(--button-bg);
+  box-shadow: 0 0 0 1px var(--system-button-bg);
 }
 .studio[data-rail="true"]
   .studio-docked
@@ -290,17 +296,20 @@
   flex-basis: auto;
 }
 @media (min-width: 860px) and (prefers-reduced-motion: no-preference) {
-  @supports (interpolate-size: allow-keywords) {
-    .studio-docked .studio-system {
-      interpolate-size: allow-keywords;
-      height: 57px;
-      overflow: clip;
-      transition: height var(--motion-layout) var(--ease-out);
-    }
-    .studio-docked .studio-system[data-web="true"],
-    .studio[data-rail="true"] .studio-docked .studio-system {
-      height: max-content;
-    }
+  .studio-docked .studio-system {
+    --control-count: 3;
+    height: 57px;
+    overflow: clip;
+    transition: height var(--motion-layout) var(--ease-out);
+  }
+  :where(:root:not([data-desktop])) .studio-docked .studio-system {
+    --control-count: 5;
+    /* Add one status line and its gap above the five web buttons. */
+    height: calc(57px + 1lh + 8px);
+  }
+  .studio[data-rail="true"] .studio-docked .studio-system {
+    /* Keep both endpoints independent of the row/column switch. */
+    height: calc(1px + 16px + 6px + var(--control-count) * (40px + 8px));
   }
 }
 .studio[data-rail="true"] .studio-pages small {

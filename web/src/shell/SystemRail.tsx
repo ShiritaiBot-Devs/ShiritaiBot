@@ -46,14 +46,14 @@ export function SystemRail({
     restarting ? "restart.label" : online ? "status.online" : "status.offline",
   );
   return (
-    <div className="studio-system" data-web={!desktop}>
+    <div className="studio-system">
       <div title={status} aria-label={status} className="studio-status">
         <i
           data-status={
             restarting ? "restarting" : online ? "online" : "offline"
           }
         />
-        <small>{version}</small>
+        <small title={version}>{version}</small>
       </div>
       <IconButton
         label={t(`workspace.${theme}`)}
