@@ -56,7 +56,9 @@ jobs:
           # changes, without picking up unrelated, unreleased main features.
           if [[ "$RELEASE_TAG" == 0.7.0 ]]; then
             [[ "$(git rev-parse HEAD)" == 7de0dd0670d9215f3c8f7252e226d63cbf87147e ]]
-            git show --format= --binary c6c12dd565baf4c1f71a4190761ac8463b9281ad | git apply --index
+            git show --format= --binary \
+              c6c12dd565baf4c1f71a4190761ac8463b9281ad \
+              8ac6aec9ff191be6114b3fd6ab1cd8f638937518 | git apply --index
           fi
       - name: Build native image
         env:
@@ -65,6 +67,7 @@ jobs:
           docker buildx build --load --pull --platform "linux/$ARCH" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --label "io.shiritaibot.build.workflow=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/.github/workflows/docker.yml" \
             --label "org.opencontainers.image.version=$RELEASE_TAG" \
             --label "org.opencontainers.image.licenses=AGPL-3.0-or-later" \
             -t "shiritaibot:local" .
@@ -84,6 +87,9 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:9876/token -o /dev/null
           curl --fail --silent --show-error -H "Authorization: Bearer ${link##*=}" \
             http://127.0.0.1:9876/api/health -o /dev/null
+          curl --fail --silent --show-error -H "Authorization: Bearer ${link##*=}" \
+            http://127.0.0.1:9876/api/update/status \
+            | jq -e '.available == false and (.reason | contains("Docker"))'
           for container in offline bot; do
             if docker logs "$container" 2>&1 | grep -F "${link##*=}" >/dev/null; then
               echo "Unexpected sign-in token in container logs" >&2
