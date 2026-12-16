@@ -55,6 +55,7 @@
   "later": "稍后",
   "githubOffline": "无法连接 GitHub，请检查网络或代理设置",
   "noGit": "找不到 git，无法更新源码部署",
+  "docker": "请在宿主机上更新 Docker 镜像，备份 /data 后使用原数据卷和端口重建容器。",
   "notGit": "当前目录不是 Git 仓库，请使用 git clone 或一键部署脚本安装",
   "unsupportedLaunch": "当前启动方式不支持自动更新，请使用 shiritaibot run 启动"
 }

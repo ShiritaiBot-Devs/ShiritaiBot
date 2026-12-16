@@ -55,6 +55,7 @@
   "later": "a while",
   "githubOffline": "Can't reach GitHub. Check your network or proxy settings.",
   "noGit": "git isn't installed, so a source install can't be updated",
+  "docker": "Update the Docker image on the host. Back up /data and recreate the container with the same storage and port.",
   "notGit": "This folder isn't a Git repository. Install with git clone or the one-click install script.",
   "unsupportedLaunch": "Automatic updates aren't supported in this launch mode. Start ShiritaiBot with shiritaibot run."
 }

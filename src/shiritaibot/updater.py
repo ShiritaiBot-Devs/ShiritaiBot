@@ -101,6 +101,8 @@ class Updater:
         return "git"
 
     def unavailable(self) -> str | None:
+        if os.getenv("SHIRITAI_DOCKER") == "1":
+            return t("update.docker")
         if self.restart is None:
             return t("update.unsupportedLaunch")
         if self.mode == "git":
