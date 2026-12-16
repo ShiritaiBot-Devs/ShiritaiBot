@@ -3,16 +3,40 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from shiritaibot.core import Context
+from shiritaibot.core.media import Media, check, current_plugin_dir
 
 
 @dataclass
 class MessageResult:
-    """A reply produced by a message handler (``yield`` it, return it, or ``event.send`` it)."""
+    """A reply produced by a message handler (``yield`` it, return it, or ``event.send`` it).
+
+    For a picture or file, ``text`` is its caption and ``path`` the file in the plugin's
+    data folder; the host reads and checks it again when sending.
+    """
 
     text: str
+    kind: str = "text"  # "text" | "image" | "file"
+    path: Path | None = None
+    name: str = ""
+    # Data folder of the plugin that made the reply, when known.
+    root: Path | None = field(default=None, repr=False, compare=False)
+
+    @property
+    def is_media(self) -> bool:
+        return self.kind in ("image", "file")
+
+
+def media_result(kind: str, path: str | Path, caption: str = "", name: str = "") -> MessageResult:
+    """Checked at once inside a plugin handler, so the plugin can catch the error."""
+    root = current_plugin_dir.get()
+    target, shown = (Path(path), name)
+    if root is not None:
+        target, shown = check(kind, path, root, name)
+    return MessageResult(str(caption), kind=kind, path=target, name=shown, root=root)
 
 
 @dataclass(eq=False)
@@ -57,12 +81,23 @@ class MessageEvent:
     def plain_result(self, text: str) -> MessageResult:
         return MessageResult(str(text))
 
+    def image_result(self, path: str | Path, caption: str = "") -> MessageResult:
+        """A PNG, JPEG or GIF (at most 5 MiB) from the plugin's data folder, with an
+        optional caption. Relative paths start at the data folder."""
+        return media_result("image", path, caption)
+
+    def file_result(self, path: str | Path, name: str = "", caption: str = "") -> MessageResult:
+        """A file (at most 16 MiB) from the plugin's data folder, shown as ``name``
+        (default: its file name). See docs/PLUGINS.md for the allowed types."""
+        return media_result("file", path, caption, name)
+
     async def send(self, result: MessageResult | str) -> None:
-        text = result.text if isinstance(result, MessageResult) else str(result)
+        if not isinstance(result, MessageResult):
+            result = MessageResult(str(result))
         if self._sender is None:
             raise RuntimeError("this event cannot send replies")
-        if text.strip():
-            await self._sender(text)
+        if result.is_media or result.text.strip():
+            await self._sender(result)
 
     def stop_event(self) -> None:
         """Stop later plugin handlers and keep the message from reaching the model."""
@@ -75,11 +110,16 @@ class MessageEvent:
 
 @dataclass(eq=False)
 class OutgoingMessage:
-    """Text about to be sent to a session (replies, command output, notifications)."""
+    """A message about to be sent to a session (replies, command output, notifications).
+
+    ``media`` is the picture or file being sent, if any; then ``text`` is its caption.
+    Hooks may read ``media`` and rewrite ``text`` or cancel the message.
+    """
 
     session: str
     text: str
     cancelled: bool = False
+    media: Media | None = None
 
     def cancel(self) -> None:
         self.cancelled = True

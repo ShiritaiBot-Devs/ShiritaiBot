@@ -29,7 +29,7 @@ Copy assets/hello_world/ (metadata.yaml + main.py + _conf_schema.json) and chang
 
 - The folder name is the plugin ID (`[a-z0-9_]`, `srtb_plugin_<name>` recommended); one main.py holds exactly one `Plugin` subclass.
 - Lifecycle: read settings and start tasks in `initialize()`; cancel them in `terminate()`. A reload is: the old instance terminates, then the new one initializes.
-- Commands: `@hook.command("name", aliases={"alias"})`; the first docstring line goes into /help; reply with `yield event.plain_result(...)`; raise expected errors with `raise PublicError("message")`.
+- Commands: `@hook.command("name", aliases={"alias"})`; the first docstring line goes into /help; reply with `yield event.plain_result(...)`, or send pictures and files with `event.image_result(path, caption=...)` / `event.file_result(path, name=...)` (the file must be inside `self.data_dir`); raise expected errors with `raise PublicError("message")`.
 - Tools: `@hook.llm_tool("tool_name", risk="safe", chat=True)`, with parameters in the docstring's `Args:` (`name(type): description`); tool names are global, so prefix them with the plugin name.
 - Settings: declare fields in `_conf_schema.json` and read `self.config["key"]` in `initialize()`; saving settings reloads the plugin automatically.
 - Languages: put user-facing text in `locales/zh-CN.json` and `locales/en.json` and use `self.t("key", name=value)`; metadata.yaml and _conf_schema.json text may be a `{"zh-CN": ..., "en": ...}` map (see docs/I18N.md).

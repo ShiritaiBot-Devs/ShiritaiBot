@@ -29,7 +29,7 @@ references/ 目录存放官方文档（源：shiritaibot.dev/docs/plugins），�
 
 - 目录名就是插件 ID（`[a-z0-9_]`，推荐 `srtb_plugin_<名字>`）；一个 main.py 只放一个 `Plugin` 子类。
 - 生命周期：`initialize()` 里读配置、启动任务；`terminate()` 里取消它们。重载 = 旧实例 terminate → 新实例 initialize。
-- 指令：`@hook.command("名", aliases={"别名"})`，docstring 首行进 /help；`yield event.plain_result(...)` 回复；预期内错误 `raise PublicError("提示")`。
+- 指令：`@hook.command("名", aliases={"别名"})`，docstring 首行进 /help；`yield event.plain_result(...)` 回复，图片和文件用 `event.image_result(path, caption=...)` / `event.file_result(path, name=...)`（文件必须在 `self.data_dir` 内）；预期内错误 `raise PublicError("提示")`。
 - 工具：`@hook.llm_tool("工具名", risk="safe", chat=True)`，参数用 docstring 的 `Args:`（`参数名(类型): 说明`）；工具名全局唯一，建议带插件名前缀。
 - 配置：`_conf_schema.json` 声明字段，`initialize()` 里读 `self.config["键"]`；用户保存配置会自动重载插件。
 

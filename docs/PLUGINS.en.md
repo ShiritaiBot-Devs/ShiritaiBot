@@ -400,7 +400,55 @@ In enabled QQ groups and Feishu groups, members can send built-in commands (such
 
 The handler's first two parameters are `self, event`. Replies work as in AstrBot: `yield event.plain_result(...)` (any number of times), `return` a result or string, or `await event.send(...)`. Commands run in the background (up to 10 minutes) without blocking later messages; their output is recorded in session history but doesn't enter the model's context.
 
-Plugin commands can't share a name with built-in commands (`/help`, `/status`, `/stop`, and so on) or with another plugin's top-level commands; a conflict makes the plugin fail to load. Built-in commands, "stop / cancel", and approval replies are always handled by the host, and plugins can neither see nor intercept them. Only text replies are supported for now, not images, text-to-image, or other rich messages.
+Plugin commands can't share a name with built-in commands (`/help`, `/status`, `/stop`, and so on) or with another plugin's top-level commands; a conflict makes the plugin fail to load. Built-in commands, "stop / cancel", and approval replies are always handled by the host, and plugins can neither see nor intercept them.
+
+### Picture and file replies
+
+```python
+@hook.command("today")
+async def today(self, event: MessageEvent):
+    path = await asyncio.to_thread(self.render_today)   # written under self.data_dir
+    yield event.image_result(path, caption="Today's classes")
+
+@hook.command("export")
+async def export(self, event: MessageEvent):
+    return event.file_result("exports/me.ics", name="schedule.ics", caption="Exported")
+```
+
+`event.image_result(path, caption="")` and `event.file_result(path, name="", caption="")` work like `plain_result`: `yield` them, `return` them, or `await event.send(...)`. Without an event (for example a scheduled push), make them with `self.context.image_result(...)` / `file_result(...)` and pass them to `await self.context.send_message(session, result)`.
+
+- **Only files in the plugin's own `data_dir` can be sent.** Relative paths start at `data_dir`. Symlinks are resolved before the check, so `..` and links pointing outside are refused. URLs aren't accepted; download a picture into `data_dir` first.
+- **The type comes from the content.** Pictures: PNG, JPEG or GIF, up to 5 MiB; a wrong extension is corrected. Files: up to 16 MiB, and the content must be UTF-8 text (`.txt .ics .csv .tsv .json .md .log .xml .yaml .yml .toml .srt .vcf`), the ZIP family (`.zip .docx .xlsx .pptx .odt .ods .odp .epub`), PDF, PNG, JPEG, GIF or gzip (`.gz .tgz`), with an extension that matches it. Executables and scripts can't be sent, whatever they're called.
+- Inside a handler the file is checked at once, and a problem raises a translated `PublicError` the plugin can catch, for example to reply with text instead. The host reads and checks the file again in a worker thread when sending.
+- Session history and the model only see the caption and a marker such as "[sent image today.png]", never the bytes.
+
+| Platform | Picture | File |
+|---|---|---|
+| OneBot QQ | Caption and picture in one message | Caption first, then `upload_group_file` / `upload_private_file` |
+| Official QQ Bot | Picture message with the caption in it | File message (`file_type=4`), caption likewise |
+| Feishu | Caption first, then the picture | Caption first, then the file (groups and private chats) |
+| WebUI | Shown in the chat | Name and size, downloaded on click |
+
+When a platform refuses (unsupported, upload failed, and so on), the caption is sent with a note such as "[Couldn't send the image today.png here]", and a warning is logged. Messages to background sessions fall back the same way. When delivery is uncertain (it may have arrived), nothing is resent, to avoid duplicates.
+
+### Downloading files people send
+
+```python
+for segment in event.segments or await self.context.replied_segments(event):
+    if segment["type"] == "file" and segment["data"].get("name", "").endswith(".ics"):
+        data = await self.context.download(event, segment, max_bytes=2 * 1024 * 1024)
+```
+
+`await context.download(event, segment, max_bytes=16 MiB)` returns the bytes of an `image`, `file`, `video` or `record` segment; `max_bytes` can be up to 50 MiB. Going over the limit, a timeout or a failure raises a translated `PublicError`. Downloads only use QQ's own HTTPS CDNs and follow no redirects. On OneBot it tries the segment's address, then `get_group_file_url` / `get_private_file_url`, then `get_file` on a separate connection, so the main connection's 1 MiB frame limit doesn't apply.
+
+`await context.replied_segments(event)` returns the segments of the message this one replies to, or `[]` when it replies to nothing. It reads through the same bot and only accepts the same chat: the same group, or in a private chat the other person's messages and the bot's messages to them. A message from another chat raises `PublicError`.
+
+| Platform | `event.segments` | `download` | `replied_segments` |
+|---|---|---|---|
+| OneBot QQ | OneBot segments | Yes | Yes (`get_msg`) |
+| Official QQ Bot | Text and attachment segments (with CDN addresses) | Yes | No: the API can't read a message by ID, so `[]` |
+| Feishu | Text and image / file segments (`key`, `name`, `message_id`) | Yes | Yes (reads the message and checks its chat) |
+| WebUI | None | No | `[]` |
 
 ### Message listeners
 
@@ -411,7 +459,7 @@ Plugin commands can't share a name with built-in commands (`/help`, `/status`, `
 
 Listeners run from highest to lowest `priority`, each with a 30-second limit. After `event.stop_event()`, later listeners don't run and the message isn't passed to the model. Group messages that don't @ the bot and have no wake word still reach listeners (`event.is_wake` is False), which is useful for statistics or keyword triggers; these messages never go to the model anyway.
 
-`MessageEvent` fields: `session` (unified session ID, can be passed to `Context.send_message`), `text` (the user's plain text), `sender_id`, `sender_name` / `get_sender_name()`, `platform` (`qq` / `qq_official` / `feishu` / `web`), `adapter`, `group_id`, `is_group`, `is_private`, `is_owner`, `is_wake`, `message_id`, `segments` (OneBot message segments), and `raw` (the original event). Changing these fields doesn't change what the model sees; to change model input, use `on_llm_request`.
+`MessageEvent` fields: `session` (unified session ID, can be passed to `Context.send_message`), `text` (the user's plain text), `sender_id`, `sender_name` / `get_sender_name()`, `platform` (`qq` / `qq_official` / `feishu` / `web`), `adapter`, `group_id`, `is_group`, `is_private`, `is_owner`, `is_wake`, `message_id`, `segments` (message segments in OneBot form, see "Downloading files people send"), and `raw` (the original event). Changing these fields doesn't change what the model sees; to change model input, use `on_llm_request`.
 
 ### LLM tools
 
@@ -446,10 +494,10 @@ The parameter schema comes from, in order: an explicit `parameters=`, the docstr
 
 | Decorator | Handler parameters | What it can do |
 |---|---|---|
-| `on_decorating_result` | `(message)` | Called before a message enters the send queue: rewrite `message.text`, or cancel sending with `message.cancel()` |
+| `on_decorating_result` | `(message)` | Called before a message enters the send queue: rewrite `message.text`, or cancel sending with `message.cancel()`. A picture or file is in the read-only `message.media`, and `text` is then its caption |
 | `after_message_sent` | `(message)` | Called in the background after a message enters the send queue |
 
-These cover all text sent to every channel (OneBot QQ, Official QQ Bot, Feishu, and the WebUI), including model replies, command output, and proactive notifications. Permission approval prompts are the exception: plugins can neither rewrite nor cancel them.
+These cover all messages sent to every channel (OneBot QQ, Official QQ Bot, Feishu, and the WebUI), including model replies, command output, plugin pictures and files, and proactive notifications. Permission approval prompts are the exception: plugins can neither rewrite nor cancel them. `message.media` is `Media(kind, name, mime, data)` (`kind` is `image` or `file`; it also has `size`). Older text-only hooks keep working, and emptying the caption doesn't cancel the picture.
 
 ### Proactive engine hooks
 
@@ -468,7 +516,10 @@ The host keeps fallback rules. Reminders and scheduled tasks set by the owner, a
 
 | Method | Description |
 |---|---|
-| `await send_message(session, text)` | Push text to a session (goes through send hooks) |
+| `await send_message(session, message)` | Push text, or a picture or file from `image_result` / `file_result`, to a session (goes through send hooks) |
+| `image_result(path, caption="")` / `file_result(path, name="", caption="")` | Picture or file messages made without an event, for `send_message` |
+| `await download(event, segment, max_bytes=16 MiB)` | Download a picture or file someone sent (see "Downloading files people send") |
+| `await replied_segments(event)` | Segments of the replied-to message, same chat only |
 | `await notify_owner(text)` | Message the owner directly, skipping triage, Do Not Disturb, and throttling |
 | `await emit(ExternalEvent(...))` / `emit_many` / `get_event` | Submit events to the proactive engine (see "Proactive engine" above) |
 | `await llm_generate(prompt=None, *, messages=None, system="", route="light")` | One model call without tools; returns text (`messages`, `system`, `route` are keyword-only) |
@@ -484,7 +535,8 @@ Plugins can support both Chinese and English ([I18N.md](I18N.md)):
 - Put user-facing text in `locales/zh-CN.json` and `locales/en.json` in the plugin folder, and use it in code with `self.t("key", param=value)`. `{param}` in the text is replaced; write literal braces as `{{ }}`. If the current language is missing, Chinese is used, and if that's missing too, the key is returned as is.
 - `display_name`, `desc`, and `short_desc` in `metadata.yaml`, and `description`, `hint`, and `labels` in `_conf_schema.json`, can be per-language maps: `{"zh-CN": "默认城市", "en": "Default city"}`. The WebUI shows them in the viewer's language.
 - The current language follows the session (`/lang` or the global default); logs always use the global default language.
-- See `assets/hello_world/` in the `shiritai-plugin-dev` Skill for an example.
+- A command docstring's first line, an `@hook.llm_tool` description and its `Args:` descriptions, and a `register_tool` description are shown in the session's language in `/help`, command group lists, the WebUI and the model's tool definitions when they are keys of the plugin's `locales/` (for example `help.today`). Anything else is shown as written.
+- See `examples/plugins/hello_world/` (with a picture reply) and `assets/hello_world/` in the `shiritai-plugin-dev` Skill for examples.
 
 ### Runtime conventions
 

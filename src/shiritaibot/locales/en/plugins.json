@@ -92,5 +92,27 @@
     "githubFailed": "GitHub download failed. Check that the repository is public, the network connection, and the API rate limit.",
     "layout": "The ZIP should contain one plugin with its metadata.yaml or plugin.toml",
     "githubUrl": "Enter a public GitHub repository URL: https://github.com/owner/repo"
+  },
+  "media": {
+    "outside": "Only files in the plugin's data folder can be sent",
+    "missing": "Couldn't find the file to send: {name}",
+    "badName": "Invalid file name",
+    "empty": "The file {name} is empty",
+    "notImage": "{name} isn't a PNG, JPEG or GIF image",
+    "badType": "Files like {name} can't be sent",
+    "extension": "The extension of {name} doesn't match its content",
+    "tooLarge": "{name} is larger than {size}",
+    "noPlugin": "Couldn't tell which plugin is sending the file"
+  },
+  "download": {
+    "unsupported": "This content can't be downloaded",
+    "tooLarge": "The file is larger than {size}",
+    "noSource": "The protocol client gave no download address",
+    "timeout": "The download timed out",
+    "failed": "The download failed"
+  },
+  "reply": {
+    "failed": "Couldn't read the message being replied to",
+    "otherChat": "The message being replied to isn't in this chat"
   }
 }

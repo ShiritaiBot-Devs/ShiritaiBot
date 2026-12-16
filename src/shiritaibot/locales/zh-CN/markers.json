@@ -23,5 +23,9 @@
   "stickerAttached": "[表情图片 meme={key}，图片附在随后的消息中]",
   "stickerViewed": "[meme_view 查看的表情 meme={key}]",
   "stickerDropped": "[表情图片 meme={key}，图片已不再附带]",
-  "fileImage": "[本地图片 file={key}]"
+  "fileImage": "[本地图片 file={key}]",
+  "sentImage": "[已发送图片 {name}]",
+  "sentFile": "[已发送文件 {name}]",
+  "imageNotSent": "[图片 {name} 未能在此发送]",
+  "fileNotSent": "[文件 {name} 未能在此发送]"
 }

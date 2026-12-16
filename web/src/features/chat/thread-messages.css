@@ -90,6 +90,27 @@ button.thread-fold.ui-quiet {
   max-height: 420px;
   object-fit: contain;
 }
+.thread-media {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+.thread-media-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.thread-media-file > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-media-file > small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .thread-prose {
   line-height: 1.55;
   overflow-wrap: anywhere;

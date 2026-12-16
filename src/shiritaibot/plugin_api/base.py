@@ -18,7 +18,7 @@ from shiritaibot.core import (
 )
 from shiritaibot.core.logs import Logger, brief, get_logger
 from shiritaibot.core.process import run_process
-from shiritaibot.i18n import Text, plugin_text
+from shiritaibot.i18n import Text, plugin_label, plugin_text
 from shiritaibot.tools import TEXT, schema
 
 
@@ -86,7 +86,7 @@ class PluginContext:
         self.tools.append(
             Tool(
                 name,
-                description,
+                plugin_label(self.directory, description),
                 parameters,
                 handler,
                 risk=risk,
@@ -99,6 +99,7 @@ class PluginContext:
                 category=category or f"plugin:{self.id}",
                 visibility=visibility,
                 assess=assess,
+                catalog=self.directory,
             )
         )
 

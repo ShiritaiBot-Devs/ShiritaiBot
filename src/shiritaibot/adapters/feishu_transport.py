@@ -331,6 +331,15 @@ class FeishuTransport:
                 message.attachment_key, message.message_type, message.message_id,
             )
 
+    async def read_resource(self, message_id: str, key: str, kind: str) -> bytes | None:
+        """An image or file of a message, by its key (plugin downloads)."""
+        channel = self._connected_channel()
+        return await channel.download_resource(key, kind, message_id)
+
+    async def fetch_message(self, message_id: str) -> dict:
+        """The raw ``im.v1.message.get`` reply for one message."""
+        return await self._connected_channel().fetch_message(message_id)
+
     async def read_forward(self, message_id: str) -> str:
         label = t("markers.forward", id=message_id)
         if not self._channel:
@@ -382,10 +391,16 @@ class FeishuTransport:
         message = await self._upload(channel, data, "image")
         return await self._send(channel, recipient, receive_id_type, message, request_id)
 
-    async def send_file(self, name: str, data: bytes, *, open_id: str) -> dict:
+    async def send_file(
+        self, name: str, data: bytes, *, open_id: str = "", chat_id: str = "", request_id: str = ""
+    ) -> dict:
+        if bool(chat_id) == bool(open_id):
+            raise ValueError(t("adapters.feishu.sendInvalid"))
         channel = self._connected_channel()
         message = await self._upload(channel, data, "file", name)
-        return await self._send(channel, open_id, "open_id", message)
+        return await self._send(
+            channel, chat_id or open_id, "chat_id" if chat_id else "open_id", message, request_id
+        )
 
     def _connected_channel(self) -> FeishuChannel:
         channel = self._channel

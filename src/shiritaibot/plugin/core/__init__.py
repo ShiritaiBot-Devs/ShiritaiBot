@@ -13,17 +13,18 @@ from typing import Any, Awaitable, Callable
 from jsonschema import Draft202012Validator
 
 from shiritaibot.adapters.feishu import Feishu
-from shiritaibot.api import Context, Plugin, PluginSettings
+from shiritaibot.api import Context, MessageEvent, MessageResult, Plugin, PluginSettings
 from shiritaibot.api.hook import tool_spec
 from shiritaibot.config import ConfigRevisionConflict, PluginConfig
 from shiritaibot.core import PublicError, uid
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
+from shiritaibot.core.media import DOWNLOAD_LIMIT, DOWNLOAD_TIMEOUT, fetch, human_size
 from shiritaibot.dependencies import RuntimeEnvironment, removed_builtin_plugin
 from shiritaibot.i18n import Text, join_list, t
 from shiritaibot.plugin_api import PluginContext
 
-from .hooks import HOOK_TIMEOUT, Handler, HookBus, collect
+from .hooks import HOOK_TIMEOUT, Handler, HookBus, collect, load_result
 from .manifest import manifest_file, read_manifest
 from .packages import install_archive, remove_directory
 
@@ -84,10 +85,79 @@ class PluginManager:
 
     # Host services used by v2 plugin contexts ---------------------------------------
 
-    async def send_message(self, session: str, text: str) -> None:
+    async def send_message(self, session: str, message, root: Path | None = None) -> None:
+        """Text or a ``MessageResult``; pictures and files are read from ``root``, the
+        sending plugin's data folder."""
         if self.adapters is None:
             raise PublicError("plugins.channelNotReady")
-        await self.adapters.enqueue(session, text)
+        if isinstance(message, MessageResult):
+            media = await load_result(message, root)
+            if media is not None:
+                await self.adapters.enqueue(session, message.text, media=media)
+                return
+            message = message.text
+        await self.adapters.enqueue(session, str(message))
+
+    async def download(self, event: MessageEvent, segment: dict, max_bytes: int) -> bytes:
+        """Bytes of an image, file, video or voice segment the event's chat received."""
+        from shiritaibot.adapters.onebot11 import OneBot
+        from shiritaibot.adapters.qq_official import cdn_url
+        from shiritaibot.tools.qq import qq_file_source
+
+        if not 0 < max_bytes <= DOWNLOAD_LIMIT:
+            raise ValueError(f"max_bytes must be between 1 and {DOWNLOAD_LIMIT}")
+        data = segment.get("data") if isinstance(segment, dict) else None
+        if segment.get("type") not in {"image", "file", "video", "record"} or not isinstance(data, dict):
+            raise PublicError("plugins.download.unsupported")
+        try:
+            declared = int(data.get("file_size") or data.get("size") or 0)
+        except (TypeError, ValueError):
+            declared = 0
+        too_large = PublicError("plugins.download.tooLarge", size=human_size(max_bytes))
+        if declared > max_bytes:
+            raise too_large
+        bot = self.adapters.instances.get(event.adapter) if self.adapters is not None else None
+        try:
+            async with asyncio.timeout(DOWNLOAD_TIMEOUT):
+                if event.platform == "qq" and isinstance(bot, OneBot):
+                    source = await qq_file_source(bot, event.group_id, data, max_bytes)
+                elif event.platform == "qq_official":
+                    source = cdn_url(data.get("url"))
+                elif event.platform == "feishu" and isinstance(bot, Feishu):
+                    source = await bot.read_resource(
+                        str(data.get("message_id") or ""), str(data.get("key") or ""), segment["type"]
+                    )
+                else:
+                    raise PublicError("plugins.download.unsupported")
+                if not source:
+                    raise PublicError("plugins.download.noSource")
+                if isinstance(source, str):
+                    source = await fetch(source, max_bytes)
+        except TimeoutError:
+            raise PublicError("plugins.download.timeout") from None
+        except PublicError as exc:
+            if exc.args and exc.args[0] in {"tools.qq.fileTooLarge50", "adapters.file.tooLarge"}:
+                raise too_large from None
+            if exc.args and str(exc.args[0]).startswith("plugins."):
+                raise
+            raise PublicError("plugins.download.failed") from None
+        except Exception:
+            raise PublicError("plugins.download.failed") from None
+        if len(source) > max_bytes:
+            raise too_large
+        return source
+
+    async def replied_segments(self, event: MessageEvent) -> list[dict]:
+        """Segments of the message this event replies to, from the same chat only."""
+        from shiritaibot.adapters.onebot11 import OneBot, replied_segments
+
+        bot = self.adapters.instances.get(event.adapter) if self.adapters is not None else None
+        if event.platform == "qq" and isinstance(bot, OneBot):
+            return await replied_segments(bot, event.group_id, event.sender_id, event.segments)
+        if event.platform == "feishu" and isinstance(bot, Feishu):
+            return await bot.replied_segments(event.raw)
+        # The official QQ bot cannot read a message by ID; the WebUI has no replies.
+        return []
 
     async def notify_owner(self, text: str) -> None:
         if self.adapters is None:
@@ -460,7 +530,7 @@ class PluginManager:
                 context.directory = directory
                 if isinstance(context, Context):
                     plugin = self._instantiate(module, context)
-                    handlers = collect(key, plugin, self.hooks.counter)
+                    handlers = collect(key, plugin, self.hooks.counter, directory)
                     for handler in handlers:
                         if handler.kind == "llm_tool":
                             self._register_tool(context, handler)

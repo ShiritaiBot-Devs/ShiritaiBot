@@ -35,7 +35,8 @@
     "interjectHistoryFailed": "The group message was sent, but recording the session history failed ({name})",
     "groupContextFailed": "Message sent, but recording the group context failed ({name})",
     "wrongAccount": "Signed-in account {actual} doesn't match the configured self_id {self_id}; disconnected",
-    "connected": "Connected to OneBot as {value} ({actual})"
+    "connected": "Connected to OneBot as {value} ({actual})",
+    "mediaFallback": "Couldn't send {name}; sent a text note instead ({reason})"
   },
   "approvalResolved": "Approval handled: {label}{verdict} {key}",
   "verdict": {
@@ -161,5 +162,8 @@
       "moodFailed": "Couldn't read the group mood ({name})",
       "score": "{phase} score {score:.2f}, threshold {threshold:.2f}"
     }
+  },
+  "media": {
+    "noChat": "background sessions can't show pictures or files"
   }
 }

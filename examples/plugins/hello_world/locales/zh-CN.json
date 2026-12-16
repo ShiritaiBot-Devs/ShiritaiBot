@@ -5,5 +5,13 @@
   "greetingLog": "向 {session} 打招呼",
   "hint": "<hello_world>用户想打招呼时可以调用 hello_world 工具。</hello_world>",
   "dropped": "Hello World 配置为丢弃来源 {source}",
-  "belowMinimum": "（低于 Hello World 设定的最低重要性 {minimum}）"
+  "belowMinimum": "（低于 Hello World 设定的最低重要性 {minimum}）",
+  "cardCaption": "给 {name} 的问候卡片",
+  "help": {
+    "card": "发一张问候卡片（图片回复示例）"
+  },
+  "tools": {
+    "hello": "返回欢迎消息。",
+    "helloName": "要问候的人，可省略"
+  }
 }

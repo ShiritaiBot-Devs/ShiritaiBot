@@ -35,7 +35,8 @@
     "interjectHistoryFailed": "插话已发送，记录会话历史失败（{name}）",
     "groupContextFailed": "消息已发送，记录群聊上下文失败（{name}）",
     "wrongAccount": "登录账号 {actual} 与配置的 self_id {self_id} 不一致，已断开",
-    "connected": "已连接 OneBot，登录账号 {value}（{actual}）"
+    "connected": "已连接 OneBot，登录账号 {value}（{actual}）",
+    "mediaFallback": "无法发送 {name}，已改发文字说明（{reason}）"
   },
   "approvalResolved": "审批已处理：{label}{verdict} {key}",
   "verdict": {
@@ -160,5 +161,8 @@
       "moodFailed": "群情绪读取失败（{name}）",
       "score": "{phase} 评分 {score:.2f}，门槛 {threshold:.2f}"
     }
+  },
+  "media": {
+    "noChat": "后台会话不能显示图片或文件"
   }
 }

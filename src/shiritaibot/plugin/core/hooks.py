@@ -14,6 +14,7 @@ import re
 import shlex
 from copy import deepcopy
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from shiritaibot.agent.commands import BUILTIN_COMMANDS, builtin_slash
@@ -30,7 +31,8 @@ from shiritaibot.config import is_feishu_session, is_qq_official_session
 from shiritaibot.core import Context, PublicError, uid
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import brief, describe_session, get_logger
-from shiritaibot.i18n import Text, t
+from shiritaibot.core.media import Media, current_plugin_dir, load, media_label
+from shiritaibot.i18n import Text, plugin_label, t
 
 log = get_logger("plugins.log.hooksSource")
 
@@ -44,6 +46,26 @@ CONTROL = re.compile(r"(停|取消|stop|cancel|(同意|拒绝|approve|deny)\s+[a
 
 class UsageError(ValueError):
     pass
+
+
+async def load_result(result: MessageResult, root=None) -> Media | None:
+    """The picture or file of a reply, read from the data folder of the plugin sending it."""
+    if not result.is_media:
+        return None
+    folder = root or result.root or current_plugin_dir.get()
+    if folder is None or result.path is None:
+        raise PublicError("plugins.media.noPlugin")
+    if result.root is not None and root is not None and result.root != root:
+        raise PublicError("plugins.media.outside")
+    return await load(result.kind, result.path, folder, result.name)
+
+
+def media_info(media: Media, caption: str) -> dict:
+    """WebUI reference to a stored picture or file (``chat_media`` record)."""
+    return {
+        "id": media.key, "kind": media.kind, "name": media.name,
+        "mime": media.mime, "size": media.size, "caption": caption,
+    }
 
 
 @dataclass(eq=False)
@@ -61,7 +83,7 @@ class Handler:
     platforms: Platform = Platform.ALL
     permission: Permission = Permission.EVERYONE
     regex: re.Pattern | None = None
-    description: str = ""
+    description: str | Text = ""
 
     @property
     def command(self) -> str:
@@ -143,8 +165,13 @@ def bind_arguments(func: Callable, text: str) -> list:
     return values
 
 
-def collect(plugin: str, instance: object, counter: Callable[[], int]) -> list[Handler]:
-    """Handlers declared with ``hook`` decorators on the plugin class (subclasses override)."""
+def collect(
+    plugin: str, instance: object, counter: Callable[[], int], directory: Path | None = None
+) -> list[Handler]:
+    """Handlers declared with ``hook`` decorators on the plugin class (subclasses override).
+
+    A command docstring whose first line is a key of the plugin's ``locales/`` (in
+    ``directory``) is shown translated."""
     members: dict[str, Any] = {}
     for klass in reversed(type(instance).__mro__):
         for name, value in vars(klass).items():
@@ -178,7 +205,7 @@ def collect(plugin: str, instance: object, counter: Callable[[], int]) -> list[H
                     platforms=filters.get("platforms", Platform.ALL),
                     permission=filters.get("permission", Permission.EVERYONE),
                     regex=filters.get("regex"),
-                    description=(inspect.getdoc(function) or "").split("\n", 1)[0],
+                    description=plugin_label(directory, (inspect.getdoc(function) or "").split("\n", 1)[0]),
                 )
             )
     return result
@@ -193,8 +220,8 @@ class HookBus:
         self.handlers: dict[str, list[Handler]] = {}
         self.tasks: set[asyncio.Task] = set()
         self.counter = itertools.count().__next__
-        # (session, text): set by the plugin manager to the adapter send queue.
-        self.send: Callable[[str, str], Awaitable[None]] | None = None
+        # (session, text, media=None): set by the plugin manager to the adapter send queue.
+        self.send: Callable[..., Awaitable[None]] | None = None
 
     # Registry -----------------------------------------------------------------------
 
@@ -371,14 +398,19 @@ class HookBus:
         await event.send(item if isinstance(item, MessageResult) else str(item))
 
     async def run_handler(self, handler: Handler, event: MessageEvent, args: list) -> None:
-        result = handler.func(event, *args)
-        if inspect.isasyncgen(result):
-            async for item in result:
-                await self.emit_result(event, item)
-        else:
-            if inspect.isawaitable(result):
-                result = await result
-            await self.emit_result(event, result)
+        # Pictures and files may only come from this plugin's data folder.
+        token = current_plugin_dir.set(getattr(handler.owner, "data_dir", None))
+        try:
+            result = handler.func(event, *args)
+            if inspect.isasyncgen(result):
+                async for item in result:
+                    await self.emit_result(event, item)
+            else:
+                if inspect.isawaitable(result):
+                    result = await result
+                await self.emit_result(event, result)
+        finally:
+            current_plugin_dir.reset(token)
 
     async def run_command(self, handler: Handler, event: MessageEvent, args: list) -> None:
         if not self.alive(handler):
@@ -395,17 +427,29 @@ class HookBus:
             await event.send(t("plugins.hooks.commandFailed", name=describe_error(exc, endpoint=False)))
 
     def bind_sender(self, event: MessageEvent, record: str | None = None) -> None:
-        async def sender(text: str) -> None:
+        async def sender(result: MessageResult | str) -> None:
             if self.send is None:
                 raise RuntimeError("plugin send queue is not available")
+            if not isinstance(result, MessageResult):
+                result = MessageResult(str(result))
+            media = await load_result(result)
+            text = result.text
             if record:
+                message = {"role": "assistant", "content": text, "_command": True}
+                if media is not None:
+                    message["content"] = media_label(text, media)
+                    if event.session.startswith("web:"):
+                        message["_media"] = media_info(media, text)
                 await self.store.append(
                     event.session,
                     record,
-                    {"role": "assistant", "content": text, "_command": True},
+                    message,
                     require_turn=event.platform == "web",
                 )
-            await self.send(event.session, text)
+            if media is None:
+                await self.send(event.session, text)
+            else:
+                await self.send(event.session, text, media=media)
 
         event._sender = sender
 
@@ -485,25 +529,29 @@ class HookBus:
 
     # Outgoing messages ----------------------------------------------------------------
 
-    async def decorate(self, session: str, text: str) -> str | None:
-        """Text after on_decorating_result hooks; None when a hook cancelled the message."""
+    async def decorate(self, session: str, text: str, media: Media | None = None) -> str | None:
+        """Text (a caption when ``media`` is set) after on_decorating_result hooks; None when
+        a hook cancelled the message. An empty caption keeps the picture or file."""
         handlers = self.of("decorating_result")
         if not handlers:
             return text
-        message = OutgoingMessage(session, text)
+        message = OutgoingMessage(session, text, media=media)
         for handler in handlers:
             before = message.text
             await self.invoke(handler, HOOK_TIMEOUT, message)
             if not isinstance(message.text, str):
                 message.text = before
+            message.media = media  # Read-only: hooks cannot swap the payload.
             if message.cancelled:
                 log.debug(Text("plugins.log.sendCancelled", plugin=handler.plugin, session=describe_session(session, self.store)))
                 return None
+        if media is not None:
+            return message.text
         return message.text if message.text.strip() else None
 
-    def sent(self, session: str, text: str) -> None:
+    def sent(self, session: str, text: str, media: Media | None = None) -> None:
         if self.has("after_message_sent"):
-            self.spawn(self.call("after_message_sent", OutgoingMessage(session, text)))
+            self.spawn(self.call("after_message_sent", OutgoingMessage(session, text, media=media)))
 
     # Proactive engine -----------------------------------------------------------------
 

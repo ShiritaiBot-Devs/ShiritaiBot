@@ -88,5 +88,27 @@
     "githubFailed": "GitHub 下载失败，请检查仓库是否公开、网络连接和 API 访问限额",
     "layout": "ZIP 中应包含一个插件及其 metadata.yaml 或 plugin.toml",
     "githubUrl": "请填写公开 GitHub 仓库地址：https://github.com/作者/仓库"
+  },
+  "media": {
+    "outside": "只能发送插件数据目录里的文件",
+    "missing": "找不到要发送的文件 {name}",
+    "badName": "文件名无效",
+    "empty": "文件 {name} 是空的",
+    "notImage": "{name} 不是 PNG、JPEG 或 GIF 图片",
+    "badType": "不支持发送 {name} 这种类型的文件",
+    "extension": "{name} 的扩展名与文件内容不符",
+    "tooLarge": "{name} 超过 {size}",
+    "noPlugin": "无法确定是哪个插件在发送文件"
+  },
+  "download": {
+    "unsupported": "这条消息里的内容无法下载",
+    "tooLarge": "文件超过 {size}",
+    "noSource": "协议端没有给出可下载的地址",
+    "timeout": "下载超时",
+    "failed": "下载失败"
+  },
+  "reply": {
+    "failed": "读取被回复的消息失败",
+    "otherChat": "被回复的消息不在当前会话"
   }
 }

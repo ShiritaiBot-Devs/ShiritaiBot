@@ -311,6 +311,8 @@ class Tool:
     service: Service | None = None
     multi_user: bool = True
     normalize: Callable[[dict, dict], dict] | None = None
+    # A plugin's folder: parameter descriptions may be keys of its locales/.
+    catalog: Path | None = None
 
     def deferred(self, ctx: Context) -> bool:
         return self.tier == "deferred" and not (self.core_when and self.core_when(ctx))
@@ -326,7 +328,7 @@ class Tool:
             "function": {
                 "name": self.name,
                 "description": t(self.description),
-                "parameters": compact_schema(localize(self.schema)),
+                "parameters": compact_schema(localize(self.schema, self.catalog)),
             },
         }
 
