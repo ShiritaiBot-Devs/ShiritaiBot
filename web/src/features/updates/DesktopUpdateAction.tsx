@@ -1,4 +1,3 @@
-import { IconButton } from "../../ui/workspace";
 import { CloudDownload } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -62,13 +61,15 @@ export function DesktopUpdateAction({ busy = false }: { busy?: boolean }) {
     }
   }
   return (
-    <IconButton
-      label={label}
+    <button
+      type="button"
+      className="ui-control"
+      aria-label={label}
       onClick={() => void click()}
       disabled={["checking", "downloading", "installing"].includes(phase)}
     >
-      <CloudDownload size={20} aria-hidden="true" />
-      {available && <i className="studio-dirty" />}
-    </IconButton>
+      <CloudDownload size={14} aria-hidden="true" />
+      {label}
+    </button>
   );
 }

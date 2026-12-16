@@ -1,5 +1,4 @@
 import { useTranslation } from "react-i18next";
-import { ConfigTransfer } from "../../components/ConfigTransfer";
 import { DesktopSettings } from "../../components/DesktopSettings";
 import { SessionLocaleList } from "../../components/LanguageSettings";
 import { BASIC_SETTINGS_FIELDS, LANGUAGE_FIELDS } from "../../config/schema";
@@ -52,27 +51,6 @@ export function GeneralSettings({
           <OpenOnboardingButton />
         </SettingRow>
       </SettingSection>
-    </div>
-  );
-}
-
-export function SecuritySettings({
-  client,
-  act,
-  dirty,
-  revision,
-}: Pick<ConfigPageProps, "client" | "act"> & {
-  dirty: boolean;
-  revision?: string;
-}) {
-  return (
-    <div className="settings-stack">
-      <ConfigTransfer
-        client={client}
-        act={act}
-        dirty={dirty}
-        revision={revision}
-      />
     </div>
   );
 }

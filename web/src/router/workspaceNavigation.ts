@@ -2,7 +2,7 @@ import {
   Sun,
   Globe,
   Smile,
-  Lock,
+  MonitorCog,
   Brain,
   Network,
   Orbit,
@@ -124,7 +124,11 @@ export const settingsGroups: WorkspaceGroup[] = [
     entries: [["settings/storage/knowledge", "knowledge"]],
   },
   { id: "memes", icon: Smile, entries: [["settings/storage/memes", "memes"]] },
-  { id: "security", icon: Lock, entries: [["settings/security", "settings"]] },
+  {
+    id: "security",
+    icon: MonitorCog,
+    entries: [["settings/security", "settings"]],
+  },
 ];
 const aliases: Record<string, string> = {
   events: "monitor/overview",

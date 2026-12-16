@@ -1,6 +1,13 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ChevronRight, Pin, Plus, Search } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronRight,
+  Pin,
+  Plus,
+  Search,
+  Settings,
+} from "lucide-react";
 import type { SessionGroupKey } from "../lib/sessions";
 import type { useThreadDirectory } from "../features/chat/threadDirectory";
 import { ChatSessionActions } from "../components/ChatSessionActions";
@@ -26,7 +33,6 @@ export function WorkspaceSidebar({
   onDelete,
   dirty,
   pending,
-  footer,
 }: {
   route: ReturnType<typeof workspaceRoute>;
   directory: ReturnType<typeof useThreadDirectory>;
@@ -37,9 +43,12 @@ export function WorkspaceSidebar({
   onDelete: (id: string) => Promise<void>;
   dirty: ReadonlySet<string>;
   pending: number;
-  footer: ReactNode;
 }) {
   const { t } = useTranslation(["chat", "shell"]);
+  const FooterIcon = route.settings ? ArrowLeft : Settings;
+  const footerLabel = t(
+    route.settings ? "shell:workspace.back" : "shell:pages.settings.label",
+  );
   const [closed, setClosed] = useState<Set<SessionGroupKey>>(
     () =>
       new Set([
@@ -53,19 +62,12 @@ export function WorkspaceSidebar({
   return (
     <aside className="studio-sidebar">
       <div className="studio-brand">
-        {route.settings ? (
-          <button onClick={onBack} title={t("shell:workspace.back")}>
-            <ArrowLeft size={16} />
-            <span>{t("shell:workspace.back")}</span>
-          </button>
-        ) : (
-          <>
-            <img src="/icon.png" alt="" width="24" height="24" />
-            <BrandWordmark />
-            <IconButton label={t("shell:workspace.find")} onClick={onSearch}>
-              <Search size={16} />
-            </IconButton>
-          </>
+        <img src="/icon.png" alt="" width="24" height="24" />
+        <BrandWordmark />
+        {!route.settings && (
+          <IconButton label={t("shell:workspace.find")} onClick={onSearch}>
+            <Search size={16} />
+          </IconButton>
         )}
       </div>
       {!route.settings && (
@@ -172,7 +174,16 @@ export function WorkspaceSidebar({
           })}
         </nav>
       )}
-      {footer}
+      <button
+        type="button"
+        className="studio-footer"
+        aria-label={footerLabel}
+        title={footerLabel}
+        onClick={route.settings ? onBack : () => go("settings/general")}
+      >
+        <FooterIcon size={16} aria-hidden="true" />
+        <span>{footerLabel}</span>
+      </button>
     </aside>
   );
 }

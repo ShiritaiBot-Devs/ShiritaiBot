@@ -16,10 +16,11 @@ import { KnowledgeStorage } from "../features/settings/storage/KnowledgeStorage"
 import { MemeStorage } from "../features/settings/storage/MemeStorage";
 import { MemeGallery } from "../features/library/memes/MemeGallery";
 import { KnowledgeBrowser } from "../features/library/knowledge/KnowledgeBrowser";
+import { GeneralSettings } from "../features/settings/GeneralSettings";
 import {
-  GeneralSettings,
-  SecuritySettings,
-} from "../features/settings/GeneralSettings";
+  SystemSettings,
+  type SystemActions,
+} from "../features/settings/SystemSettings";
 import { SearchSettings } from "../features/settings/SearchSettings";
 import { LimitSettings } from "../features/settings/LimitSettings";
 import { PersonaSettings } from "../features/settings/persona/PersonaSettings";
@@ -45,6 +46,7 @@ export function WorkspacePage({
   drafts,
   navigate,
   act,
+  system,
 }: {
   page: PageId;
   route: ReturnType<typeof workspaceRoute>;
@@ -52,8 +54,9 @@ export function WorkspacePage({
   drafts: string[];
   navigate: (page: PageId) => void;
   act: Action;
+  system: SystemActions;
 }) {
-  const { client: api } = useAuth();
+  const { client: api, logout } = useAuth();
   const draft = useWorkspaceDraft();
   const savedSettings = draft.saved?.settings;
   const { t } = useTranslation("shell");
@@ -72,6 +75,10 @@ export function WorkspacePage({
   if (page === "starMap") return <MemoryStarMap client={api} />;
   if (page === "routine") return <RoutinesView client={api} act={act} />;
   if (page === "watches") return <WatchesView client={api} act={act} />;
+  if (route.path === "settings/security")
+    return (
+      <SystemSettings {...system} client={api} act={act} onLogout={logout} />
+    );
   if (!draft.config) {
     return draft.loading ? <LoadingBar label={t("config.loading")} /> : null;
   }
@@ -144,15 +151,6 @@ export function WorkspacePage({
         return <PersonaSettings {...configProps} />;
       if (route.path === "settings/search")
         return <SearchSettings {...configProps} />;
-      if (route.path === "settings/security")
-        return (
-          <SecuritySettings
-            client={api}
-            act={act}
-            dirty={draft.dirty}
-            revision={draft.saved?.revision}
-          />
-        );
       return <GeneralSettings {...configProps} />;
     default:
       return null;

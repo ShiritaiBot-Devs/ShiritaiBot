@@ -23,7 +23,7 @@ Consult this reference on demand during `setup-guide` so feature descriptions, s
 | **Models & routing** | Primary/fallback models and per-task routing (chat, light/compression, vision, embedding, decision) | `/models` to list, `/model <id>` to switch for the current session | `Settings → Models and routing` |
 | **Channels** | Connecting OneBot V11 (QQ), QQ Official Bot, or Feishu | `/id` to inspect current session and actor IDs | `Settings → Channels` |
 | **Plugins & extensions** | Adding tools, commands, or proactive event sources (ZIP / GitHub install, hot reload) | Use plugin tools/commands; build new ones with `shiritai-plugin-dev` | `Settings → Plugins and extensions` |
-| **General, language & backup** | Bot/UI language, desktop options, `/help` style, config export/import | `/lang` for per-session language; `/status` | `Settings → General`, `Settings → Appearance`, `Settings → Security and backup` |
+| **General, language & system** | Bot/UI language, desktop options, `/help` style, update checks, config export/import | `/lang` for per-session language; `/status` | `Settings → General`, `Settings → Appearance`, `Settings → System` |
 
 ## 2. Recommended Presets by Habit Profile
 

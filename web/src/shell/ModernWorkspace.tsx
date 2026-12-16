@@ -27,7 +27,6 @@ import { SegmentedControl } from "../ui/SegmentedControl";
 import { ScrollArea } from "../ui/ScrollArea";
 import { CommandPalette } from "../ui/CommandPalette";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
-import { SystemRail, type SystemRailProps } from "./SystemRail";
 import "./studio.css";
 import "../features/settings/settings.css";
 
@@ -38,7 +37,7 @@ interface ThreadProps extends PageProps {
   onCreateSession: (id: string) => void;
   onForgetSession: (id: string) => void;
 }
-interface Props extends Omit<SystemRailProps, "openSettings"> {
+interface Props {
   chat: ThreadProps;
   route: ReturnType<typeof workspaceRoute>;
   children: ReactNode;
@@ -61,7 +60,6 @@ export function ModernWorkspace({
   pending,
   chat,
   onSave,
-  ...system
 }: Props) {
   const { t, i18n } = useTranslation(["shell", "chat", "common"]);
   const { session, client, onSelectSession, draftSessions } = chat;
@@ -233,9 +231,6 @@ export function ModernWorkspace({
         await directory.remove(id);
         chat.onForgetSession(id);
       }}
-      footer={
-        <SystemRail {...system} openSettings={() => go("settings/general")} />
-      }
     />
   );
   const entries = route.group?.entries ?? [];

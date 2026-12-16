@@ -34,7 +34,13 @@
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
-.settings-navigation {
+.studio-sidebar .settings-navigation {
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-x: hidden;
+  scrollbar-gutter: auto;
+  align-content: start;
   gap: 16px;
   padding: 4px 0 18px;
 }
@@ -55,6 +61,8 @@
   padding-inline-start: 31px;
   font-size: 12px;
   display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .settings-navigation mark {
   color: var(--accent);
@@ -77,6 +85,16 @@
   max-height: 0;
   margin-block: 0;
   border-block-width: 0;
+}
+.studio[data-rail="true"] .studio-docked .settings-navigation {
+  scrollbar-width: none;
+}
+.studio[data-rail="true"] .studio-docked .settings-navigation .settings-hit {
+  display: none;
+}
+.studio[data-rail="true"] .studio-docked .settings-navigation .studio-dirty {
+  position: absolute;
+  inset: 4px 3px auto auto;
 }
 @media (prefers-reduced-motion: no-preference) {
   .studio-docked :is(.settings-search, .settings-navigation h2) {
@@ -283,9 +301,6 @@
 }
 .studio .collection-detail .command-fields > .setting-row:first-child {
   border-bottom: 1px solid var(--border);
-}
-.studio .settings-navigation {
-  align-content: start;
 }
 .settings-secret {
   position: relative;

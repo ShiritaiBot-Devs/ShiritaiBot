@@ -80,7 +80,7 @@
         .brand-name,
         .studio-new span,
         .studio-pages span,
-        .studio-brand button span,
+        .studio-footer span,
         .studio-brand img
       ) {
       transition:
@@ -93,7 +93,7 @@
         .brand-name,
         .studio-new span,
         .studio-pages span,
-        .studio-brand button span,
+        .studio-footer span,
         .studio-brand img
       ) {
       opacity: 0;

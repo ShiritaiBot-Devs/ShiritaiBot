@@ -29,8 +29,6 @@
 .studio-heading,
 .studio-brand,
 .studio-actions,
-.studio-system,
-.studio-status,
 .thread-plan header {
   display: flex;
   align-items: center;
@@ -147,8 +145,7 @@
 .studio-group svg {
   flex: none;
 }
-.studio-pages small,
-.studio-status {
+.studio-pages small {
   margin-inline-start: auto;
 }
 .studio-threads {
@@ -200,35 +197,16 @@
     pointer-events: auto;
   }
 }
-.studio-system {
-  margin-top: auto;
-  padding-block: 8px;
-  justify-content: center;
-  gap: 8px;
-  border-top: 1px solid var(--border);
-  flex-shrink: 0;
+.studio-sidebar button.studio-footer {
+  flex: none;
+  margin-block: auto 6px;
+  min-height: 34px;
+  border-radius: 8px;
 }
-:where(:root:not([data-desktop])) .studio-system {
-  /* Five web controls need 232px, plus room for focus outlines. */
-  margin-inline: -4px;
-  flex-wrap: wrap;
+.studio-sidebar button.studio-footer:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text-strong);
 }
-:where(:root:not([data-desktop])) .studio-system .studio-status {
-  flex-basis: 100%;
-  padding-inline: 4px;
-}
-.studio-status {
-  min-width: 0;
-  margin: 0 auto 0 0;
-  gap: 4px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.studio-status small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.studio-status i,
 .studio-dirty {
   display: inline-block;
   width: 6px;
@@ -237,80 +215,17 @@
   background: var(--accent);
   flex: none;
 }
-.studio-status i[data-status="online"] {
-  background: var(--success);
-}
-.studio-status i[data-status="offline"] {
-  background: var(--danger);
-}
-.studio-status i[data-status="restarting"] {
-  background: var(--warning-solid);
-}
-.studio-system .work-icon {
-  position: relative;
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border: 1px solid var(--border-strong);
-  --system-button-bg: var(--button-bg);
-  background: var(--system-button-bg);
-  color: var(--text-strong);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 10%, transparent);
-}
-.studio-system .work-icon:hover:not(:disabled) {
-  --system-button-bg: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent-strong);
-}
-.studio-system .work-icon:active:not(:disabled) {
-  --system-button-bg: var(--accent);
-  background: var(--system-button-bg);
-  color: var(--accent-ink);
-  box-shadow: none;
-}
-.studio-system .studio-dirty {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  box-shadow: 0 0 0 1px var(--system-button-bg);
-}
 .studio[data-rail="true"]
   .studio-docked
   :is(
     .studio-threads,
     .studio-brand > .brand-name,
-    .studio-status small,
+    .studio-footer span,
     .studio-new span,
     .studio-pages span,
-    .studio-brand button span,
     .studio-brand img
   ) {
   display: none;
-}
-.studio[data-rail="true"] .studio-docked .studio-system {
-  margin-inline: -8px;
-  flex-flow: column nowrap;
-}
-.studio[data-rail="true"] .studio-docked .studio-status {
-  margin: 0;
-  flex-basis: auto;
-}
-@media (min-width: 860px) and (prefers-reduced-motion: no-preference) {
-  .studio-docked .studio-system {
-    --control-count: 3;
-    height: 57px;
-    overflow: clip;
-    transition: height var(--motion-layout) var(--ease-out);
-  }
-  :where(:root:not([data-desktop])) .studio-docked .studio-system {
-    --control-count: 5;
-    /* Add one status line and its gap above the five web buttons. */
-    height: calc(57px + 1lh + 8px);
-  }
-  .studio[data-rail="true"] .studio-docked .studio-system {
-    /* Keep both endpoints independent of the row/column switch. */
-    height: calc(1px + 16px + 6px + var(--control-count) * (40px + 8px));
-  }
 }
 .studio[data-rail="true"] .studio-pages small {
   position: absolute;

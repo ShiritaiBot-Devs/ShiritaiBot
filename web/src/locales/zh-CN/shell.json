@@ -45,7 +45,8 @@
     "checkUpdate": "检查更新",
     "updateAvailable": "有可用的新版本",
     "newVersion": "有新版本",
-    "logout": "退出"
+    "webSession": "网页控制台登录状态",
+    "logout": "退出登录"
   },
   "footer": {
     "localData": "本地数据",
@@ -226,7 +227,7 @@
     "memory": "长期记忆",
     "knowledge": "知识库",
     "memes": "表情规则",
-    "security": "安全与备份",
+    "security": "系统",
     "openItem": "打开{name}",
     "backList": "返回{title}",
     "advanced": "高级",
@@ -251,7 +252,7 @@
       "memory": "管理记忆库、会话绑定与检索参数。",
       "knowledge": "管理知识库、会话绑定与文档索引。",
       "memes": "配置表情分类、自动收录与容量。",
-      "security": "导入或导出配置。"
+      "security": "检查更新，备份或恢复配置。"
     },
     "colorMode": "颜色模式"
   }

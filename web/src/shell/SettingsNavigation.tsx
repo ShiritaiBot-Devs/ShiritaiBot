@@ -54,7 +54,7 @@ export function SettingsNavigation({
           placeholder={t("workspace.findSettings")}
         />
       </label>
-      <nav className="studio-pages settings-navigation">
+      <nav className="studio-pages settings-navigation work-scroll-area">
         {settingsSections.map((section) => {
           const pages = section.pages.filter((id) =>
             hits.some((hit) => hit.id === id),

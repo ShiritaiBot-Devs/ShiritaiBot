@@ -164,9 +164,9 @@ Besides `run` and `token`, the CLI also provides `sync` (prepare the isolated ru
 
 For Docker, [pull the image, back up the data and recreate the container](https://shiritaibot.dev/en/docs/docker-update). A restart keeps the original image.
 
-Desktop stable releases installed from the website or GitHub Releases check for updates automatically. When a blue dot appears, click **Update to v…** to download and verify the installer, install it, and restart. If your installed version still opens a download page, manually install a stable release that includes the updater once.
+Desktop stable releases installed from the website or GitHub Releases check for updates automatically. Open **Settings → System** and click **Update to v…** when a new version is available to download and verify the installer, install it, and restart. If your installed version still opens a download page, manually install a stable release that includes the updater once.
 
-For native and manual Git installs, click **Check for updates** [检查更新] in the WebUI to update and restart. This requires starting ShiritaiBot with `shiritaibot run`.
+For native and manual Git installs, go to **Settings → System → Check for updates** in the WebUI to update and restart. This requires starting ShiritaiBot with `shiritaibot run`.
 
 - **Native one-click installs** let you choose a release version or the latest development build.
 - **Manual Git installs** update to the latest commit on the remote branch your current branch tracks. Your working tree must be clean, so commit or move any local changes first, including untracked files. The update stops with an explanation if you have local-only commits, a diverged branch, a detached HEAD, or no upstream branch. Git-ignored data, virtual environments, and standalone plugins are kept.

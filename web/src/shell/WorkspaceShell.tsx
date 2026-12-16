@@ -1,7 +1,7 @@
 import { AppearanceSettings } from "../features/settings/AppearanceSettings";
 import { dirtySettings } from "../providers/dirtySettings";
 import { LoadingBar } from "../components/LoadingBar";
-import { lazy, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/client";
@@ -37,7 +37,7 @@ export function WorkspaceShell() {
   const hash = useHashRoute();
   const route = workspaceRoute(hash);
   const { succeed, fail, warn, dismiss } = useNotice();
-  const { prefs, change } = useWorkspaceAppearance();
+  const { prefs } = useWorkspaceAppearance();
   const page = route.page;
   function navigate(id: PageId) {
     location.hash = "/" + pathForPage(id);
@@ -250,6 +250,15 @@ export function WorkspaceShell() {
     drafts,
     navigate,
     act,
+    system: {
+      health: health.data,
+      online: health.isSuccess,
+      busy: busy || saving,
+      restarting,
+      updateAvailable: updateCheck.data === true,
+      onRestart: restart,
+      onUpdate: () => setUpdateOpen(true),
+    },
   };
   const content = <WorkspacePage {...pageProps} route={route} />;
   const updates = updateOpen && (
@@ -282,25 +291,7 @@ export function WorkspaceShell() {
         chat={chat}
         route={route}
         dirtyGroups={dirtySettings(draft.config, savedSettings)}
-        theme={prefs.theme}
-        onTheme={(v) => void change("theme", v)}
-        online={health.isSuccess && !restarting}
-        version={health.data?.version ? "v" + health.data.version : ""}
         pending={pending}
-        restarting={restarting}
-        updateAvailable={updateCheck.data === true}
-        restartDisabled={
-          busy ||
-          saving ||
-          draft.dirty ||
-          restarting ||
-          !health.isSuccess ||
-          health.data?.restart_available === false
-        }
-        onRestart={() => void restart()}
-        onUpdate={() => setUpdateOpen(true)}
-        updateBusy={busy || saving || restarting}
-        onLogout={logout}
         onSave={draft.dirty && !saving ? () => void save() : undefined}
       >
         {busy && <LoadingBar label={t("busy.working")} />}
@@ -310,7 +301,7 @@ export function WorkspaceShell() {
           page !== "chat" && content
         )}
       </ModernWorkspace>
-      {updates}
+      <Suspense fallback={<LoadingBar />}>{updates}</Suspense>
     </>
   );
 }

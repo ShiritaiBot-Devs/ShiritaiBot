@@ -45,6 +45,7 @@
     "checkUpdate": "Check for updates",
     "updateAvailable": "A new version is available",
     "newVersion": "New version",
+    "webSession": "Web console session",
     "logout": "Sign out"
   },
   "footer": {
@@ -229,7 +230,7 @@
     "memory": "Long-term memory",
     "knowledge": "Knowledge base",
     "memes": "Sticker rules",
-    "security": "Security and backup",
+    "security": "System",
     "openItem": "Open {name}",
     "backList": "Back to {title}",
     "advanced": "Advanced",
@@ -254,7 +255,7 @@
       "memory": "Configure memory profiles, bindings and retrieval.",
       "knowledge": "Manage collections, session bindings and indexing.",
       "memes": "Manage categories, collection and storage limits.",
-      "security": "Import or export settings."
+      "security": "Check for updates and back up or restore settings."
     },
     "colorMode": "Color mode"
   }
