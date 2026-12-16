@@ -26,9 +26,60 @@ env:
   RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
 
 jobs:
-  build:
+  prepare:
     if: github.repository == 'ShiritaiBot-Devs/ShiritaiBot'
-    strategy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      registries: ${{ steps.targets.outputs.registries }}
+    steps:
+      - name: Check release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9._-]+)?$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq .draft)" == false ]]
+      - name: Select release registries
+        id: targets
+        env:
+          DESTINATION: ${{ inputs.destination || 'configured' }}
+          GHCR_MODE: ${{ vars.GHCR_MODE }}
+          HUB_USER: ${{ vars.DOCKERHUB_USERNAME }}
+        run: |
+          set -euo pipefail
+          targets=()
+          case "$DESTINATION" in
+            configured)
+              case "$GHCR_MODE" in
+                public) targets+=(ghcr.io) ;;
+                mirror)
+                  : "${HUB_USER:?GHCR mirror mode needs Docker Hub as the public registry}"
+                  targets+=(ghcr.io)
+                  ;;
+                ""|off) ;;
+                *) echo "::error::Expected GHCR_MODE to be public, mirror or off"; exit 1 ;;
+              esac
+              if [[ -n "$HUB_USER" ]]; then targets+=(docker.io); fi
+              ;;
+            ghcr.io|docker.io) targets+=("$DESTINATION") ;;
+            verify) ;;
+            *) exit 1 ;;
+          esac
+          registries='[]'
+          if (( ${#targets[@]} )); then
+            registries=$(jq -cn --args '$ARGS.positional' "${targets[@]}")
+          fi
+          echo "registries=$registries" >> "$GITHUB_OUTPUT"
+          echo "Release $RELEASE_TAG. Selected registries: $registries" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$registries" == '[]' && "$DESTINATION" != verify ]]; then
+            echo "::error::No release registry enabled. Set GHCR_MODE=public after making the package public, or configure DOCKERHUB_TOKEN and DOCKERHUB_USERNAME."
+            exit 1
+          fi
+
+  build:
+    needs: prepare
+    strategy: &native
       fail-fast: false
       matrix:
         include:
@@ -44,13 +95,9 @@ jobs:
           ref: refs/tags/${{ env.RELEASE_TAG }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify the published release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Check version and apply packaging fixes for early releases
         run: |
           set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9._-]+)?$ ]]
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq .draft)" == false ]]
           version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/shiritaibot/__init__.py)
           [[ "$version" == "${RELEASE_TAG#v}" ]]
           # 0.7.0 predates the image. Backport only the reviewed packaging
@@ -60,6 +107,11 @@ jobs:
             git show --format= --binary \
               c6c12dd565baf4c1f71a4190761ac8463b9281ad \
               8ac6aec9ff191be6114b3fd6ab1cd8f638937518 | git apply --index
+          fi
+          # Fix uv cache validation after image transfer, without moving a
+          # release tag or including any newer application code.
+          if [[ "$RELEASE_TAG" == 0.7.0 || "$RELEASE_TAG" == 0.7.1 ]]; then
+            git show --format= --binary fa1eec2f3e57710b76d95d3f86170feb9e2bcda9 -- Dockerfile | git apply --index
           fi
       - name: Build native image
         env:
@@ -72,6 +124,48 @@ jobs:
             --label "org.opencontainers.image.version=$RELEASE_TAG" \
             --label "org.opencontainers.image.licenses=AGPL-3.0-or-later" \
             -t "shiritaibot:local" .
+      - name: Export the native image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          file="shiritaibot-$RELEASE_TAG-$ARCH.tar.gz"
+          docker tag shiritaibot:local "shiritaibot:$RELEASE_TAG-$ARCH"
+          docker save "shiritaibot:$RELEASE_TAG-$ARCH" | gzip -1 > "$file"
+          sha256sum "$file" > "$file.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shiritaibot-${{ env.RELEASE_TAG }}-${{ matrix.arch }}
+          path: |
+            shiritaibot-*.tar.gz
+            shiritaibot-*.tar.gz.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  # Loading each archive on a fresh native runner also tests portability.
+  # A build-host-only test misses changes to filesystem metadata on pull.
+  verify:
+    needs: build
+    strategy: *native
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: shiritaibot-${{ env.RELEASE_TAG }}-${{ matrix.arch }}
+      - name: Verify and load the exported image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          file="shiritaibot-$RELEASE_TAG-$ARCH.tar.gz"
+          sha256sum -c "$file.sha256"
+          docker load -i "$file"
+          ref="shiritaibot:$RELEASE_TAG-$ARCH"
+          [[ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$ref")" == "linux/$ARCH" ]]
+          docker tag "$ref" shiritaibot:local
       - name: Verify offline startup and published port on the same data volume
         run: |
           set -euo pipefail
@@ -97,83 +191,14 @@ jobs:
               exit 1
             fi
           done
-      - name: Export the verified image
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          set -euo pipefail
-          file="shiritaibot-$RELEASE_TAG-$ARCH.tar.gz"
-          docker tag shiritaibot:local "shiritaibot:$RELEASE_TAG-$ARCH"
-          docker save "shiritaibot:$RELEASE_TAG-$ARCH" | gzip -1 > "$file"
-          sha256sum "$file" > "$file.sha256"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: shiritaibot-${{ env.RELEASE_TAG }}-${{ matrix.arch }}
-          path: |
-            shiritaibot-*.tar.gz
-            shiritaibot-*.tar.gz.sha256
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
-          overwrite: true
-
-  verify:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      registries: ${{ steps.targets.outputs.registries }}
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: shiritaibot-${{ env.RELEASE_TAG }}-*
-          merge-multiple: true
-      - name: Verify and load both native images
-        run: |
-          set -euo pipefail
-          for arch in amd64 arm64; do
-            file="shiritaibot-$RELEASE_TAG-$arch.tar.gz"
-            sha256sum -c "$file.sha256"
-            docker load -i "$file"
-            ref="shiritaibot:$RELEASE_TAG-$arch"
-            [[ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$ref")" == "linux/$arch" ]]
-          done
-      - name: Select release registries
-        id: targets
-        env:
-          DESTINATION: ${{ inputs.destination || 'configured' }}
-          GHCR_ENABLED: ${{ vars.GHCR_PUBLIC }}
-          HUB_USER: ${{ vars.DOCKERHUB_USERNAME }}
-        run: |
-          set -euo pipefail
-          targets=()
-          case "$DESTINATION" in
-            configured)
-              if [[ "$GHCR_ENABLED" == true ]]; then targets+=(ghcr.io); fi
-              if [[ -n "$HUB_USER" ]]; then targets+=(docker.io); fi
-              ;;
-            ghcr.io|docker.io) targets+=("$DESTINATION") ;;
-            verify) ;;
-            *) exit 1 ;;
-          esac
-          registries='[]'
-          if (( ${#targets[@]} )); then
-            registries=$(jq -cn --args '$ARGS.positional' "${targets[@]}")
-          fi
-          echo "registries=$registries" >> "$GITHUB_OUTPUT"
-          echo "Verified both image archives for $RELEASE_TAG. Selected registries: $registries" >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$registries" == '[]' && "$DESTINATION" != verify ]]; then
-            echo "::error::No release registry enabled. Enable GHCR_PUBLIC after making the package public, or configure DOCKERHUB_TOKEN and DOCKERHUB_USERNAME."
-            exit 1
-          fi
 
   publish:
-    needs: verify
-    if: needs.verify.outputs.registries != '[]'
+    needs: [prepare, verify]
+    if: needs.prepare.outputs.registries != '[]'
     strategy:
       fail-fast: false
       matrix:
-        registry: ${{ fromJSON(needs.verify.outputs.registries) }}
+        registry: ${{ fromJSON(needs.prepare.outputs.registries) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:
@@ -228,7 +253,23 @@ jobs:
           done
           docker buildx imagetools create --tag "$IMAGE:$RELEASE_TAG" \
             "$IMAGE:$RELEASE_TAG-amd64" "$IMAGE:$RELEASE_TAG-arm64"
+      - name: Check GHCR mirror visibility
+        id: mirror
+        if: matrix.registry == 'ghcr.io' && vars.GHCR_MODE == 'mirror' && (inputs.destination || 'configured') == 'configured'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          visibility=$(gh api "orgs/$GITHUB_REPOSITORY_OWNER/packages/container/shiritaibot" --jq .visibility)
+          if [[ "$visibility" == private ]]; then
+            docker manifest inspect "$IMAGE:$RELEASE_TAG" | jq -e \
+              '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]'
+            echo "private=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::GHCR is private. Mirrored $RELEASE_TAG only. No public latest tag was promoted."
+            echo "Private GHCR mirror: $IMAGE:$RELEASE_TAG. Make the package public and rerun to release latest." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Require anonymous access before updating latest
+        if: steps.mirror.outputs.private != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -247,4 +288,5 @@ jobs:
             docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$RELEASE_TAG"
             docker --config "$guest" manifest inspect "$IMAGE:latest" > latest.json
             diff <(jq -S '.manifests' version.json) <(jq -S '.manifests' latest.json)
+            echo "Verified anonymous access to $IMAGE:$RELEASE_TAG and matching latest." >> "$GITHUB_STEP_SUMMARY"
           fi
