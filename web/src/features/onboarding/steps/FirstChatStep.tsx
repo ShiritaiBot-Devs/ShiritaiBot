@@ -137,7 +137,11 @@ export function FirstChatStep({ wizard: w }: { wizard: Wizard }) {
           <strong className="ob-chat-head">{bot}</strong>
           <div className="ob-transcript" ref={viewport} role="log">
             <p>{t("opening", { owner: w.config.owner_name })}</p>
-            <MessageTimeline client={client} history={messages} />
+            <MessageTimeline
+              client={client}
+              session={session}
+              history={messages}
+            />
             {messages.at(-1)?.role === "user" && <small>{t("thinking")}</small>}
             {sent.length > 0 &&
               approvals.data

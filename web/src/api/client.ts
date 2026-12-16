@@ -16,6 +16,7 @@ import type {
   Health,
   HelpMenuSection,
   HistoryMessage,
+  ProactiveTrace,
   KnowledgeDetail,
   KnowledgeDocument,
   KnowledgeHit,
@@ -219,6 +220,7 @@ export interface ApiClient {
   helpMenuSections(): Promise<HelpMenuSection[]>;
   helpMenuImage(id: string): Promise<Blob>;
   history(session: string): Promise<HistoryMessage[]>;
+  proactiveTrace(session: string, seq: number): Promise<ProactiveTrace[]>;
   taskPlan(session: string): Promise<PlanStep[]>;
   directUsers(): Promise<DirectUser[]>;
   accessDirectory(draft?: AccessDraft): Promise<AccessDirectory>;
@@ -600,6 +602,11 @@ export function createClient(getToken: () => string): ApiClient {
     history: (session) =>
       request<HistoryMessage[]>(
         "/history?timeline=true&session=" + encodeURIComponent(session),
+      ),
+    proactiveTrace: (session, seq) =>
+      request<ProactiveTrace[]>(
+        "/history/proactive?" +
+          new URLSearchParams({ session, seq: String(seq) }),
       ),
     taskPlan: (session) =>
       request<PlanStep[]>("/task-plan?session=" + encodeURIComponent(session)),

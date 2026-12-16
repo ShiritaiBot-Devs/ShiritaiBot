@@ -1110,6 +1110,7 @@ export interface HistoryMessage {
   _original_content?: string;
   _client_ids?: string[];
   _elapsed_seconds?: number;
+  _proactive_trace?: { elapsed_seconds: number | null };
   _turn_id?: string;
   _turn_status?: string;
   role: "user" | "assistant" | "tool";
@@ -1117,6 +1118,20 @@ export interface HistoryMessage {
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   _speaker?: string;
+}
+
+export interface ProactiveTrace {
+  title: string;
+  source: string;
+  kind: string;
+  importance: number | null;
+  failed: boolean;
+  steps: {
+    at: string | null;
+    stage: string;
+    detail: string;
+    messages?: HistoryMessage[];
+  }[];
 }
 
 export interface FileDiff {

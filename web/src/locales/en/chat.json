@@ -102,6 +102,24 @@
     "dangerous": " (⚠ high risk, be careful)",
     "validUntil": "valid until {time}"
   },
+  "proactive": {
+    "origin": "Message from the Proactive Engine",
+    "elapsed": "Message from the Proactive Engine · Took {time}",
+    "loading": "Loading activity…",
+    "retry": "Couldn’t load activity. Retry",
+    "unavailable": "No activity recorded",
+    "importance": "Importance {level}/4",
+    "stages": {
+      "received": "Event received",
+      "filtered": "Importance assessed",
+      "running": "Task execution",
+      "waiting": "Waiting for input",
+      "queued": "Notification queued",
+      "deferred": "Delivery deferred",
+      "notified": "Passed to adapter",
+      "failed": "Delivery failed"
+    }
+  },
   "timeline": {
     "code": "Code",
     "copyCode": "Copy code",

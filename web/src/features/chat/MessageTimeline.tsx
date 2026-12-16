@@ -12,6 +12,8 @@ import { useTranslation } from "react-i18next";
 import type { ApiClient } from "../../api/client";
 import type { HistoryMessage } from "../../api/types";
 import { buildTimeline, type TimelineEntry } from "../../lib/timeline";
+import { formatDateTime, formatTime } from "../../lib/utils";
+import { LoadingBar } from "../../components/LoadingBar";
 import { Collapse } from "../../ui/Collapse";
 import { ToolCallRow } from "./ToolCallRow";
 import "./thread-messages.css";
@@ -61,6 +63,92 @@ function TimelineFold({
   );
 }
 
+function ProactiveSteps({
+  client,
+  session,
+  seq,
+  renderEntry,
+}: {
+  client: ApiClient;
+  session: string;
+  seq: number;
+  renderEntry: (entry: TimelineEntry, index: number) => ReactNode;
+}) {
+  const { t } = useTranslation("chat");
+  const trace = useQuery({
+    queryKey: ["proactive-trace", session, seq],
+    queryFn: () => client.proactiveTrace(session, seq),
+    staleTime: Infinity,
+    retry: false,
+  });
+  if (trace.isPending) return <LoadingBar label={t("proactive.loading")} />;
+  if (trace.isError)
+    return (
+      <button
+        type="button"
+        className="ui-quiet"
+        onClick={() => void trace.refetch()}
+      >
+        {t("proactive.retry")}
+      </button>
+    );
+  return (
+    <div className="thread-steps">
+      {trace.data.map((event, index) => (
+        <section className="thread-trace" key={index}>
+          <header>
+            <strong>{event.title}</strong>
+            <span>{event.kind || event.source}</span>
+            {event.importance != null && (
+              <span>
+                {t("proactive.importance", { level: event.importance })}
+              </span>
+            )}
+            {event.failed && (
+              <span className="text-[var(--danger)]">
+                {t("timeline.failed")}
+              </span>
+            )}
+          </header>
+          {!event.steps.length && <small>{t("proactive.unavailable")}</small>}
+          {event.steps.map((step, i) => (
+            <div key={i} className="thread-trace-step">
+              <div>
+                {step.at && (
+                  <time dateTime={step.at} title={formatDateTime(step.at)}>
+                    {formatTime(step.at)}
+                  </time>
+                )}
+                <strong>
+                  {t(`proactive.stages.${step.stage}`, {
+                    defaultValue: step.stage,
+                  })}
+                </strong>
+                {step.detail &&
+                  step.detail !== event.title &&
+                  step.detail !== event.steps[i - 1]?.detail && (
+                    <span>{step.detail}</span>
+                  )}
+              </div>
+              {step.messages?.length ? (
+                <div className="thread-steps">
+                  {buildTimeline(step.messages).map((entry, n) =>
+                    entry.kind === "tools"
+                      ? entry.items.map((item, j) => (
+                          <ToolCallRow key={j} item={item} />
+                        ))
+                      : renderEntry(entry, n),
+                  )}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function HelpImage({
   client,
   id,
@@ -92,9 +180,11 @@ function HelpImage({
 
 export function MessageTimeline({
   client,
+  session,
   history,
 }: {
   client: ApiClient;
+  session: string;
   history: HistoryMessage[];
 }) {
   const { t } = useTranslation("chat");
@@ -118,6 +208,7 @@ export function MessageTimeline({
       );
     }
     const message = entry.message;
+    const trace = message._proactive_trace;
     const text =
       (entry.kind === "user"
         ? (message._original_content ?? message.content?.split("\n<context")[0])
@@ -139,14 +230,33 @@ export function MessageTimeline({
         className="thread-message"
         data-author={entry.kind}
       >
-        {elapsed &&
+        {trace && message._seq !== undefined ? (
+          <TimelineFold
+            label={
+              trace.elapsed_seconds == null
+                ? t("proactive.origin")
+                : t("proactive.elapsed", {
+                    time: elapsedTime(trace.elapsed_seconds),
+                  })
+            }
+          >
+            <ProactiveSteps
+              client={client}
+              session={session}
+              seq={message._seq}
+              renderEntry={renderEntry}
+            />
+          </TimelineFold>
+        ) : (
+          elapsed &&
           (entry.kind === "assistant" && entry.steps?.length ? (
             <TimelineFold label={elapsed}>
               <div className="thread-steps">{entry.steps.map(renderEntry)}</div>
             </TimelineFold>
           ) : (
             <small>{elapsed}</small>
-          ))}
+          ))
+        )}
         {message._turn_status === "failed" && (
           <small className="text-[var(--danger)]">{t("timeline.failed")}</small>
         )}

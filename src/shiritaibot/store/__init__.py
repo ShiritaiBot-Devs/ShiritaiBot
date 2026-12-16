@@ -350,6 +350,7 @@ class Store:
         memory_profile: str = "default",
         timeline: bool = False,
         hide_settings_commands: bool = False,
+        message_seq: int | None = None,
     ) -> list[dict]:
         epoch = await self.get("session_epoch", memory_context_key(session, memory_profile))
         condition = "" if include_commands else " AND COALESCE(json_extract(data,'$._command'),0)=0"
@@ -363,15 +364,35 @@ class Store:
                     AND is_settings_command(json_extract(c.data,'$.content'))
                 )
             )"""
+        args: tuple = (session, epoch["seq"] if epoch else 0, memory_profile)
+        if message_seq is not None:
+            condition += " AND seq=?"
+            args += (message_seq,)
         recent = (
             "SELECT seq,turn,data FROM messages WHERE session=? AND seq>?"
             f" AND {MEMORY_PROFILE_FILTER}" + condition + " ORDER BY seq DESC LIMIT ?"
         )
-        args = (session, epoch["seq"] if epoch else 0, memory_profile, limit)
+        args += (limit,)
         if not timeline:
             rows = await self.query(f"SELECT data FROM ({recent}) ORDER BY seq", args)
             return [json.loads(row["data"]) for row in rows]
 
+        return await self._timeline(session, recent, args)
+
+    async def proactive_timeline(self, session: str, tool_session: str) -> list[dict]:
+        # This session belongs to a single event and may span multiple attempts.
+        return await self._timeline(
+            session,
+            "SELECT seq,turn,data FROM messages WHERE session=? "
+            "AND json_extract(data,'$.role') IN ('assistant','tool')",
+            (session,),
+            tool_session=tool_session,
+        )
+
+    async def _timeline(
+        self, session: str, recent: str, args: tuple, *, tool_session: str = ""
+    ) -> list[dict]:
+        tool_session = tool_session or session
         rows = await self.query(
             "SELECT m.seq,m.turn,m.data,d.data AS diff,json_extract(t.data,'$.status') AS status,"
             "(julianday(json_extract(t.data,'$.finished')) - "
@@ -379,7 +400,7 @@ class Store:
             f"FROM ({recent}) m LEFT JOIN records t ON t.kind='turn' AND t.id=m.turn "
             "AND t.scope=? LEFT JOIN records d ON d.kind='tool_diff' AND d.scope=? "
             "AND d.id=m.turn||':'||json_extract(m.data,'$.tool_call_id') ORDER BY m.seq DESC",
-            (*args, session, session),
+            (*args, session, tool_session),
         )
         messages, finished = [], set()
         for row in rows:
@@ -419,7 +440,7 @@ class Store:
             for row in await self.query(
                 f"SELECT id,json_extract(data,'$.content') AS content FROM records "
                 f"WHERE kind='artifact' AND scope=? AND id IN ({marks})",
-                (session, *artifacts),
+                (tool_session, *artifacts),
             ):
                 try:
                     output = json.loads(row["content"])

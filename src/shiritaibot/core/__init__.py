@@ -348,12 +348,21 @@ class Provider(Protocol):
     ) -> Reply: ...
 
 
+def handoff_message(text: str, proactive_ids: list[str] | None = None) -> dict:
+    message: dict = {"role": "assistant", "content": text, "_proactive": True}
+    if proactive_ids:
+        message["_proactive_ids"] = proactive_ids
+    return message
+
+
 class RuntimePort(Protocol):
     async def submit(self, ctx: Context, text: str) -> str: ...
 
     async def session_locale(self, session: str) -> tuple[Locale, bool]: ...
 
-    async def handoff(self, session: str, text: str, send) -> None: ...
+    async def handoff(
+        self, session: str, text: str, send, *, proactive_ids: list[str] | None = None
+    ) -> None: ...
 
 
 class ApprovalPort(Protocol):

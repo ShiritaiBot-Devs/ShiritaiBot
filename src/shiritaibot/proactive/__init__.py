@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import re
 from datetime import datetime
@@ -901,12 +902,15 @@ class ProactiveEngine:
             recipient = t("proactive.recipient.session") if scoped else t("proactive.recipient.owner")
             log.log(Text("proactive.log.sending", recipient=recipient, count=len(notes), source=source, brief=brief(text, 120)))
             try:
-                if scoped:
-                    if self.notify_session is None:
-                        raise PublicError("proactive.routineDeliveryMissing")
-                    await self.notify_session(target, text)
+                notify = self.notify_session if scoped else self.notify
+                if notify is None:
+                    raise PublicError("proactive.routineDeliveryMissing")
+                args = (target, text) if scoped else (text,)
+                # Older notification callbacks accept only the target and text.
+                if "proactive_ids" in inspect.signature(notify).parameters:
+                    await notify(*args, proactive_ids=[note["id"] for note in notes])
                 else:
-                    await self.notify(text)
+                    await notify(*args)
             except PublicError as exc:
                 if not scoped:
                     raise

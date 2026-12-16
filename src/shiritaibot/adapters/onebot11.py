@@ -42,6 +42,7 @@ from shiritaibot.core import (
     canonical,
     current_reply,
     fingerprint,
+    handoff_message,
     now,
     uid,
 )
@@ -1348,20 +1349,22 @@ class AdapterHub:
             }
         ]
 
-    async def notify_owner(self, text: str, *, handoff: bool = True) -> None:
+    async def notify_owner(
+        self, text: str, *, handoff: bool = True, proactive_ids: list[str] | None = None
+    ) -> None:
         session = self.config.value.owner_notification_session()
         if not handoff:
             # Approval prompts must be visible while the requesting turn waits for approval;
             # plugins cannot rewrite or cancel them.
             await self.enqueue(session, text, decorate=False)
         elif self.runtime is not None:
-            await self.runtime.handoff(session, text, self.enqueue)
+            await self.runtime.handoff(session, text, self.enqueue, proactive_ids=proactive_ids)
         else:
             await self.enqueue(session, text)
             await self.store.append(
                 session,
                 "handoff",
-                {"role": "assistant", "content": text, "_proactive": True},
+                handoff_message(text, proactive_ids),
                 memory_profile=self.config.value.session_memory(session),
             )
 

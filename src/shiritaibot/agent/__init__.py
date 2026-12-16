@@ -36,6 +36,7 @@ from shiritaibot.core import (
     current_reply,
     delegated_workspace,
     fingerprint,
+    handoff_message,
     now,
     record_usage_for,
     uid,
@@ -461,14 +462,16 @@ class AgentRuntime:
             return locale, True
         return self.config.value.locale, False
 
-    async def handoff(self, session: str, text: str, send) -> None:
+    async def handoff(
+        self, session: str, text: str, send, *, proactive_ids: list[str] | None = None
+    ) -> None:
         # Append between turns, never between an assistant tool call and its result.
         async with self.context_locks.setdefault(session, asyncio.Lock()):
             await send(session, text)
             await self.store.append(
                 session,
                 "handoff",
-                {"role": "assistant", "content": text, "_proactive": True},
+                handoff_message(text, proactive_ids),
                 memory_profile=self.config.value.session_memory(session),
             )
 

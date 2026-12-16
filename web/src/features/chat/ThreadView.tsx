@@ -147,7 +147,11 @@ export function ThreadView({
                 )}
               </div>
             )}
-          <MessageTimeline client={client} history={messages} />
+          <MessageTimeline
+            client={client}
+            session={session}
+            history={messages}
+          />
           <AnimatedItems items={approvals}>
             {(row, leaving, ref) => (
               <ApprovalBanner

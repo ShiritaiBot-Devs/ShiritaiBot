@@ -102,6 +102,24 @@
     "dangerous": "（⚠ 高危，慎重）",
     "validUntil": "{time} 前有效"
   },
+  "proactive": {
+    "origin": "来自主动性引擎的消息",
+    "elapsed": "来自主动性引擎的消息，用时 {time}",
+    "loading": "正在读取调用流程…",
+    "retry": "读取调用流程失败，点击重试",
+    "unavailable": "没有可用的调用记录",
+    "importance": "重要性 {level}/4",
+    "stages": {
+      "received": "收到事件",
+      "filtered": "判断重要性",
+      "running": "执行任务",
+      "waiting": "等待确认",
+      "queued": "加入通知队列",
+      "deferred": "延迟发送",
+      "notified": "已交给适配器",
+      "failed": "发送失败"
+    }
+  },
   "timeline": {
     "code": "代码",
     "copyCode": "复制代码",

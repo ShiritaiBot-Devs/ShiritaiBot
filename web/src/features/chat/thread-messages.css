@@ -25,6 +25,41 @@ button.thread-fold.ui-quiet {
   padding-block: 12px 16px;
   gap: 12px;
 }
+.thread-trace {
+  min-width: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.thread-trace > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.thread-trace > header strong {
+  font-size: 14px;
+  color: var(--text);
+}
+.thread-trace-step {
+  margin-block-start: 8px;
+  line-height: 1.6;
+}
+.thread-trace-step time {
+  margin-inline-end: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.thread-trace-step > div:first-child > span {
+  margin-inline-start: 8px;
+  white-space: pre-wrap;
+}
+.thread-trace-step > .thread-steps {
+  gap: 4px;
+  padding-block: 4px;
+  color: var(--text);
+}
 .thread-tool-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

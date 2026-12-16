@@ -321,7 +321,9 @@ class Application:
         else:
             await self.adapters.enqueue(session, text, image=image)
 
-    async def notify_session(self, session: str, text: str) -> None:
+    async def notify_session(
+        self, session: str, text: str, *, proactive_ids: list[str] | None = None
+    ) -> None:
         thread = await self.store.dm.session(session) if session.startswith(("private:", "sess:")) else {}
         channel = thread.get("channel_ref", session)
         if (
@@ -330,7 +332,7 @@ class Application:
             or is_feishu_session(channel) and not self.config.value.active_feishu_session(channel)
         ):
             raise PublicError("app.routineUnbound")
-        await self.runtime.handoff(session, text, self.adapters.enqueue)
+        await self.runtime.handoff(session, text, self.adapters.enqueue, proactive_ids=proactive_ids)
 
     async def notify_approval(
         self, text: str, *, session: str | None = None, batch_id: str = "",

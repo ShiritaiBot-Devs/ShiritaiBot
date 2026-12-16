@@ -77,6 +77,7 @@ from shiritaibot.web.chat_files import upload_attachment, workspace_for, workspa
 from shiritaibot.web.exchange_rates import ExchangeRates
 from shiritaibot.web.feishu_qr import FeishuQrApply, FeishuQrRegistration, FeishuQrStart
 from shiritaibot.web.inbox import WebInbox
+from shiritaibot.web.proactive import add_trace_summaries, event_trace, notification_ids
 
 
 class UserTierInput(Model):
@@ -773,7 +774,23 @@ def create_app(
             timeline=timeline,
             hide_settings_commands=session.startswith("web:"),
         )
-        return [row for row in rows if not row.get("_goal_continuation")]
+        rows = [row for row in rows if not row.get("_goal_continuation")]
+        if timeline:
+            await add_trace_summaries(runtime.store, rows, runtime.config.value.owner_notification_session())
+        for row in rows:
+            row.pop("_proactive_ids", None)
+        return rows
+
+    @api.get("/api/history/proactive", dependencies=protected)
+    async def proactive_history(session: str, seq: int = Query(ge=1), profile: str | None = None):
+        rows = await runtime.store.history(
+            session, limit=1, memory_profile=profile or await stored_memory_profile(session),
+            timeline=True, message_seq=seq,
+        )
+        linked = await notification_ids(runtime.store, rows, runtime.config.value.owner_notification_session())
+        if seq not in linked:
+            raise HTTPException(404)
+        return [await event_trace(runtime.store, key, session) for key in linked[seq]]
 
     @api.get("/api/task-plan", dependencies=protected)
     async def task_plan(session: str):
