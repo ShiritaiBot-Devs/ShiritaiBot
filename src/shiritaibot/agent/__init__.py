@@ -17,6 +17,7 @@ from shiritaibot.adapters.qq_official import QQReplyStream
 from shiritaibot.agent.commands import cancel_web_queue, command
 from shiritaibot.agent.context import (
     ContextManager,
+    ReviewHistory,
     context_tokens,
     dialogue_message,
 )
@@ -1440,6 +1441,7 @@ class AgentRuntime:
                                 output = await execution.work(
                                     bundle.execute, self.registry,
                                     replace(ctx, tool_call_id=call["id"]), function, hooks, info,
+                                    history=ReviewHistory(history, current_start, actor.steering if actor else ()),
                                 )
                             except InteractionRequired as interaction:
                                 elapsed = time.monotonic() - called

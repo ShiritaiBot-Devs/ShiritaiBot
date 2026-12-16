@@ -89,7 +89,7 @@ class ToolBundle:
             raise PublicError("approvals.policyDenied")
         return {"name": target, "arguments": canonical(object_args(args.get("arguments", {})))}
 
-    async def execute(self, registry, ctx, function, hooks=None, info=None):
+    async def execute(self, registry, ctx, function, hooks=None, info=None, *, history=None):
         name, args = function["name"], function["arguments"]
 
         def hook_args():
@@ -103,7 +103,7 @@ class ToolBundle:
         if name == "tool_search":
             output = await registry.execute(ctx, name, args, deferred_names=self.deferred_names)
         else:
-            output = await registry.execute(ctx, name, args)
+            output = await registry.execute(ctx, name, args, history)
         if hooks is not None and hooks.has("tool_result"):
             await hooks.call("tool_result", info, name, hook_args(), output)
         return output

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from itertools import islice
+from typing import TYPE_CHECKING
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
@@ -23,6 +24,9 @@ from shiritaibot.core.logs import describe_session, get_logger
 from shiritaibot.core.text import redact_secrets
 from shiritaibot.i18n import Text, t
 from shiritaibot.tools.deferred import META_NAMES, ToolBundle, catalog, meta_specs, search
+
+if TYPE_CHECKING:
+    from shiritaibot.agent.context import ReviewHistory
 
 log = get_logger("tools.log.source")
 
@@ -82,7 +86,10 @@ class ToolRegistry:
              and self.permissions.decision(ctx, tool) != "deny"), args,
         )
 
-    async def execute(self, ctx: Context, name: str, arguments: str | dict, *, deferred_names=None, watch_grant=None) -> str:
+    async def execute(
+        self, ctx: Context, name: str, arguments: str | dict, history: ReviewHistory | None = None,
+        *, deferred_names=None, watch_grant=None,
+    ) -> str:
         try:
             if name == "tool_search" and deferred_names:
                 value = self.search_tools(ctx, arguments, deferred_names)
@@ -103,7 +110,7 @@ class ToolRegistry:
             if details:
                 return canonical({"error": t("tools.schemaInvalid") + "\n".join(details)})
             with record_usage_for(ctx.session):
-                ctx = await self.permissions.authorize(ctx, tool, args, watch_grant=watch_grant)
+                ctx = await self.permissions.authorize(ctx, tool, args, history=history, watch_grant=watch_grant)
                 timeout = tool.timeout
                 if timeout == "default":
                     config = getattr(self.permissions, "config", None)

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator, Sized
+from dataclasses import dataclass
 
 from shiritaibot.core import PublicError, canonical, fingerprint
 from shiritaibot.core.logs import describe_session, get_logger
@@ -75,6 +77,70 @@ def dialogue_message(message: dict) -> dict:
                 )
             content = original + context
     return {"role": role, "content": content}
+
+
+def _reference_values(value) -> Iterator[str | int]:
+    """Match values across schemas, excluding property names and boolean flags."""
+    if isinstance(value, (list, dict)):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from _reference_values(item)
+    elif type(value) in (str, int) and value != "":
+        yield value
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewHistory:
+    """A lazy view of the turn and its live queue of unprocessed corrections."""
+
+    messages: list[dict]
+    start: int
+    pending_input: Sized = ()
+
+    def select(self, arguments: dict) -> Iterator[dict]:
+        history, start = self.messages, self.start
+        # An argument can refer to a record anywhere in an earlier result. Keep the
+        # latest matching result per value, regardless of the tool or field name.
+        references = set(_reference_values(arguments))
+        dialogue = {"user": 4, "assistant": 4, "note": 1}
+        tools: set[str] = set()
+        pending: set[str] = set()
+        selected = []
+        for i in reversed(range(len(history))):
+            message = history[i]
+            # Runtime notes have their own slot so they cannot displace user instructions.
+            role = "note" if message.get("_runtime_note") else message["role"]
+            keep = i >= len(history) - 12 or (i >= start and role == "user")
+            if dialogue.get(role, 0) and message.get("content"):
+                keep = True
+                dialogue[role] -= 1
+            if role == "tool":
+                content = message.get("content")
+                if references and isinstance(content, str):
+                    try:
+                        content = json.loads(content)
+                    except ValueError:
+                        pass
+                    matches = references.intersection(_reference_values(content))
+                    if matches:
+                        references -= matches
+                        message = {**message, "_referenced": True}
+                        keep = True
+                # Repeated calls should not displace the last result from other tools.
+                name = message.get("_tool_name")
+                if i >= start and name and name not in tools and len(tools) < 6:
+                    tools.add(name)
+                    keep = True
+                if keep and message.get("tool_call_id"):
+                    pending.add(message["tool_call_id"])
+            elif calls := message.get("tool_calls"):
+                # The pending proposal is already supplied separately with its full arguments.
+                paired = [call for call in calls if call.get("id") in pending]
+                pending.difference_update(call["id"] for call in paired)
+                message = {**message, "tool_calls": paired}
+                keep = bool(paired or (keep and message.get("content")))
+            if keep:
+                selected.append({**message, "_current_turn": i >= start})
+        yield from reversed(selected)
 
 
 def transcript(

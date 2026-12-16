@@ -39,6 +39,7 @@
   "policyDenied": "The permission policy blocked the tool",
   "deniedByOwner": "The owner denied this call",
   "bindingChanged": "The connection's session binding changed.",
+  "inputChanged": "New user input arrived. This call did not run. Read the new message before continuing.",
   "changedDuring": "Permissions changed during approval; not run",
   "notFound": "The approval doesn't exist, was already handled, or expired",
   "autoFailedError": "Auto-approval failed: {exc}; not run",

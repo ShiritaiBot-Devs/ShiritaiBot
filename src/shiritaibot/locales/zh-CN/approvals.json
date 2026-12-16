@@ -39,6 +39,7 @@
   "policyDenied": "工具被权限策略拒绝",
   "deniedByOwner": "主人拒绝了本次调用",
   "bindingChanged": "协议端会话绑定已变更。",
+  "inputChanged": "收到新的用户消息，本次调用未执行。请先阅读新消息再决定下一步。",
   "changedDuring": "审批期间权限已变更，未执行",
   "notFound": "审批不存在、已处理或已过期",
   "autoFailedError": "自动审批失败：{exc}，未执行",

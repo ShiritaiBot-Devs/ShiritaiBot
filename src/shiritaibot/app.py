@@ -405,7 +405,7 @@ class Application:
         return warnings
 
     async def refresh_secret_list(self) -> None:
-        """Cache decrypted credentials so tool output can be scrubbed of them."""
+        """Share one credential snapshot for tool output and model review."""
         values = []
         for row in await self.store.list("secret"):
             try:
@@ -414,7 +414,7 @@ class Application:
                 continue
             if len(value) >= 6:
                 values.append(value)
-        self.registry.secrets = tuple(values)
+        self.registry.secrets = self.permissions.secrets = tuple(values)
 
     async def reconfigure(self, settings: Settings, *, expected_version: int | None = None) -> None:
         async with self.configure_lock:

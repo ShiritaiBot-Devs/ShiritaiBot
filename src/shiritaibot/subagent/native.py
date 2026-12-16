@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from shiritaibot.agent import repair_history
+from shiritaibot.agent.context import ReviewHistory
 from shiritaibot.agent.execution import TurnExecution, TurnLimit, TurnState
 from shiritaibot.api.event import Turn
 from shiritaibot.auth.delegation import native_context
@@ -144,7 +145,7 @@ class NativeRunner:
                     fn = bundle.resolve(fn, self.registry, ctx)
                     output = await execution.work(
                         bundle.execute, self.registry, replace(ctx, tool_call_id=call["id"]),
-                        fn, self.hooks, info,
+                        fn, self.hooks, info, history=ReviewHistory(history, start),
                     )
                 except PublicError as exc:
                     output = canonical({"error": str(exc)})

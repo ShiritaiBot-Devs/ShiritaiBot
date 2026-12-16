@@ -456,8 +456,9 @@ class Store:
                 ORDER BY seq DESC LIMIT 4
             )
             SELECT * FROM recent UNION SELECT * FROM user_inputs UNION SELECT * FROM replies
+            UNION SELECT * FROM scoped WHERE turn=? AND turn!='' AND json_extract(data,'$.role')='user'
             ORDER BY seq""",
-            (session, epoch["seq"] if epoch else 0, memory_profile),
+            (session, epoch["seq"] if epoch else 0, memory_profile, turn),
         )
         return [
             {**json.loads(row["data"]), "_current_turn": bool(turn and row["turn"] == turn)}
