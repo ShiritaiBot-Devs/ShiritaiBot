@@ -190,6 +190,16 @@ When you add text that users will read, follow the [internationalization guide](
 
 To help shape what comes next, join the ShiritaiBot feedback group on QQ: **1134225815**.
 
+## Star History
+
+<a href="https://www.star-history.com/?repos=shiritaibot-devs%2Fshiritaibot&type=date&legend=bottom-right">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=shiritaibot-devs/shiritaibot&type=date&theme=dark&legend=bottom-right" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=shiritaibot-devs/shiritaibot&type=date&legend=bottom-right" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=shiritaibot-devs/shiritaibot&type=date&legend=bottom-right" />
+ </picture>
+</a>
+
 ## Acknowledgements and related projects
 
 - [NapNeko/NapCatQQ](https://github.com/NapNeko/NapCatQQ): an excellent OneBot protocol client for QQ.
