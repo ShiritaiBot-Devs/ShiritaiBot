@@ -51,29 +51,13 @@ bash -n scripts/install.sh
 
 ### One-command deployment
 
-Start Docker and run this in a macOS or Linux terminal. The script pulls `fallaxaura/shiritaibot:latest` from [Docker Hub](https://hub.docker.com/r/fallaxaura/shiritaibot), creates the container, publishes a local port and prints the sign-in link when the WebUI is ready. The Linux AMD64 and ARM64 images include the WebUI and default plugin runtime. You need Bash and curl. No Git, Compose or local build is required.
+Start Docker and paste this one line into Bash, zsh or PowerShell 7. Docker pulls the latest stable image from [Docker Hub](https://hub.docker.com/r/fallaxaura/shiritaibot), creates the volume and container, starts the WebUI and prints a sign-in link.
 
 ```bash
-curl -fsSL https://shiritaibot.dev/deploy-docker.sh | bash
+docker create --name shiritaibot --pull=always --init --restart unless-stopped -p 127.0.0.1:8765:8765 -v shiritaibot-data:/data fallaxaura/shiritaibot:latest && docker start shiritaibot && docker exec shiritaibot login-link
 ```
 
-Running `bash scripts/deploy-docker.sh` in the repository also pulls the image. To use host port 9876 and a separate volume, set the variables on the Bash side of the pipe.
-
-```bash
-curl -fsSL https://shiritaibot.dev/deploy-docker.sh | SHIRITAI_CONTAINER_NAME=mybot SHIRITAI_PORT=9876 bash
-```
-
-- `SHIRITAI_CONTAINER_NAME` defaults to `shiritaibot`, with a volume named `<container-name>-data`. Use the same name when updating.
-- `SHIRITAI_PORT` defaults to `8765` and binds to `127.0.0.1` only. Use `SHIRITAI_ALLOWED_HOSTS` for space-separated reverse proxy hostnames.
-- `SHIRITAI_DATA_DIR` accepts an existing writable absolute path without commas. Non-root Linux users write to bind mounts with their own UID/GID. Otherwise allow UID/GID 1000:1000 to write. The script will not switch an existing instance to a different data location.
-
-### Run Docker directly
-
-Use this command instead for PowerShell 7 or if you prefer managing containers directly. It also works in Bash and zsh. On macOS and Windows, select Linux containers in Docker Desktop.
-
-```bash
-docker run -d --name shiritaibot --init --restart unless-stopped -p 127.0.0.1:8765:8765 -v shiritaibot-data:/data fallaxaura/shiritaibot:latest && docker exec shiritaibot login-link
-```
+The image includes the WebUI and default plugin runtime for Linux AMD64 and ARM64. Select Linux containers in Docker Desktop. The command runs `docker start` only if `docker create` succeeds. Use it once per container name.
 
 Once the WebUI is ready, open the link printed in your terminal. Keep the link private because it includes your admin token. By default, only the Docker host can reach <http://127.0.0.1:8765>. You can close the terminal.
 
@@ -91,15 +75,27 @@ If NapCat runs in Docker, put both containers on the same user-defined network a
 
 ### Upgrades and migration
 
-**For a script-managed container**, stop the service, back up all of `/data` and rerun the script with the same container name. It pulls the image and reuses the mount, port and allowed hosts unless you specify a new port or hosts. If the image and settings match, it reuses the container. On replacement, it keeps the previous container stopped as `<name>-previous-<ID>`. If Docker cannot start the replacement, the script attempts to restore the original container and its previous running state. If the app starts but fails its readiness check, the script stops it for inspection. Check data compatibility or restore your backup before reverting.
-
-The script leaves containers created by hand alone and will not rebuild containers with custom networks. **For a manual install or a custom network**, use these steps.
+**For containers created with `docker create`, `docker run` or custom networks**
 
 1. Run `docker pull fallaxaura/shiritaibot:latest` and record the original image version and options.
 2. Run `docker stop shiritaibot` and back up all of `/data`. Keep the old container with `docker rename shiritaibot shiritaibot-old`. If you chose a custom name, substitute it throughout.
 3. Run the installation command with the same volume, port and network. Check sign-in, chat history and channel connections. To roll back, stop the new container, restore a matching backup if needed, and start the old container. Never let two instances write to the same data.
 
-To switch from Compose, run `docker compose stop` in the deployment directory and back up `./.local/docker-data` or your custom data directory. Bind its absolute path as described above. Check write permissions and the NapCat connection first. To retain the original installation, follow the next section.
+To switch from Compose, run `docker compose stop` in the deployment directory and back up `./.local/docker-data` or your custom data directory. Bind its absolute path as described above. Check write permissions and the NapCat connection first. To keep using Compose, follow [Build from source with Compose on Linux](#build-from-source-with-compose-on-linux).
+
+### Existing script-managed containers
+
+Only use [deploy-docker.sh](https://shiritaibot.dev/deploy-docker.sh) for instances managed by the Bash installer. It leaves manually created containers alone and will not replace containers with custom networks. From a current checkout, run `bash scripts/deploy-docker.sh`. To reuse a custom name and port, run the following from the repository root.
+
+```bash
+SHIRITAI_CONTAINER_NAME=mybot SHIRITAI_PORT=9876 bash scripts/deploy-docker.sh
+```
+
+- `SHIRITAI_CONTAINER_NAME` defaults to `shiritaibot`, with a volume named `<container-name>-data`. Use the same name when updating.
+- `SHIRITAI_PORT` defaults to `8765` and binds to `127.0.0.1` only. Use `SHIRITAI_ALLOWED_HOSTS` for space-separated reverse proxy hostnames.
+- `SHIRITAI_DATA_DIR` accepts an existing writable absolute path without commas. Non-root Linux users write to bind mounts with their own UID/GID. Otherwise allow UID/GID 1000:1000 to write. The script will not switch an existing instance to a different data location.
+
+**For a script-managed container**, stop the service, back up all of `/data` and rerun the script with the same container name. It pulls the image and reuses the mount, port and allowed hosts unless you specify a new port or hosts. If the image and settings match, it reuses the container. On replacement, it keeps the previous container stopped as `<name>-previous-<ID>`. If Docker cannot start the replacement, the script attempts to restore the original container and its previous running state. If the app starts but fails its readiness check, the script stops it for inspection. Check data compatibility or restore your backup before reverting.
 
 ### Build from source with Compose on Linux
 

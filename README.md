@@ -92,16 +92,10 @@ curl -fsSL https://raw.githubusercontent.com/ShiritaiBot-Devs/ShiritaiBot/main/s
 
 **Docker 后台运行**（Linux AMD64 / ARM64，或 Docker Desktop 的 Linux 容器）
 
-启动 Docker，在 macOS 或 Linux 终端粘贴下面一行。脚本从 [Docker Hub](https://hub.docker.com/r/fallaxaura/shiritaibot) 拉取最新正式版，创建数据卷并自动启动后台。需要 curl 和 Bash，无需 Git 或 Compose。
+启动 Docker，在 Bash、zsh 或 PowerShell 7 中粘贴下面一行。Docker 会从 [Docker Hub](https://hub.docker.com/r/fallaxaura/shiritaibot) 拉取最新正式版，创建数据卷和容器，自动启动后台并打印登录链接。
 
 ```bash
-curl -fsSL https://shiritaibot.dev/deploy-docker.sh | bash
-```
-
-如果使用 PowerShell 7，或希望直接运行 Docker 命令，改用下面一行。两种方式任选其一。
-
-```bash
-docker run -d --name shiritaibot --init --restart unless-stopped -p 127.0.0.1:8765:8765 -v shiritaibot-data:/data fallaxaura/shiritaibot:latest && docker exec shiritaibot login-link
+docker create --name shiritaibot --pull=always --init --restart unless-stopped -p 127.0.0.1:8765:8765 -v shiritaibot-data:/data fallaxaura/shiritaibot:latest && docker start shiritaibot && docker exec shiritaibot login-link
 ```
 
 点击终端打印的链接即可登录后台。链接含管理员令牌，请勿分享。默认仅本机可访问，数据保存在 `shiritaibot-data` 卷中。关闭终端后服务继续运行。再次获取链接可执行 `docker exec shiritaibot login-link`。

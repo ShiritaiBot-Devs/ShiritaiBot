@@ -70,29 +70,13 @@ bash -n scripts/install.sh
 
 ### 一键部署
 
-启动 Docker 后，在 macOS 或 Linux 终端运行下面一行。脚本默认从 [Docker Hub](https://hub.docker.com/r/fallaxaura/shiritaibot) 拉取 `fallaxaura/shiritaibot:latest`，创建容器、映射本机端口，等待后台就绪并输出登录链接。镜像包含 WebUI 和默认插件运行环境，支持 Linux AMD64 / ARM64。需要 Bash 和 curl，无需 Git、Compose 或本地构建。
+启动 Docker，在 Bash、zsh 或 PowerShell 7 中粘贴下面一行。Docker 会从 [Docker Hub](https://hub.docker.com/r/fallaxaura/shiritaibot) 拉取最新正式版，创建数据卷和容器，自动启动后台并打印登录链接。
 
 ```bash
-curl -fsSL https://shiritaibot.dev/deploy-docker.sh | bash
+docker create --name shiritaibot --pull=always --init --restart unless-stopped -p 127.0.0.1:8765:8765 -v shiritaibot-data:/data fallaxaura/shiritaibot:latest && docker start shiritaibot && docker exec shiritaibot login-link
 ```
 
-在源码目录运行 `bash scripts/deploy-docker.sh` 也会拉取同一镜像。可用环境变量自定义部署，例如在宿主机使用端口 9876 和单独的数据卷。
-
-```bash
-curl -fsSL https://shiritaibot.dev/deploy-docker.sh | SHIRITAI_CONTAINER_NAME=mybot SHIRITAI_PORT=9876 bash
-```
-
-- `SHIRITAI_CONTAINER_NAME` 默认为 `shiritaibot`，数据卷默认为 `<容器名>-data`。更新时请指定同一容器名。
-- `SHIRITAI_PORT` 默认为 `8765`，只发布到 `127.0.0.1`。`SHIRITAI_ALLOWED_HOSTS` 可填写空格分隔的反向代理主机名。
-- `SHIRITAI_DATA_DIR` 可指定已有、可写的绝对目录，路径不能含逗号。Linux 普通用户使用当前 UID/GID 写入挂载目录，其他情况请确保 UID/GID 1000:1000 可写。已有实例不会切换到另一份数据。
-
-### 直接运行 Docker 命令
-
-如果你使用 PowerShell 7，或希望自己管理容器，改用下面的命令。Bash 和 zsh 也适用。macOS 和 Windows 可使用 Docker Desktop 的 Linux 容器。
-
-```bash
-docker run -d --name shiritaibot --init --restart unless-stopped -p 127.0.0.1:8765:8765 -v shiritaibot-data:/data fallaxaura/shiritaibot:latest && docker exec shiritaibot login-link
-```
+镜像包含管理后台和默认插件运行环境，支持 Linux AMD64 和 ARM64。Docker Desktop 请选择 Linux 容器。只有 `docker create` 成功后才会执行 `docker start`，同名容器只需创建一次。
 
 等后台就绪后，打开终端打印的链接。链接包含管理员令牌，请勿转发或截图分享。默认仅宿主机可访问 <http://127.0.0.1:8765>。关闭终端不影响容器运行。
 
@@ -110,15 +94,27 @@ docker run -d --name shiritaibot --init --restart unless-stopped -p 127.0.0.1:87
 
 ### 更新和迁移
 
-**脚本管理的容器**请先停服并备份整个 `/data`，再用同一容器名重跑一键部署脚本。脚本拉取镜像，沿用未重新指定的端口、反向代理主机名和原挂载。镜像和参数未变时直接复用容器。需要替换时，旧容器以 `<容器名>-previous-<ID>` 保留并停止。新容器无法启动时，脚本尝试恢复原容器和原运行状态。若应用已启动但后台未就绪，会停止新容器供排查，回退前先检查数据兼容性或恢复备份。
-
-脚本不会接管手动创建的容器，也不会重建带自定义网络的容器。**手动部署或自定义网络**按以下步骤更新。
+**使用 `docker create`、`docker run` 或自定义网络的容器**
 
 1. 用 `docker pull fallaxaura/shiritaibot:latest` 下载新镜像，记录原镜像版本和运行参数。
 2. 运行 `docker stop shiritaibot`，备份完整的 `/data`。运行 `docker rename shiritaibot shiritaibot-old` 保留旧容器。使用自定义名称时同步替换命令中的容器名。
 3. 复用原来的卷、端口和网络执行首装命令。验证登录、聊天记录和渠道连接。回退前停掉新容器，必要时先恢复与旧版本匹配的备份，再启动旧容器。不要让两个实例同时写入同一份数据。
 
-从旧版 Compose 迁移时，先在部署目录执行 `docker compose stop` 并备份 `./.local/docker-data` 或原来的自定义数据目录。按上面的目录挂载方式使用它的绝对路径，核对写入权限和 NapCat 连接方式。继续使用原脚本的用户可以按下节更新。
+从旧版 Compose 迁移时，先在部署目录执行 `docker compose stop` 并备份 `./.local/docker-data` 或原来的自定义数据目录。按上面的目录挂载方式使用它的绝对路径，核对写入权限和 NapCat 连接方式。继续使用 Compose 时请按 [Linux Compose 源码构建](#linux-compose-源码构建)更新。
+
+### 已用脚本管理的容器
+
+既有脚本用户可继续使用 [deploy-docker.sh](https://shiritaibot.dev/deploy-docker.sh)。脚本不会接管手动创建的容器，也不会重建带自定义网络的容器。在最新版仓库根目录运行 `bash scripts/deploy-docker.sh`。如果原来设置了自定义名称和端口，可以按下面的方式指定。
+
+```bash
+SHIRITAI_CONTAINER_NAME=mybot SHIRITAI_PORT=9876 bash scripts/deploy-docker.sh
+```
+
+- `SHIRITAI_CONTAINER_NAME` 默认为 `shiritaibot`，数据卷默认为 `<容器名>-data`。更新时请指定同一容器名。
+- `SHIRITAI_PORT` 默认为 `8765`，只发布到 `127.0.0.1`。`SHIRITAI_ALLOWED_HOSTS` 可填写空格分隔的反向代理主机名。
+- `SHIRITAI_DATA_DIR` 可指定已有、可写的绝对目录，路径不能含逗号。Linux 普通用户使用当前 UID/GID 写入挂载目录，其他情况请确保 UID/GID 1000:1000 可写。已有实例不会切换到另一份数据。
+
+**脚本管理的容器**请先停服并备份整个 `/data`，再用同一容器名重跑一键部署脚本。脚本拉取镜像，沿用未重新指定的端口、反向代理主机名和原挂载。镜像和参数未变时直接复用容器。需要替换时，旧容器以 `<容器名>-previous-<ID>` 保留并停止。新容器无法启动时，脚本尝试恢复原容器和原运行状态。若应用已启动但后台未就绪，会停止新容器供排查，回退前先检查数据兼容性或恢复备份。
 
 ### Linux Compose 源码构建
 
