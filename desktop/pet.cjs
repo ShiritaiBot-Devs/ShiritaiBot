@@ -49,14 +49,18 @@ module.exports = function createPet({ assets, tr, open, savePosition, updateTray
       } },
     ]).popup({ window: pet });
   });
+  function move(x, y) {
+    // setPosition can accumulate rounding errors on Windows at fractional display scales.
+    pet.setBounds({ x, y, width, height }, false);
+  }
   ipcMain.on("pet:move", (event, x, y) => {
     if (!valid(event) || !Number.isInteger(x) || !Number.isInteger(y)) return;
-    pet.setPosition(x, y, false);
+    move(x, y);
   });
   function fit() {
     if (!pet) return;
     const { x, y } = position(pet.getBounds());
-    pet.setPosition(x, y, false);
+    move(x, y);
     return { x, y };
   }
   ipcMain.on("pet:drop", event => {
@@ -111,14 +115,16 @@ module.exports = function createPet({ assets, tr, open, savePosition, updateTray
     if (pet) return;
     const view = new BrowserWindow({
       ...position(petPosition), width, height, show: false, transparent: true,
+      minWidth: width, maxWidth: width, minHeight: height, maxHeight: height,
       frame: false, alwaysOnTop: true, skipTaskbar: true, resizable: false,
-      fullscreenable: false, hasShadow: false, acceptFirstMouse: true,
+      maximizable: false, fullscreenable: false, hasShadow: false, acceptFirstMouse: true,
       webPreferences: {
         preload: join(__dirname, "pet-preload.cjs"),
         contextIsolation: true, nodeIntegration: false, sandbox: true,
       },
     });
     pet = view;
+    fit();
     view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     view.webContents.on("will-navigate", event => event.preventDefault());
     view.on("close", event => {
