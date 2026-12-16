@@ -1,5 +1,8 @@
 {
   "ownerOnly": "仅主人可以管理当前会话的监听。",
+  "notFound": "当前会话中没有匹配的监听。",
+  "ambiguousTitle": "有多个同名监听，请用 watch_list 确认 id 后查询。",
+  "ended": "该监听已结束，请用 watch_list 查看历史记录。",
   "limit": "活跃监听数量已达上限。",
   "grantInvalid": "只读工具的授权已变更，请重新授权。",
   "triggered": "监听命中。",
@@ -13,6 +16,7 @@
     "test": "试跑 check(data,state)。用 live 采样，或用 data 离线回放。use_last_observation 可回放最近一次 live 试跑，附监听 id 则回放该监听的采样。可传 state 覆盖采样前状态。",
     "create": "条件满足时回报到当前会话。先 watch_test，纯时间提醒用 routine_create。",
     "list": "列出当前会话的监听、采集健康状态、待核验数量与最近十条检查记录。",
+    "query": "按 id 或唯一完整标题查询当前会话的已有监听。即使暂停也可读取一次数据源，命令和纯推送探针仅返回最近保存的样本。不推进基线，不触发通知。",
     "update": "修改监听定义、暂停或恢复。修改命令会重新授权，完全放行时免审。",
     "delete": "取消本会话的监听。"
   }
