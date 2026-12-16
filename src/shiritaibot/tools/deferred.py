@@ -145,7 +145,7 @@ def search(tools, arguments) -> dict:
     if not Draft202012Validator(SEARCH_SCHEMA).is_valid(args):
         raise PublicError("tools.schemaInvalidShort")
     category = args.get("category", "").casefold().strip()
-    terms = set(re.findall(r"[^\s,，]+", args.get("query", "").casefold()))
+    terms = set(re.findall(r"[^\s,，]+", args.get("query", "").casefold()))  # i18n: ok
     words = {word for term in terms for word in term.split("_") if word}
     ranked = []
     for tool in tools:

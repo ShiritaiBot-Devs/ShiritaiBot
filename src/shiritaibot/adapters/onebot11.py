@@ -204,7 +204,7 @@ ALLOW_WORDS = {"同意", "approve"}  # i18n: ok
 def approval_reply(text: str) -> re.Match | None:
     """解析同意/拒绝回复；不带 10 位 ID 处理最新一条，拒绝时可在空格或标点后附带原因。"""
     match = re.fullmatch(
-        r"(同意|拒绝|approve|deny)(?:\s*([a-f0-9]{10})(?=$|\s|[:：,，]))?(?:(?:\s+|[:：,，]\s*)(.+))?",
+        r"(同意|拒绝|approve|deny)(?:\s*([a-f0-9]{10})(?=$|\s|[:：,，]))?(?:(?:\s+|[:：,，]\s*)(.+))?",  # i18n: ok
         text,
         re.I | re.S,
     )  # i18n: ok

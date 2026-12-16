@@ -17,7 +17,7 @@ from shiritaibot.i18n import Text, t, use_locale
 
 # Control words work in either language.
 APPROVAL_REPLY = re.compile(
-    r"(同意|拒绝|approve|deny)\s+([a-f0-9]{10})(?:(?:\s+|[:：,，]\s*)(.+))?",
+    r"(同意|拒绝|approve|deny)\s+([a-f0-9]{10})(?:(?:\s+|[:：,，]\s*)(.+))?",  # i18n: ok
     re.I | re.S,
 )  # i18n: ok
 STOP_WORDS = {"停", "取消", "stop", "cancel"}  # i18n: ok
