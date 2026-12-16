@@ -75,11 +75,12 @@ If NapCat runs in Docker, put both containers on the same user-defined network a
 
 ### Upgrades and migration
 
-**For containers created with `docker create`, `docker run` or custom networks**
+For `docker create` or `docker run`, use the [Docker update and rollback guide](https://shiritaibot.dev/en/docs/docker-update). A new `latest` tag does not change a running container. Restarting also keeps the original image.
 
-1. Run `docker pull fallaxaura/shiritaibot:latest` and record the original image version and options.
-2. Run `docker stop shiritaibot` and back up all of `/data`. Keep the old container with `docker rename shiritaibot shiritaibot-old`. If you chose a custom name, substitute it throughout.
-3. Run the installation command with the same volume, port and network. Check sign-in, chat history and channel connections. To roll back, stop the new container, restore a matching backup if needed, and start the old container. Never let two instances write to the same data.
+1. Run `docker pull fallaxaura/shiritaibot:latest` while the service is running. Compare `docker inspect -f '{{.Image}}' shiritaibot` with `docker image inspect -f '{{.Id}}' fallaxaura/shiritaibot:latest`. If the IDs match, no downtime is needed.
+2. [Stop the old container and back up all of `/data`](https://shiritaibot.dev/en/docs/docker-update#backup). Keep the old container as `shiritaibot-old`. Protect the archive because it contains keys and chat history.
+3. [Recreate the container](https://shiritaibot.dev/en/docs/docker-update#replace) with `--pull=never --volumes-from shiritaibot-old` to use the downloaded image and reuse existing mounts. Supply the original port, network, user and environment options. Verify the version, chats and connections before removing the old container.
+4. Both containers share the data. Never start both at once. If the new application has started, [restore the backup into a fresh volume](https://shiritaibot.dev/en/docs/docker-update#rollback) before switching back to the previous image.
 
 To switch from Compose, run `docker compose stop` in the deployment directory and back up `./.local/docker-data` or your custom data directory. Bind its absolute path as described above. Check write permissions and the NapCat connection first. To keep using Compose, follow [Build from source with Compose on Linux](#build-from-source-with-compose-on-linux).
 
@@ -126,7 +127,13 @@ To migrate an existing install, first stop any process using that data folder, t
 
 ### Publishing images (maintainers)
 
-[Docker images](../.github/workflows/docker.yml) builds and tests both architectures from a published release tag. This project currently publishes automatically to Docker Hub only (`GHCR_MODE=off`). Each enabled registry receives the same pair of images and independently verifies anonymous pulls for both platforms. Only the current stable GitHub release can update `latest`. For manual runs, choose `configured` for all enabled registries, `docker.io` or `ghcr.io` for a single destination, or `verify` to build and check without publishing.
+**Publish the release on GitHub. No manual Docker Hub push is needed.** The [Docker images workflow](../.github/workflows/docker.yml) runs on [`release.published`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#release). Pushing a commit or a tag alone, saving a draft or editing an existing release does not trigger this workflow.
+
+1. Tag a commit that contains the current workflow. The tag must match `__version__` in `src/shiritaibot/__init__.py` after removing an optional leading `v`. The Docker tag keeps the original spelling.
+2. Publish the release and check [Actions → Docker images](https://github.com/ShiritaiBot-Devs/ShiritaiBot/actions/workflows/docker.yml). The workflow builds and verifies native Linux AMD64 and ARM64 images, then publishes the version tag on [Docker Hub](https://hub.docker.com/r/fallaxaura/shiritaibot/tags). Only the release returned by GitHub's `releases/latest` can update `latest` after both architectures pass anonymous pulls. Prereleases and backfills of older releases retain their version tags.
+3. To retry or backfill with the current workflow, choose **Run workflow** on `main`, enter the exact published tag and select `docker.io`. Choose `configured` for enabled registries or `verify` to build and verify only. With `GHCR_MODE=off`, automatic publishing targets Docker Hub only.
+
+If another Actions workflow creates a release with its default `GITHUB_TOKEN`, [GitHub suppresses the downstream release trigger](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow). In that case, invoke `workflow_dispatch` on the Docker workflow explicitly.
 
 - Docker Hub uses the `DOCKERHUB_TOKEN` Actions secret and the `DOCKERHUB_USERNAME` variable. Grant read and write access only. Set `DOCKERHUB_NAMESPACE` for a different namespace.
 - Automatic GHCR mirroring is off. A manual `ghcr.io` run still checks that the package is publicly readable.

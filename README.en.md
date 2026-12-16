@@ -123,7 +123,7 @@ docker create --name shiritaibot --pull=always --init --restart unless-stopped -
 
 Open the link printed in the terminal to sign in. Keep it private because it includes the admin token. The WebUI is local to the Docker host by default. The service keeps running after the terminal closes and stores your data in the `shiritaibot-data` volume. To see the link again, run `docker exec shiritaibot login-link`.
 
-[Customize the port and storage](https://shiritaibot.dev/en/docs/quickstart#docker) · [Remote access, NapCat, upgrades and existing Compose installs](scripts/README.en.md#docker-deployment) · [Windows and macOS desktop installers](https://github.com/ShiritaiBot-Devs/ShiritaiBot/releases/latest)
+[Customize the port and storage](https://shiritaibot.dev/en/docs/quickstart#docker) · [Docker updates and rollback](https://shiritaibot.dev/en/docs/docker-update) · [Remote access, NapCat and Compose](scripts/README.en.md#docker-deployment) · [Windows and macOS desktop installers](https://github.com/ShiritaiBot-Devs/ShiritaiBot/releases/latest)
 
 ### Manual install from source
 
@@ -162,7 +162,7 @@ Besides `run` and `token`, the CLI also provides `sync` (prepare the isolated ru
 
 ### Updating
 
-For Docker, [replace the container](scripts/README.en.md#docker-deployment) using the same data volume and port.
+For Docker, [pull the image, back up the data and recreate the container](https://shiritaibot.dev/en/docs/docker-update). A restart keeps the original image.
 
 Desktop stable releases installed from the website or GitHub Releases check for updates automatically. When a blue dot appears, click **Update to v…** to download and verify the installer, install it, and restart. If your installed version still opens a download page, manually install a stable release that includes the updater once.
 

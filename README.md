@@ -100,7 +100,7 @@ docker create --name shiritaibot --pull=always --init --restart unless-stopped -
 
 点击终端打印的链接即可登录后台。链接含管理员令牌，请勿分享。默认仅本机可访问，数据保存在 `shiritaibot-data` 卷中。关闭终端后服务继续运行。再次获取链接可执行 `docker exec shiritaibot login-link`。
 
-[自定义端口和存储](https://shiritaibot.dev/docs/quickstart#docker) · [远程访问、NapCat、更新与旧版 Compose](scripts/README.md#docker-部署) · [Windows 和 macOS 桌面安装包](https://github.com/ShiritaiBot-Devs/ShiritaiBot/releases/latest)
+[自定义端口和存储](https://shiritaibot.dev/docs/quickstart#docker) · [Docker 更新与回退](https://shiritaibot.dev/docs/docker-update) · [远程访问、NapCat 与 Compose](scripts/README.md#docker-部署) · [Windows 和 macOS 桌面安装包](https://github.com/ShiritaiBot-Devs/ShiritaiBot/releases/latest)
 
 部署后可连接 OneBot、[QQ 官方机器人](docs/QQ-OFFICIAL.md)或[飞书应用机器人](docs/FEISHU.md)。
 

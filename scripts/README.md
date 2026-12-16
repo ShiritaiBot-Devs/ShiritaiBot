@@ -94,11 +94,12 @@ docker create --name shiritaibot --pull=always --init --restart unless-stopped -
 
 ### 更新和迁移
 
-**使用 `docker create`、`docker run` 或自定义网络的容器**
+使用 `docker create` 或 `docker run` 部署时，请按 [Docker 更新与回退手册](https://shiritaibot.dev/docs/docker-update)操作。Docker Hub 更新 `latest` 后，已有容器仍使用原镜像，重启容器也不会升级。
 
-1. 用 `docker pull fallaxaura/shiritaibot:latest` 下载新镜像，记录原镜像版本和运行参数。
-2. 运行 `docker stop shiritaibot`，备份完整的 `/data`。运行 `docker rename shiritaibot shiritaibot-old` 保留旧容器。使用自定义名称时同步替换命令中的容器名。
-3. 复用原来的卷、端口和网络执行首装命令。验证登录、聊天记录和渠道连接。回退前停掉新容器，必要时先恢复与旧版本匹配的备份，再启动旧容器。不要让两个实例同时写入同一份数据。
+1. 在原服务运行时执行 `docker pull fallaxaura/shiritaibot:latest`。比较 `docker inspect -f '{{.Image}}' shiritaibot` 和 `docker image inspect -f '{{.Id}}' fallaxaura/shiritaibot:latest` 的输出。两行相同就无需停服。
+2. [停服并备份整个 `/data`](https://shiritaibot.dev/docs/docker-update#backup)，保留原容器为 `shiritaibot-old`。备份包含密钥和聊天记录，请妥善保管。
+3. [重建容器](https://shiritaibot.dev/docs/docker-update#replace)时用 `--pull=never --volumes-from shiritaibot-old` 复用已下载的镜像和原挂载，另行保留原端口、网络、用户和环境变量。确认版本、会话和消息平台连接正常后再移除旧容器。
+4. 两个容器共用数据，不能同时启动。如果新版已经启动过，请先[把备份恢复到新卷](https://shiritaibot.dev/docs/docker-update#rollback)，再切回旧镜像。
 
 从旧版 Compose 迁移时，先在部署目录执行 `docker compose stop` 并备份 `./.local/docker-data` 或原来的自定义数据目录。按上面的目录挂载方式使用它的绝对路径，核对写入权限和 NapCat 连接方式。继续使用 Compose 时请按 [Linux Compose 源码构建](#linux-compose-源码构建)更新。
 
@@ -145,7 +146,13 @@ SHIRITAI_PORT=8766 SHIRITAI_DATA_DIR=/srv/shiritaibot \
 
 ### 镜像发布（维护者）
 
-[Docker images](../.github/workflows/docker.yml) 从已发布的 Release 标签构建并验证两个架构。项目当前只向 Docker Hub 自动发布，仓库变量 `GHCR_MODE=off`。各仓库在匿名拉取两个架构成功后才会更新 `latest`，且仅限 GitHub 当前的最新正式版。手动运行时，`configured` 发布到全部已启用的仓库，`docker.io` 和 `ghcr.io` 可单独补发，`verify` 只构建和校验。
+**在 GitHub 发布 Release 即可，无需手动推送 Docker Hub。** [Docker images 工作流](../.github/workflows/docker.yml)监听 [`release.published`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#release)。只推代码或 Git 标签、保存草稿、编辑已发布版本都不会触发这条工作流。
+
+1. 给包含当前工作流的提交打标签。去掉可选的前缀 `v` 后，标签必须与 `src/shiritaibot/__init__.py` 中的 `__version__` 一致。Docker 镜像标签保留原写法。
+2. 发布 Release 后查看 [Actions → Docker images](https://github.com/ShiritaiBot-Devs/ShiritaiBot/actions/workflows/docker.yml)。工作流分别构建并验证 Linux AMD64 和 ARM64 镜像，再向 [Docker Hub](https://hub.docker.com/r/fallaxaura/shiritaibot/tags) 发布版本标签。只有 GitHub `releases/latest` 返回的正式版，在两个架构都通过匿名拉取后，才会更新 `latest`。预发布版和补发的旧版只更新各自的版本标签。
+3. 如需用当前工作流补发，在 `main` 上选择 **Run workflow**，填写已发布的完整标签，目标选择 `docker.io`。`configured` 使用已启用的仓库，`verify` 只构建和校验。当前 `GHCR_MODE=off`，自动发布只走 Docker Hub。
+
+如果以后改由另一个 Actions 工作流使用默认 `GITHUB_TOKEN` 创建 Release，[GitHub 会阻止这次事件继续触发发布工作流](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)。届时请显式调用 Docker 工作流的 `workflow_dispatch`。
 
 - Docker Hub 使用 Actions Secret `DOCKERHUB_TOKEN` 和变量 `DOCKERHUB_USERNAME`。只授予读写权限。发布到不同命名空间时另设 `DOCKERHUB_NAMESPACE`。
 - GHCR 自动同步已关闭。手动选择 `ghcr.io` 仍会检查包的公开读取权限。
