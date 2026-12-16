@@ -8,6 +8,8 @@ services:
     user: "${SHIRITAI_UID:-1000}:${SHIRITAI_GID:-1000}"
     environment:
       HOME: /data
+      # Host networking shares the host's interfaces, unlike docker run -p.
+      SHIRITAI_BIND: "127.0.0.1"
       SHIRITAI_PORT: "${SHIRITAI_PORT:-8765}"
       SHIRITAI_ALLOWED_HOSTS: "${SHIRITAI_ALLOWED_HOSTS:-}"
     volumes:
@@ -16,15 +18,7 @@ services:
         target: /data
     restart: unless-stopped
     healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - >-
-          import os, pathlib, urllib.request;
-          url = 'http://127.0.0.1:' + os.environ['SHIRITAI_PORT'] + '/api/health';
-          token = pathlib.Path('/data/web.token').read_text().strip();
-          urllib.request.urlopen(urllib.request.Request(url, headers={'Authorization': 'Bearer ' + token}), timeout=3).close()
+      test: ["CMD", "login-link", "--healthcheck"]
       interval: 5s
       timeout: 4s
       retries: 24

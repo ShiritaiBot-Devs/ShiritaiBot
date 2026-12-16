@@ -14,5 +14,6 @@
   "checkingDeps": "Checking Core and plugin dependencies. Preparing the runtime environment the first time can take a few minutes…",
   "portBusy": "Port {port} is already in use; a ShiritaiBot instance may already be running.\n· Open http://127.0.0.1:{port2} to see whether it's that one.\n· To stop the old instance, close the window running it or end the matching python/shiritaibot process.\n· Or start on another port: shiritaibot run --port {value}",
   "logLevel": "Bot log level for this run: debug / info / warning / error. Defaults to the level saved in the WebUI.",
+  "host": "IPv4 address to listen on. Use 0.0.0.0 only behind a restricted port mapping or firewall.",
   "allowedHost": "Extra allowed Host (tunnel or reverse proxy domain); repeatable; supports *.example.com"
 }

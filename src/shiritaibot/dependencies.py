@@ -276,12 +276,16 @@ class RuntimeEnvironment:
         self.lock = asyncio.Lock()
 
     def current(self) -> RuntimePlan | None:
+        return self._read_plan(self.root)
+
+    @staticmethod
+    def _read_plan(root: Path) -> RuntimePlan | None:
         try:
-            pointer = json.loads((self.root / "current.json").read_text("utf-8"))
+            pointer = json.loads((root / "current.json").read_text("utf-8"))
             name = pointer["generation"]
             if not re.fullmatch(r"[a-f0-9]{16}-[a-f0-9]{8}", name):
                 return None
-            directory = self.root / "projects" / name
+            directory = root / "projects" / name
             state = json.loads((directory / "state.json").read_text("utf-8"))
             if (
                 state.get("format") != FORMAT
@@ -294,6 +298,39 @@ class RuntimeEnvironment:
             return RuntimePlan(directory, state)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return None
+
+    def _publish(self, directory: Path) -> None:
+        pointer = self.root / (".current-" + uuid.uuid4().hex + ".json")
+        private_write(pointer, json.dumps({"generation": directory.name}))
+        pointer.replace(self.root / "current.json")
+
+    def _restore_image_runtime(self, signature: str) -> RuntimePlan | None:
+        # The image was prepared at /data. Its venv scripts embed this exact
+        # generation path. Never copy it over a live or user-modified project.
+        seed = self._read_plan(Path("/opt/shiritaibot/runtime"))
+        if not seed or seed.state["signature"] != signature or seed.state["errors"]:
+            return None
+        destination = self.root / "projects" / seed.directory.name
+        plan = RuntimePlan(destination, seed.state)
+        if destination.exists():
+            # A shutdown can land between the directory rename and current.json.
+            if destination.is_symlink() or not plan.python.is_file():
+                return None
+            for name in ("state.json", "pyproject.toml", "uv.lock"):
+                path = destination / name
+                if not path.is_file() or path.read_bytes() != (seed.directory / name).read_bytes():
+                    return None
+        else:
+            destination.parent.mkdir(mode=0o700, exist_ok=True)
+            staging = destination.with_name(".seed-" + uuid.uuid4().hex)
+            try:
+                shutil.copytree(seed.directory, staging, symlinks=True)
+                staging.chmod(0o700)
+                staging.rename(destination)
+            finally:
+                shutil.rmtree(staging, ignore_errors=True)
+        self._publish(destination)
+        return plan
 
     def running_state(self) -> dict:
         directory = Path(sys.prefix).resolve().parent
@@ -419,6 +456,7 @@ class RuntimeEnvironment:
                 errors[key] = (
                     t("dependencies.pluginInvalid", key=key, value=describe_error(exc))
                 )
+        image_runtime = os.getenv("SHIRITAI_DOCKER") == "1" and self.home == Path("/data")
         signature = hashlib.sha256(
             json.dumps(
                 [
@@ -431,10 +469,15 @@ class RuntimeEnvironment:
                     {key: vars(value) for key, value in declarations.items()},
                     errors,
                     *([self.desktop_index] if self.desktop_index else []),
+                    *([sys.platform, platform.machine()] if image_runtime else []),
                 ],
                 sort_keys=True,
             ).encode()
         ).hexdigest()
+        if image_runtime and (not previous or previous.state["signature"] != signature):
+            restored = await asyncio.to_thread(self._restore_image_runtime, signature)
+            if restored:
+                return restored
         if (
             previous
             and previous.state["signature"] == signature
@@ -576,9 +619,7 @@ class RuntimeEnvironment:
             }
             private_write(directory / "uv.lock", (directory / "uv.lock").read_text("utf-8"))
             private_write(directory / "state.json", json.dumps(state, ensure_ascii=False, indent=2))
-            pointer = self.root / (".current-" + uuid.uuid4().hex + ".json")
-            private_write(pointer, json.dumps({"generation": directory.name}))
-            pointer.replace(self.root / "current.json")
+            self._publish(directory)
             published = True
             return RuntimePlan(directory, state)
         finally:

@@ -6,6 +6,7 @@ import sys
 from contextlib import asynccontextmanager
 from copy import copy, deepcopy
 from errno import EADDRINUSE, ECONNREFUSED
+from ipaddress import IPv4Address
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -74,6 +75,9 @@ def _port_in_use(port: int, host: str = "127.0.0.1") -> bool:
 def run(
     home: Path = Path("data"),
     port: int = 8765,
+    host: IPv4Address = typer.Option(
+        "127.0.0.1", parser=IPv4Address, help=t("cli.host", locale=CLI_LOCALE)
+    ),
     allowed_host: list[str] = typer.Option(
         [], help=t("cli.allowedHost", locale=CLI_LOCALE)
     ),
@@ -85,6 +89,7 @@ def run(
 ):
     """Run the local control plane and configured adapters."""
     home = home.resolve()
+    bind = str(host)
     restart_requested = False
 
     def request_restart() -> None:
@@ -92,7 +97,7 @@ def run(
         restart_requested = True
         server.should_exit = True
 
-    if _port_in_use(port):
+    if _port_in_use(port, bind):
         typer.echo(
             t("cli.portBusy", locale=CLI_LOCALE, port=port, port2=port, value=port + 1),
             err=True,
@@ -124,9 +129,11 @@ def run(
             str(home),
             "--port",
             str(port),
+            "--host",
+            bind,
         ]
-        for host in allowed_host:
-            args.extend(["--allowed-host", host])
+        for allowed in allowed_host:
+            args.extend(["--allowed-host", allowed])
         for name in extra:
             args.extend(["--extra", name])
         if log_level:
@@ -170,7 +177,10 @@ def run(
 
     admin_token = ensure_token(home)
     log_config = deepcopy(LOGGING_CONFIG)
-    log_config["formatters"]["default"].update({"()": LoginLinkFormatter, "token": admin_token})
+    # Docker retains the server's standard streams. Only the explicit login-link
+    # command should print a credential to the operator's terminal.
+    if os.getenv("SHIRITAI_DOCKER") != "1" and host.is_loopback:
+        log_config["formatters"]["default"].update({"()": LoginLinkFormatter, "token": admin_token})
     config = uvicorn.Config(
         create_app(
             home,
@@ -179,7 +189,7 @@ def run(
             log_level=log_level,
             request_restart=request_restart,
         ),
-        host="127.0.0.1",
+        host=bind,
         port=port,
         access_log=False,
         log_config=log_config,
@@ -188,7 +198,7 @@ def run(
     try:
         server.run()
     except SystemExit:
-        if _port_in_use(port):
+        if _port_in_use(port, bind):
             typer.echo(
                 t("cli.portBusyShort", locale=CLI_LOCALE, port=port, value=port + 1),
                 err=True,
