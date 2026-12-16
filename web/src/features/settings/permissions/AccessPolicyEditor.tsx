@@ -18,13 +18,7 @@ import type { ConfigPageProps } from "../../../pages/common";
 import { SettingRow } from "../../../ui/workspace";
 import { SettingSection } from "../SettingsFields";
 import { PolicyGrants } from "./PolicyGrants";
-import {
-  GuardRow,
-  IsolationRow,
-  ModeRow,
-  PresetRow,
-  RiskRows,
-} from "./PolicyRows";
+import { IsolationRow, ModeRow, PresetRow, RiskRows } from "./PolicyRows";
 import { ToolPermissions } from "./ToolPermissions";
 import "./permissions.css";
 
@@ -212,7 +206,6 @@ function PolicyEditor(props: EditorProps) {
         {expanded && (
           <>
             <IsolationRow state={state} />
-            <GuardRow state={state} />
             <RiskRows state={state} selectPreset={selectPreset} />
           </>
         )}

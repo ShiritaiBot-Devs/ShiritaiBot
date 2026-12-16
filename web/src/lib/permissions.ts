@@ -243,16 +243,6 @@ export function matchPreset(
   return found ? found.value : "custom";
 }
 
-/** 完全放行优先于显式开关。 */
-export function guardDestructive(
-  policy?: Pick<ToolPolicy, "guard_destructive" | "risks">,
-): boolean {
-  return (
-    matchPreset(policy?.risks) !== "full_access" &&
-    policy?.guard_destructive !== "off"
-  );
-}
-
 export function toolRisk(tool?: ToolInfo): ToolRisk {
   const risk = tool?.risk;
   if (

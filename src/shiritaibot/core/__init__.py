@@ -231,8 +231,6 @@ class ActionAssessment:
     delegate_args: dict[str, Any] | None = None
     # 命中硬资源守卫时的原因码（非空时 shell 强升单次 manual，文件类直接 deny）。
     sensitive_guard: str = ""
-    # 命中破坏性 shell 模式时的原因码（开启 guard_destructive 时强升单次 manual 并跳过租约）。
-    destructive_guard: str = ""
     # 是否允许生成细粒度规则免问（供后续规则授权使用）。
     safe_for_rule_grant: bool = False
     # True 表示 handler 在参数绑定后会自行调用 permissions.check(target)，避免重复弹窗。
@@ -249,7 +247,6 @@ class PermissionTrace:
     effective_risk: str = ""
     action_key: str = ""
     sensitive_guard: str = ""
-    destructive_guard: str = ""
     reason: str = ""
 
     def to_dict(self) -> dict[str, str]:
@@ -261,7 +258,6 @@ class PermissionTrace:
             "effective_risk": self.effective_risk,
             "action_key": self.action_key,
             "sensitive_guard": self.sensitive_guard,
-            "destructive_guard": self.destructive_guard,
             "reason": self.reason,
         }
 

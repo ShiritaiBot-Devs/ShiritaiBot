@@ -210,8 +210,6 @@ export function usePolicyTarget({
       categories: {},
       tools: {},
       rules: [],
-      // 破坏性护栏跟随新预设的默认值，而不是沿用上一个预设下的开关状态
-      guard_destructive: "preset",
     });
   }
 

@@ -5,7 +5,6 @@ import {
   PERMISSION_PRESETS,
   RISK_META,
   RISK_ORDER,
-  guardDestructive,
   matchPreset,
   normalizeRisks,
 } from "../../../lib/permissions";
@@ -60,29 +59,6 @@ export function IsolationRow({ state }: Props) {
             ...profile,
             shell_workspace_isolation: v,
           } as SessionPolicy)
-        }
-      />
-    </SettingRow>
-  );
-}
-
-export function GuardRow({ state }: Props) {
-  const { t } = useTranslation("approvals");
-  const { fullAccess, update, profile } = state;
-  return (
-    <SettingRow
-      label={t("guardDestructive.label")}
-      description={t("guardDestructive.help")}
-    >
-      <Switch
-        label={t("guardDestructive.label")}
-        disabled={fullAccess}
-        value={guardDestructive(profile)}
-        onChange={(v) =>
-          update({
-            ...profile,
-            guard_destructive: v ? "on" : "off",
-          })
         }
       />
     </SettingRow>

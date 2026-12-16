@@ -13,13 +13,7 @@ import type { ConfigPageProps } from "../../../pages/common";
 import type { ConfigSnapshot } from "../../../api/types";
 import { usePolicyTarget, type Target } from "../../../hooks/usePolicyTarget";
 import { PERMISSION_PRESETS, matchPreset } from "../../../lib/permissions";
-import {
-  ModeRow,
-  IsolationRow,
-  GuardRow,
-  PresetRow,
-  RiskRows,
-} from "./PolicyRows";
+import { ModeRow, IsolationRow, PresetRow, RiskRows } from "./PolicyRows";
 import { POLICY_FIELDS } from "../../../config/schema";
 import { useFullAccessConfirmation } from "../../../components/FullAccessConfirmation";
 import { ChoiceMenu } from "../../../ui/ChoiceMenu";
@@ -87,7 +81,6 @@ export function PermissionSettings(
         </button>
         <SettingSection title={t("riskMatrix")}>
           <PresetRow state={state} selectPreset={selectPreset} />
-          <GuardRow state={state} />
           <RiskRows state={state} selectPreset={selectPreset} />
         </SettingSection>
         {fullAccess && <p role="status">{t("fullAccessHint")}</p>}
@@ -152,7 +145,6 @@ export function PermissionSettings(
             <IsolationRow state={state} />
           </>
         )}
-        <GuardRow state={state} />
       </SettingSection>
       {state.sessions.error && (
         <p role="alert">

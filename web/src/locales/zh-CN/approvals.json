@@ -92,10 +92,6 @@
     "label": "权限预设"
   },
   "fullAccessHint": "完全放行使用 Agent 模式，忽略工具限制、敏感文件保护和 Shell 隔离。切换其他预设后可调整这些限制。",
-  "guardDestructive": {
-    "label": "拦截高危破坏性命令",
-    "help": "普通预设下默认开启，命中高危命令时要求人工确认。完全放行时始终关闭。"
-  },
   "sandbox": {
     "help": "开启后仅可写入本会话目录和临时目录。需要 Linux 和 bubblewrap。",
     "label": "Shell 工作区隔离"

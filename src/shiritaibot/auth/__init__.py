@@ -15,12 +15,7 @@ from pydantic import Field, StrictBool
 
 from shiritaibot.auth.guards import command_touches_sensitive
 from shiritaibot.auth.menu import QUICK_SECONDS, ApprovalMenu, deterministic_summary
-from shiritaibot.auth.shell_safety import (
-    action_prefix_matches,
-    detect_destructive_command,
-    is_unparsed_guard,
-    scan_shell_command,
-)
+from shiritaibot.auth.shell_safety import action_prefix_matches, scan_shell_command
 from shiritaibot.config import (
     ConfigRevisionConflict,
     PolicyRule,
@@ -441,14 +436,9 @@ class Permissions:
                 action_key=scan.action_key,
                 summary=deterministic_summary(tool, args),
                 sensitive_guard=guard,
-                destructive_guard=scan.destructive_guard,
-                safe_for_rule_grant=scan.safe_for_rule_grant and not guard and not scan.destructive_guard,
+                safe_for_rule_grant=scan.safe_for_rule_grant and not guard,
             )
-        destructive = info.destructive_guard or detect_destructive_command(cmd)
-        return replace(
-            info, sensitive_guard=guard, destructive_guard=destructive,
-            safe_for_rule_grant=info.safe_for_rule_grant and not guard and not destructive,
-        )
+        return replace(info, sensitive_guard=guard, safe_for_rule_grant=info.safe_for_rule_grant and not guard)
 
     def can_offer_grant(
         self, ctx: Context, tool: Tool, info: ActionAssessment | None, boundary: str,
@@ -458,7 +448,6 @@ class Permissions:
             boundary == "system" and not ctx.background and not ctx.require_manual_approval
             and self.caps(ctx.channel).can_grant_permanent
             and not (info and info.sensitive_guard)
-            and not (info and info.destructive_guard and self.tool_policy(ctx).guards_destructive())
             and (not self._command(tool) or bool(self.rule_grant_target(tool.name, info)[0]))
         )
 
@@ -622,7 +611,6 @@ class Permissions:
         eff_risk = self.effective_risk(tool, assessment)
         action_key = assessment.action_key if assessment else ""
         guard = assessment.sensitive_guard if assessment else ""
-        destructive = assessment.destructive_guard if assessment else ""
 
         perm, layer, rule_id, reason = self._configured(profile, tool, assessment, eff_risk)
         decision = _to_decision(perm)
@@ -647,8 +635,6 @@ class Permissions:
                         delegated = False
                 if d_trace.sensitive_guard and not guard:
                     guard = d_trace.sensitive_guard
-                if d_trace.destructive_guard and not destructive:
-                    destructive = d_trace.destructive_guard
                 if RISK_RANK.get(d_trace.effective_risk, -1) > RISK_RANK.get(eff_risk, -1):
                     eff_risk = d_trace.effective_risk
                 if DECISION_RANK[d_decision] > DECISION_RANK[decision]:
@@ -666,16 +652,13 @@ class Permissions:
                     f"delegate_missing:{assessment.delegate_tool}",
                 )
 
-        # L4：硬资源守卫、破坏指令护栏与强制单次人工审批收口
-        active_destructive = destructive if (destructive and profile.guards_destructive()) else ""
+        # L4：敏感资源守卫与强制单次人工审批
         if guard:
             if self._command(tool, assessment):
                 if decision in {"allow", "auto"}:
                     decision, layer, rule_id, reason = "approve", "guard", "", guard
             else:
                 decision, layer, rule_id, reason = "deny", "guard", "", guard
-        elif active_destructive and decision in {"allow", "auto"}:
-            decision, layer, rule_id, reason = "approve", "guard", "", active_destructive
         if args is not None and ctx.require_manual_approval and decision in {"allow", "auto"}:
             decision, layer, rule_id, reason = (
                 "approve",
@@ -693,7 +676,6 @@ class Permissions:
             effective_risk=eff_risk,
             action_key=action_key,
             sensitive_guard=guard,
-            destructive_guard=active_destructive,
             reason=reason,
         )
         return _Evaluation(ctx, trace, assessment, delegated)
@@ -911,15 +893,9 @@ class Permissions:
         assert assessment is not None
         if trace.sensitive_guard and not assessment.sensitive_guard:
             assessment = replace(assessment, sensitive_guard=trace.sensitive_guard)
-        if trace.destructive_guard and not assessment.destructive_guard:
-            assessment = replace(assessment, destructive_guard=trace.destructive_guard)
         if trace.sensitive_guard:
             log.log("approvals.log.secretFile", describe_session(ctx.session, self.store))
-        elif is_unparsed_guard(trace.destructive_guard):
-            log.log("approvals.log.unparsedCommand", describe_session(ctx.session, self.store))
-        elif trace.destructive_guard:
-            log.log("approvals.log.destructiveCommand", describe_session(ctx.session, self.store))
-        if not (trace.sensitive_guard or trace.destructive_guard) and self.lease_granted(
+        if not trace.sensitive_guard and self.lease_granted(
             ctx, tool, args, assessment=assessment
         ):
             log.log(Text("approvals.log.quickGrant", name=tool.name), describe_session(ctx.session, self.store))
@@ -967,7 +943,6 @@ class Permissions:
             **({"goal_id": ctx.goal_id} if ctx.goal_id else {}),
             **({"require_manual_approval": True} if ctx.require_manual_approval else {}),
             **({"sensitive_guard": trace.sensitive_guard} if trace.sensitive_guard else {}),
-            **({"destructive_guard": trace.destructive_guard} if trace.destructive_guard else {}),
             **(
                 {
                     "can_grant": True,
@@ -1060,8 +1035,6 @@ class Permissions:
         if info.sensitive_guard or (
             self._command(tool) and command_touches_sensitive(str(args.get("command", "")))
         ):
-            return None
-        if info.destructive_guard and self.tool_policy(ctx).guards_destructive():
             return None
         self._prune_leases()
         for lease in self.leases.values():
@@ -1207,14 +1180,10 @@ class Permissions:
         if tool is None:
             return False
         info = self.assess_call(ctx, tool, row.get("args") or {})
-        if info.sensitive_guard or (
-            self.tool_policy(ctx).guards_destructive()
-            and (row.get("destructive_guard") or info.destructive_guard)
-        ):
+        if info.sensitive_guard:
             return False
         return not action_prefix or (
-            not info.destructive_guard
-            and (not self._command(tool, info) or info.safe_for_rule_grant)
+            (not self._command(tool, info) or info.safe_for_rule_grant)
             and action_prefix_matches(info.action_key, action_prefix)
         )
 
@@ -1376,10 +1345,6 @@ class Permissions:
         assessment = self.assess_call(scope_ctx, probe_tool, args)
         if assessment.sensitive_guard or (
             self._command(probe_tool) and command_touches_sensitive(str(args.get("command", "")))
-        ):
-            raise PublicError("approvals.policyDenied")
-        if self.session_policy(scope_ctx).guards_destructive() and (
-            row.get("destructive_guard") or assessment.destructive_guard
         ):
             raise PublicError("approvals.policyDenied")
         prefix, label = self.rule_grant_target(tool_name, assessment)

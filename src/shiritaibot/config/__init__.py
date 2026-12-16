@@ -877,8 +877,6 @@ class ToolPolicy(Model):
     # 旧版四档 allow 只免风险审批。新版保存的授权带版本号，重启后可继续使用。
     access_version: Literal[2] = 2
     risks: RiskPolicy = Field(default_factory=RiskPolicy)
-    # 完全放行时不生效；其他策略下 preset / on 开启，off 关闭。
-    guard_destructive: Literal["preset", "on", "off"] = "preset"
     # 按工具分组（如 qq、watch、plugin:github、mcp:notion 或 mcp）覆写策略。
     categories: dict[str, ToolPermission] = Field(default_factory=dict)
     tools: dict[str, ToolPermission] = Field(default_factory=dict)
@@ -887,24 +885,18 @@ class ToolPolicy(Model):
 
     @model_validator(mode="before")
     @classmethod
-    def migrate_legacy_preset(cls, data):
-        if isinstance(data, dict) and "preset" in data:
-            data = dict(data)
-            preset = data.pop("preset")
-            if "risks" not in data and isinstance(preset, str):
-                mapped = preset_risks(preset)
-                if mapped is None:
-                    raise ValueError(f"unknown permission preset: {preset}")
-                data["risks"] = mapped
+    def migrate_legacy_policy(cls, data):
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        data.pop("guard_destructive", None)
+        preset = data.pop("preset", None)
+        if "risks" not in data and isinstance(preset, str):
+            mapped = preset_risks(preset)
+            if mapped is None:
+                raise ValueError(f"unknown permission preset: {preset}")
+            data["risks"] = mapped
         return data
-
-    @field_validator("guard_destructive", mode="before")
-    @classmethod
-    def migrate_legacy_guard_destructive(cls, value):
-        if value in ("preset", "on", "off"):
-            return value
-        # 用旧布尔字段的解析规则读取配置，真值跟随预设，假值保留关闭。
-        return "preset" if TypeAdapter(bool).validate_python(value) else "off"
 
     def matched_preset(self) -> PermissionPreset | None:
         current = self.risks.model_dump()
@@ -930,13 +922,8 @@ class ToolPolicy(Model):
         self.tools = {name: value for name, value in self.tools.items() if value != "allow"}
         self.categories = {name: value for name, value in self.categories.items() if value != "allow"}
         self.rules = [rule for rule in self.rules if rule.effect != "allow"]
-        if self.guard_destructive == "off":
-            self.guard_destructive = "preset"
         self.access_version = 2
         return True
-
-    def guards_destructive(self) -> bool:
-        return not self.full_access and self.guard_destructive != "off"
 
 
 class SessionPolicy(ToolPolicy):

@@ -448,7 +448,6 @@ async def command(runtime, ctx, text):
                                         tools={},
                                         categories={},
                                         rules=[],
-                                        guard_destructive="preset",
                                     )
                                 elif target in runtime.registry.tools and value in {
                                     "deny",

@@ -2,8 +2,6 @@
   "log": {
     "source": "审批",
     "secretFile": "命令涉及含密钥的文件，改为人工审批",
-    "destructiveCommand": "命令包含高危破坏性操作，已拦截为人工审批",
-    "unparsedCommand": "命令无法可靠解析，稳妥起见转为人工审批",
     "ownerDenied": "主人拒绝了 {name}",
     "ownerApproved": "主人批准了 {name}",
     "grantMemoryFailed": "免问授权的记忆写入失败：{note}",
@@ -78,8 +76,6 @@
       "quickRule": "3 五分钟内同类操作（{label}）都同意",
       "quickRuleGoal": "3 本次目标内同类操作（{label}）都同意",
       "limited": "（本次命令涉及密钥文件或来自后台会话，只提供 1/2）",
-      "limitedDestructive": "（本次命令包含高危破坏性操作，只提供 1/2）",
-      "limitedUnparsed": "（无法可靠解析本次命令，只提供 1/2）",
       "always": "4 以后 {name} 都同意，不再问{warning}",
       "alwaysRule": "4 以后同类操作（{label}）都同意，不再问{warning}"
     },

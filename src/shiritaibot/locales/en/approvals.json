@@ -2,8 +2,6 @@
   "log": {
     "source": "Approvals",
     "secretFile": "The command touches a file with secrets; switching to manual approval",
-    "destructiveCommand": "The command contains a destructive operation; requiring manual approval",
-    "unparsedCommand": "The command couldn't be parsed reliably; requiring manual approval to be safe",
     "ownerDenied": "The owner denied {name}",
     "ownerApproved": "The owner approved {name}",
     "grantMemoryFailed": "Couldn't save the standing grant to memory: {note}",
@@ -78,8 +76,6 @@
       "quickRule": "3 Allow {label} for the next five minutes",
       "quickRuleGoal": "3 Allow {label} for this goal",
       "limited": "(This command touches secret files or comes from a background session, so only 1/2 are offered)",
-      "limitedDestructive": "(This command contains a destructive operation, so only 1/2 are offered)",
-      "limitedUnparsed": "(This command couldn't be parsed reliably, so only 1/2 are offered)",
       "always": "4 Always allow {name} without asking{warning}",
       "alwaysRule": "4 Always allow {label} without asking{warning}"
     },

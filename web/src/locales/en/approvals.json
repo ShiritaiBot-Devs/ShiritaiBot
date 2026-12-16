@@ -94,10 +94,6 @@
     "label": "Permission preset"
   },
   "fullAccessHint": "Full access uses Agent mode and overrides tool restrictions, sensitive file protections and shell isolation. Choose another preset to configure these limits.",
-  "guardDestructive": {
-    "label": "Guard destructive shell commands",
-    "help": "Other presets request manual approval for destructive commands by default. Full access always turns this guard off."
-  },
   "sandbox": {
     "help": "When on, only this session's directory and temporary directories are writable. Requires Linux and bubblewrap.",
     "label": "Shell workspace isolation"

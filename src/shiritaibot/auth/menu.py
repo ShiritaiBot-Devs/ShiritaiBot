@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from shiritaibot.auth.guards import SENSITIVE_FILE as SENSITIVE_FILE
-from shiritaibot.auth.shell_safety import is_unparsed_guard
 from shiritaibot.core import ActionAssessment, Context, PublicError, Tool, canonical, uid
 from shiritaibot.core.logs import brief
 from shiritaibot.i18n import t
@@ -715,19 +714,7 @@ class _ChatMenu:
         elif req.ctx.require_manual_approval:
             lines.append(t("approvals.menu.option.perCall"))
         elif self.permissions.caps(req.ctx.channel).can_grant_permanent:
-            if (
-                req.assessment
-                and req.assessment.destructive_guard
-                and self.permissions.tool_policy(req.ctx).guards_destructive()
-                and not req.assessment.sensitive_guard
-            ):
-                # 解析失败只是无法归类，未必真的破坏性，提示措辞分开
-                if is_unparsed_guard(req.assessment.destructive_guard):
-                    lines.append(t("approvals.menu.option.limitedUnparsed"))
-                else:
-                    lines.append(t("approvals.menu.option.limitedDestructive"))
-            else:
-                lines.append(t("approvals.menu.option.limited"))
+            lines.append(t("approvals.menu.option.limited"))
         return "\n".join(lines)
 
     def _list_text(self, requests: list[Request]) -> str:
