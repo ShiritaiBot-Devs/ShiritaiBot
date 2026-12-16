@@ -6,6 +6,8 @@ license: AGPL-3.0-or-later
 
 # 条件监听
 
+询问已有监听的当前情况时，优先用 `watch_query` 复用数据源，传 `id` 或唯一完整 `title`。`source=live` 是本次读取；命令和纯推送探针返回 `source=stored`，请说明 `last_checked_at`，不要当作实时结果。`recent_samples` 只含监听本身的检查记录。查询不会恢复暂停的监听或触发通知。
+
 纯时间提醒和固定周期任务用 routine_create。每天定时检查且仅在外部条件满足时汇报，可用 Watch 的五字段 cron。通过 watch_probes 查看当前可用探针与只读工具。
 
 1. 核实绑定对象、采样单位和回报会话。多个同名进程或候选 PR 时先列出候选，请主人选择。

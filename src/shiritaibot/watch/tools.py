@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -10,6 +11,7 @@ from shiritaibot.tools import schema
 from shiritaibot.watch import WatchStageError, sandbox
 from shiritaibot.watch.models import WatchItem
 from shiritaibot.watch.probes import command_description
+from shiritaibot.watch.query import query_watch
 
 SHORT_CMD_LIMIT = 140
 
@@ -47,6 +49,11 @@ def watch_tools(app, services=None):
 
     definition = inline(definition)
     key = {"type": "string", "minLength": 1}
+    selector = {**key, "pattern": r"\S", "maxLength": 200}
+    query_schema = {
+        **schema({"id": selector, "title": selector}),
+        "oneOf": [{"required": ["id"]}, {"required": ["title"]}],
+    }
     sample = {
         **definition,
         "required": [],
@@ -199,6 +206,9 @@ def watch_tools(app, services=None):
     async def listing(ctx, args):
         return await app.watch.list(ctx.session)
 
+    async def query(ctx, args):
+        return await query_watch(app.watch, ctx, args)
+
     async def update(ctx, args):
         return await app.watch.update(args["id"], args.get("changes", {}), ctx, args.get("status"))
 
@@ -209,6 +219,7 @@ def watch_tools(app, services=None):
     entries = [
         ("probes", probes, schema({}), "safe"),
         ("list", listing, schema({}), "safe"),
+        ("query", query, query_schema, "normal"),
         ("lint", lint, schema({"script": {"type": "string"}}, ["script"]), "safe"),
         ("test", test, sample, "normal"),
         ("create", create, definition, "normal"),
@@ -225,12 +236,14 @@ def watch_tools(app, services=None):
             tier="deferred",
             category="watch",
             assess={
+                "query": assess_definition,
                 "test": assess_test,
                 "create": assess_definition,
                 "update": assess_update,
             }.get(name),
             timeout=None,
-            service=services.watches,
+            read_only=name == "query",
+            service=replace(services.watches, watchable=False) if name == "query" else services.watches,
             normalize=decode_watch_objects,
         )
         for name, handler, params, risk in entries
