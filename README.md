@@ -136,6 +136,16 @@ shiritaibot token             # 一键安装（macOS / Linux）
 
 加入ShiritaiBot Issue反馈群，参与ShiritaiBot的后续工作：1134225815
 
+## Star History
+
+<a href="https://www.star-history.com/?repos=shiritaibot-devs%2Fshiritaibot&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=shiritaibot-devs/shiritaibot&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=shiritaibot-devs/shiritaibot&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=shiritaibot-devs/shiritaibot&type=date&legend=top-left" />
+ </picture>
+</a>
+
 ## Also try...
 
 - [NapNeko/NapcatQQ](https://github.com/NapNeko/NapCatQQ) - 绝赞Onebot QQ协议端接入实现
