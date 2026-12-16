@@ -54,7 +54,7 @@ class MessageResult:
     name: str = ""                 # 对方看到的文件名
 
 class Context:
-    async def send_message(self, session: str, message: str | MessageResult) -> None
+    async def send_message(self, session: str, text: str | MessageResult) -> None   # 关键字参数仍叫 text
     def image_result(self, path: str | Path, caption: str = "") -> MessageResult          # 没有事件时用
     def file_result(self, path: str | Path, name: str = "", caption: str = "") -> MessageResult
     async def download(self, event: MessageEvent, segment: dict, max_bytes: int = 16 MiB) -> bytes
@@ -132,6 +132,9 @@ WebUI 下载接口 `GET /api/chat-media/{id}` 需要登录。图片按检测出�
 - 内容是“说明文字 + 换行 + 标记”。新标记在 `markers` 目录：`sentImage` “[已发送图片 {name}]” / “[sent image {name}]”，`sentFile` “[已发送文件 {name}]” / “[sent file {name}]”，按当时的机器人语言写入。
 - WebUI 消息另带 `_media: {id, kind, name, mime, size, caption}`，界面靠这个字段显示，不解析标记文字。
 - 这些标记只写不读，代码里没有解析它们的地方，所以不需要双语正则。以后若要解析，按 `docs/I18N.md` 同时接受两种语言。
+- 插件的每条消息都走 `HookBus.publish`：先跑发送 hook，被取消就什么都不写；通过后才保存 WebUI 的图片 / 文件，再写一条历史记录，最后入发件箱。指令回复记在指令的轮次下（网页会话已删除时整条丢弃），监听器回复和 `send_message` 发到 WebUI 时各自占一个新轮次，所以每条消息在聊天记录里正好出现一次。
+- 说明文字单独发出时，图片 / 文件那一行只保留标记，群聊上下文不会把说明记两遍。说明文字和降级提示按平台长度（官方 QQ `QQ_TEXT_LIMIT`，其余 3500）切分；超长的说明不再与图片合成一条。
+- OneBot 回执超时（包括 `onMsgInfoListUpdate`）算“结果不确定”，不降级、不补发。
 
 ---
 

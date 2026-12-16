@@ -434,12 +434,17 @@ When a platform refuses (unsupported, upload failed, and so on), the caption is 
 ### Downloading files people send
 
 ```python
-for segment in event.segments or await self.context.replied_segments(event):
-    if segment["type"] == "file" and segment["data"].get("name", "").endswith(".ics"):
-        data = await self.context.download(event, segment, max_bytes=2 * 1024 * 1024)
+def calendar_file(segments):
+    return next((s for s in segments if s["type"] == "file"
+                 and s["data"].get("name", "").endswith(".ics")), None)
+
+# Look at the message's own attachments first, then at the message it replies to.
+segment = calendar_file(event.segments) or calendar_file(await self.context.replied_segments(event))
+if segment:
+    data = await self.context.download(event, segment, max_bytes=2 * 1024 * 1024)
 ```
 
-`await context.download(event, segment, max_bytes=16 MiB)` returns the bytes of an `image`, `file`, `video` or `record` segment; `max_bytes` can be up to 50 MiB. Going over the limit, a timeout or a failure raises a translated `PublicError`. Downloads only use QQ's own HTTPS CDNs and follow no redirects. On OneBot it tries the segment's address, then `get_group_file_url` / `get_private_file_url`, then `get_file` on a separate connection, so the main connection's 1 MiB frame limit doesn't apply.
+`await context.download(event, segment, max_bytes=16 MiB)` returns the bytes of an `image`, `file`, `video` or `record` segment; `max_bytes` can be up to 50 MiB. Going over the limit, a timeout or a failure raises a translated `PublicError`. Bytes are counted as they arrive: a declared size over the limit is refused up front, and reading stops as soon as the limit is passed. QQ downloads only use QQ's own HTTPS CDNs and follow no redirects. On OneBot it tries the segment's address, then `get_group_file_url` / `get_private_file_url`, then `get_file` on a separate connection, so the main connection's 1 MiB frame limit doesn't apply.
 
 `await context.replied_segments(event)` returns the segments of the message this one replies to, or `[]` when it replies to nothing. It reads through the same bot and only accepts the same chat: the same group, or in a private chat the other person's messages and the bot's messages to them. A message from another chat raises `PublicError`.
 
@@ -516,7 +521,7 @@ The host keeps fallback rules. Reminders and scheduled tasks set by the owner, a
 
 | Method | Description |
 |---|---|
-| `await send_message(session, message)` | Push text, or a picture or file from `image_result` / `file_result`, to a session (goes through send hooks) |
+| `await send_message(session, text)` | Push text to a session; `text` may also be a picture or file from `image_result` / `file_result` (goes through send hooks; messages to the WebUI appear in its chat history) |
 | `image_result(path, caption="")` / `file_result(path, name="", caption="")` | Picture or file messages made without an event, for `send_message` |
 | `await download(event, segment, max_bytes=16 MiB)` | Download a picture or file someone sent (see "Downloading files people send") |
 | `await replied_segments(event)` | Segments of the replied-to message, same chat only |

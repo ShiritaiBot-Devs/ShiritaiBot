@@ -7,13 +7,19 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 
 from shiritaibot.adapters.dm import register_dm, rejection_text, save_inbox, thread_context
-from shiritaibot.adapters.feishu_transport import FeishuInbound, FeishuSendError, FeishuTransport
+from shiritaibot.adapters.feishu_transport import (
+    FeishuInbound,
+    FeishuSendError,
+    FeishuTransport,
+    ResourceTooLarge,
+)
 from shiritaibot.agent.commands import builtin_slash
 from shiritaibot.api.event import MessageEvent
 from shiritaibot.config import AdapterConfig, ConfigService
 from shiritaibot.core import ApprovalPort, Context, PublicError, RuntimePort, now, uid
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
+from shiritaibot.core.media import human_size
 from shiritaibot.i18n import Text, t, use_locale
 
 # Control words work in either language.
@@ -38,6 +44,7 @@ def _match_approval(text: str) -> tuple[bool, str, str] | None:
 
 
 FEISHU_KEY = re.compile(r"[A-Za-z0-9_-]{1,256}")
+FEISHU_MESSAGE = re.compile(r"om_[A-Za-z0-9_-]{1,128}")
 
 
 def feishu_segments(kind: str, text: str, key: str, name: str, message_id: str) -> list[dict]:
@@ -150,6 +157,7 @@ class Feishu:
                 self.config.feishu_group_context
                 or self.wake_prefix(message.text)
                 or self.group_command_allowed(message)
+                or self.hooks is not None and self.hooks.has("message")
             ):
                 return
         else:
@@ -331,6 +339,11 @@ class Feishu:
         )
         if group and not (prefix or mentioned_command):
             if not self.group_command_allowed(message):
+                # Group chatter without a wake word (attachments included) still reaches
+                # plugin listeners, as on OneBot, but never the model.
+                if self.hooks is not None:
+                    event.is_wake = False
+                    await self.hooks.dispatch(event)
                 return
             if self.hooks is not None and await self.hooks.dispatch_command(event):
                 return
@@ -372,16 +385,18 @@ class Feishu:
             request_id,
         )
 
-    async def read_resource(self, message_id: str, key: str, kind: str) -> bytes:
-        if self.transport is None or kind not in {"image", "file"} or not FEISHU_KEY.fullmatch(key):
+    async def read_resource(self, message_id: str, key: str, kind: str, max_bytes: int) -> bytes:
+        if (
+            self.transport is None or kind not in {"image", "file"}
+            or not FEISHU_KEY.fullmatch(key) or not FEISHU_MESSAGE.fullmatch(message_id)
+        ):
             raise PublicError("plugins.download.unsupported")
         try:
-            data = await self.transport.read_resource(message_id, key, kind)
+            return await self.transport.read_resource(message_id, key, kind, max_bytes)
+        except ResourceTooLarge:
+            raise PublicError("plugins.download.tooLarge", size=human_size(max_bytes)) from None
         except Exception:
             raise PublicError("plugins.download.failed") from None
-        if data is None:
-            raise PublicError("plugins.download.failed")
-        return data
 
     async def replied_segments(self, raw: dict) -> list[dict]:
         """Segments of the message this one replies to, only from the same chat."""

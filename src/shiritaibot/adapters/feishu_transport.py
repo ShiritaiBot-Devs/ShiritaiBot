@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from pathlib import Path
@@ -188,6 +189,10 @@ def _parse_message(payload: dict, app_id: str, bot_open_id: str) -> FeishuInboun
     )
 
 
+class ResourceTooLarge(Exception):
+    """A message resource is larger than the caller's limit."""
+
+
 class FeishuTransport:
     def __init__(
         self,
@@ -198,6 +203,7 @@ class FeishuTransport:
     ):
         self.app_id = app_id
         self._app_secret = app_secret
+        self._tenant: tuple[str, float] = ("", 0.0)  # (token, monotonic expiry)
         self._api_domain, self._accounts_domain = DOMAINS[domain]
         self._receive = receive
         self._channel: FeishuChannel | None = None
@@ -331,10 +337,49 @@ class FeishuTransport:
                 message.attachment_key, message.message_type, message.message_id,
             )
 
-    async def read_resource(self, message_id: str, key: str, kind: str) -> bytes | None:
-        """An image or file of a message, by its key (plugin downloads)."""
-        channel = self._connected_channel()
-        return await channel.download_resource(key, kind, message_id)
+    async def _tenant_token(self) -> str:
+        token, expires = self._tenant
+        if token and expires > time.monotonic() + 60:
+            return token
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.post(
+                f"{self._api_domain}/open-apis/auth/v3/tenant_access_token/internal",
+                json={"app_id": self.app_id, "app_secret": self._app_secret},
+            )
+        result = _object(response.json())
+        token = _string(result.get("tenant_access_token"))
+        if result.get("code") != 0 or not token:
+            raise FeishuSendError("token_failed", uncertain=False)
+        expire = result.get("expire")
+        self._tenant = (token, time.monotonic() + (expire if type(expire) is int else 600))
+        return token
+
+    async def read_resource(self, message_id: str, key: str, kind: str, max_bytes: int) -> bytes:
+        """An image or file of a message, by its key (plugin downloads). The library
+        buffers whole files, so this streams the endpoint itself: a declared size over
+        ``max_bytes`` is refused up front and reading stops once the limit is passed."""
+        self._connected_channel()
+        token = await self._tenant_token()
+        chunks, size = [], 0
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False) as client:
+            async with client.stream(
+                "GET",
+                f"{self._api_domain}/open-apis/im/v1/messages/{message_id}/resources/{key}",
+                params={"type": kind},
+                headers={"Authorization": f"Bearer {token}"},
+            ) as response:
+                response.raise_for_status()
+                if response.headers.get("content-type", "").startswith("application/json"):
+                    raise FeishuSendError("download_failed", uncertain=False)  # An error body.
+                declared = response.headers.get("content-length", "")
+                if declared.isdigit() and int(declared) > max_bytes:
+                    raise ResourceTooLarge
+                async for chunk in response.aiter_bytes():
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise ResourceTooLarge
+                    chunks.append(chunk)
+        return b"".join(chunks)
 
     async def fetch_message(self, message_id: str) -> dict:
         """The raw ``im.v1.message.get`` reply for one message."""

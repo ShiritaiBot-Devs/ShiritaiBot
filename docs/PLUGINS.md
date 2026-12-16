@@ -437,12 +437,17 @@ async def export(self, event: MessageEvent):
 ### 下载用户发来的文件
 
 ```python
-for segment in event.segments or await self.context.replied_segments(event):
-    if segment["type"] == "file" and segment["data"].get("name", "").endswith(".ics"):
-        data = await self.context.download(event, segment, max_bytes=2 * 1024 * 1024)
+def calendar_file(segments):
+    return next((s for s in segments if s["type"] == "file"
+                 and s["data"].get("name", "").endswith(".ics")), None)
+
+# 先找这条消息自己的附件，没有时再看它回复的那条消息。
+segment = calendar_file(event.segments) or calendar_file(await self.context.replied_segments(event))
+if segment:
+    data = await self.context.download(event, segment, max_bytes=2 * 1024 * 1024)
 ```
 
-`await context.download(event, segment, max_bytes=16 MiB)` 返回 `image`、`file`、`video` 或 `record` 段的字节，`max_bytes` 最大 50 MiB。超出上限、超时或失败时抛出已翻译的 `PublicError`。下载只访问 QQ 自己的 HTTPS CDN，不跟随重定向；OneBot 依次尝试段内地址、`get_group_file_url` / `get_private_file_url` 和独立连接上的 `get_file`，不会碰到主连接 1 MiB 的帧限制。
+`await context.download(event, segment, max_bytes=16 MiB)` 返回 `image`、`file`、`video` 或 `record` 段的字节，`max_bytes` 最大 50 MiB。超出上限、超时或失败时抛出已翻译的 `PublicError`。下载边读边计数，申报大小已超限时直接拒绝，超过上限立即停止。QQ 的下载只访问 QQ 自己的 HTTPS CDN，不跟随重定向；OneBot 依次尝试段内地址、`get_group_file_url` / `get_private_file_url` 和独立连接上的 `get_file`，不会碰到主连接 1 MiB 的帧限制。
 
 `await context.replied_segments(event)` 返回这条消息所回复的那条消息的段，没有回复时返回 `[]`。它通过同一个机器人读取，并且只接受同一会话的消息：同一个群，或私聊里对方自己发的消息和机器人发给对方的消息；其他会话的消息会抛出 `PublicError`。
 
@@ -519,7 +524,7 @@ async def weather(self, ctx: ToolContext, city: str, days: int = 1):
 
 | 方法 | 说明 |
 |---|---|
-| `await send_message(session, message)` | 主动向会话推送文本，或 `image_result` / `file_result` 生成的图片和文件（会经过发送 hook） |
+| `await send_message(session, text)` | 主动向会话推送文本；`text` 也可以是 `image_result` / `file_result` 生成的图片和文件（会经过发送 hook；发到 WebUI 的消息会出现在聊天记录里） |
 | `image_result(path, caption="")` / `file_result(path, name="", caption="")` | 没有事件时生成图片 / 文件消息，交给 `send_message` |
 | `await download(event, segment, max_bytes=16 MiB)` | 下载用户发来的图片或文件（见“下载用户发来的文件”） |
 | `await replied_segments(event)` | 被回复消息的段，只限同一会话 |

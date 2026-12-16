@@ -217,7 +217,7 @@ async def fetch(url: str, max_bytes: int) -> bytes:
     async with httpx.AsyncClient(timeout=DOWNLOAD_TIMEOUT, follow_redirects=False) as client:
         async with client.stream("GET", url) as response:
             response.raise_for_status()
-            async for chunk in response.aiter_bytes(65536):
+            async for chunk in response.aiter_bytes():
                 size += len(chunk)
                 if size > max_bytes:
                     raise PublicError("plugins.download.tooLarge", size=human_size(max_bytes))

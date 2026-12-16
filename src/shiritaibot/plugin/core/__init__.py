@@ -92,11 +92,9 @@ class PluginManager:
             raise PublicError("plugins.channelNotReady")
         if isinstance(message, MessageResult):
             media = await load_result(message, root)
-            if media is not None:
-                await self.adapters.enqueue(session, message.text, media=media)
-                return
-            message = message.text
-        await self.adapters.enqueue(session, str(message))
+            await self.hooks.publish(session, message.text, media)
+            return
+        await self.hooks.publish(session, str(message))
 
     async def download(self, event: MessageEvent, segment: dict, max_bytes: int) -> bytes:
         """Bytes of an image, file, video or voice segment the event's chat received."""
@@ -106,8 +104,9 @@ class PluginManager:
 
         if not 0 < max_bytes <= DOWNLOAD_LIMIT:
             raise ValueError(f"max_bytes must be between 1 and {DOWNLOAD_LIMIT}")
-        data = segment.get("data") if isinstance(segment, dict) else None
-        if segment.get("type") not in {"image", "file", "video", "record"} or not isinstance(data, dict):
+        if not isinstance(segment, dict) or not isinstance(data := segment.get("data"), dict) or segment.get(
+            "type"
+        ) not in {"image", "file", "video", "record"}:
             raise PublicError("plugins.download.unsupported")
         try:
             declared = int(data.get("file_size") or data.get("size") or 0)
@@ -125,7 +124,8 @@ class PluginManager:
                     source = cdn_url(data.get("url"))
                 elif event.platform == "feishu" and isinstance(bot, Feishu):
                     source = await bot.read_resource(
-                        str(data.get("message_id") or ""), str(data.get("key") or ""), segment["type"]
+                        str(data.get("message_id") or ""), str(data.get("key") or ""),
+                        segment["type"], max_bytes,
                     )
                 else:
                     raise PublicError("plugins.download.unsupported")
