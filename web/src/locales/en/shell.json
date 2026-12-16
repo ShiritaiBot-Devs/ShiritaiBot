@@ -109,6 +109,10 @@
       "label": "Capabilities & Permissions",
       "subtitle": "Tool permissions, approval history, MCP servers, and Skills."
     },
+    "starMap": {
+      "label": "Memory Star Map",
+      "subtitle": "Connections between entities, facts and events in long-term memory."
+    },
     "memory": {
       "label": "Long-term Memory",
       "subtitle": "What the assistant has explicitly chosen to remember."
@@ -191,6 +195,7 @@
     "routines": "Routines",
     "watches": "Watches",
     "library": "Library",
+    "starMap": "Memory Star Map",
     "monitor": "Monitor",
     "general": "General",
     "limits": "Runtime limits",
@@ -232,6 +237,7 @@
       "routines": "To-dos, events, reminders, and scheduled tasks.",
       "watches": "Monitor HTTP endpoints, files, processes, or external events and act when triggered.",
       "library": "Browse long-term memory, documents, and memes.",
+      "starMap": "Connections between entities, facts and events in long-term memory.",
       "monitor": "Review service health, model usage, approvals, and logs.",
 
       "general": "Choose languages, desktop behavior and runtime options.",

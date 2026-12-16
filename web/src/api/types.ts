@@ -1137,6 +1137,22 @@ export interface MemoryRecord {
   text: string;
 }
 
+export interface MemoryStar extends MemoryRecord {
+  type: Exclude<MemoryKind, "conflict">;
+  weight: number;
+  time: number;
+}
+
+export interface MemoryGraph {
+  nodes: MemoryStar[];
+  edges: {
+    source: string;
+    target: string;
+    type: "participant" | "subject" | "similar" | "timeline";
+  }[];
+  truncated: boolean;
+}
+
 export interface MemoryEvidence {
   source: string;
   quote: string;

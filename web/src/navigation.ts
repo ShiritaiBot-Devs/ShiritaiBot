@@ -11,6 +11,7 @@ import {
   Settings,
   ShieldCheck,
   Smile,
+  Orbit,
   Terminal,
   Workflow,
   Users,
@@ -23,6 +24,7 @@ export type PageId =
   | "routine"
   | "watches"
   | "memory"
+  | "starMap"
   | "memes"
   | "knowledge"
   | "subagents"
@@ -61,6 +63,7 @@ export const NAV_GROUPS: { id: "features" | "config"; pages: PageMeta[] }[] = [
       { id: "chat", icon: MessageSquare },
       { id: "routine", icon: CalendarDays },
       { id: "watches", icon: Radio },
+      { id: "starMap", icon: Orbit },
       { id: "logs", icon: Terminal },
     ],
   },

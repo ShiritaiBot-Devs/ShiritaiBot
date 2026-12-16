@@ -57,6 +57,7 @@ from shiritaibot.i18n import Text, localize, normalize, t, use_locale
 from shiritaibot.llm.subscription import LOGIN_SECONDS
 from shiritaibot.llm.subscription import PROTOCOL as SUBSCRIPTION_PROTOCOL
 from shiritaibot.meme.core import MAX_MEME_BYTES
+from shiritaibot.memory.graph import memory_graph
 from shiritaibot.plugin.core.packages import MAX_ARCHIVE, download_github, validate_id
 from shiritaibot.proactive import PREPARE_SESSION
 from shiritaibot.prompts import prompt as prompt_text
@@ -1135,6 +1136,10 @@ def create_app(
     async def memory_status(profile: str = "default"):
         memory = configured_memory(profile)
         return await memory.vectors.status(await memory.documents())
+
+    @api.get("/api/memory/graph", dependencies=protected)
+    async def graph(profile: str = "default"):
+        return await memory_graph(configured_memory(profile), profile)
 
     @api.get("/api/memory/{key}", dependencies=protected)
     async def memory_detail(key: str, profile: str = "default"):
