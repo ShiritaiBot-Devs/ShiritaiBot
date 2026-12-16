@@ -22,7 +22,11 @@ COPY pyproject.toml uv.lock .python-version LICENSE README.md ./
 COPY src/ ./src/
 # Prepare the real plugin runtime as well as the launcher. Build at the
 # final absolute path, then move the template outside the mounted volume.
-RUN uv sync --locked --no-dev \
+# uv normally uses inode change times to revalidate editable installs. Pulling
+# on a different host resets them. The image source is immutable and the
+# runtime signature already hashes the project metadata and version.
+RUN printf '\n[tool.uv]\ncache-keys = [{ env = "SHIRITAI_DOCKER" }]\n' >> pyproject.toml \
+    && uv sync --locked --no-dev \
     && shiritaibot sync --home /data \
     && python -c 'from pathlib import Path; from shiritaibot.dependencies import RuntimeEnvironment; plan = RuntimeEnvironment(Path("/data")).current(); assert plan and not plan.state["errors"]' \
     && mkdir -p /opt/shiritaibot && mv /data/runtime /opt/shiritaibot/ \
