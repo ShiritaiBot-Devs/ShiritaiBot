@@ -1,10 +1,10 @@
-const { BrowserWindow, globalShortcut, ipcMain, screen } = require("electron");
+const { BrowserWindow, globalShortcut, ipcMain, Menu, screen } = require("electron");
 const { join } = require("node:path");
 const { pathToFileURL } = require("node:url");
 
-// One 22 x 18 sprite cell at 6x scale.
-const width = 132, height = 108;
-const clips = new Set(["idle", "chat", "think", "build", "laptop", "plan", "search", "meme"]);
+// One 22 x 18 sprite cell at 6x scale with space for a status bubble.
+const width = 148, height = 150;
+const clips = new Set(["idle", "chat", "think", "build", "laptop", "plan", "search", "meme", "watch", "approval"]);
 
 function position(point) {
   const display = point ? screen.getDisplayNearestPoint(point) : screen.getPrimaryDisplay();
@@ -17,18 +17,38 @@ function position(point) {
   };
 }
 
-module.exports = function createPet({ assets, title, newChat, savePosition, updateTray }) {
+module.exports = function createPet({ assets, tr, open, savePosition, updateTray }) {
   let pet, shortcut, timeout;
   let clip = "idle";
+  let result, resultTimer;
+  const newChat = () => open("chat");
   const url = pathToFileURL(join(__dirname, "pet.html"));
   url.searchParams.set("css", pathToFileURL(join(assets, "avatar", "avatar.css")).href);
-  url.searchParams.set("title", title);
+  url.searchParams.set("lang", tr("zh-CN", "en"));
 
   function valid(event) {
     return pet && event.sender === pet.webContents && event.senderFrame === event.sender.mainFrame
       && event.senderFrame.url === url.href;
   }
   ipcMain.on("pet:chat", event => { if (valid(event)) newChat(); });
+  ipcMain.on("pet:review", event => {
+    if (valid(event) && clip === "approval") open("approvals");
+  });
+  ipcMain.on("pet:menu", event => {
+    if (!valid(event)) return;
+    Menu.buildFromTemplate([
+      { label: tr("新对话", "New chat"), click: newChat },
+      { label: tr("打开工作台", "Open workspace"), click: () => open() },
+      { label: tr("查看待审批", "Review approvals"), click: () => open("approvals") },
+      { type: "separator" },
+      { label: tr("逗一逗", "Play"), enabled: clip === "idle" && !result,
+        click: () => pet?.webContents.send("pet:play") },
+      { label: tr("暂时隐藏桌宠", "Hide desktop pet"), click: () => {
+        pet?.hide();
+        updateTray();
+      } },
+    ]).popup({ window: pet });
+  });
   ipcMain.on("pet:move", (event, x, y) => {
     if (!valid(event) || !Number.isInteger(x) || !Number.isInteger(y)) return;
     pet.setPosition(x, y, false);
@@ -45,13 +65,33 @@ module.exports = function createPet({ assets, title, newChat, savePosition, upda
   screen.on("display-removed", fit);
   screen.on("display-metrics-changed", fit);
 
+  // Only surface a recent Web Chat result when no other activity needs attention.
+  function render() {
+    pet?.webContents.send("pet:clip", clip === "idle" && result ? result : clip);
+  }
+
+  function finish(state) {
+    if (!pet || !["completed", "failed", "waiting_input"].includes(state)) return;
+    clearTimeout(resultTimer);
+    result = state;
+    resultTimer = setTimeout(() => {
+      result = undefined;
+      render();
+    }, 4500);
+    render();
+  }
+
   function animate(next) {
     clearTimeout(timeout);
     if (!clips.has(next)) next = "idle";
     if (next !== "idle") timeout = setTimeout(() => animate("idle"), 5000);
     if (clip === next) return;
     clip = next;
-    pet?.webContents.send("pet:clip", clip);
+    if (clip !== "idle") {
+      clearTimeout(resultTimer);
+      result = undefined;
+    }
+    render();
   }
 
   function configure({ petEnabled, petPosition, petShortcut }) {
@@ -62,6 +102,8 @@ module.exports = function createPet({ assets, title, newChat, savePosition, upda
     }
     if (desired && !shortcut && globalShortcut.register(desired, newChat)) shortcut = desired;
     if (!petEnabled) {
+      clearTimeout(resultTimer);
+      result = undefined;
       animate("idle");
       pet?.destroy();
       return;
@@ -86,7 +128,8 @@ module.exports = function createPet({ assets, title, newChat, savePosition, upda
     });
     view.once("closed", () => { pet = undefined; });
     view.webContents.on("did-finish-load", () => {
-      view.webContents.send("pet:clip", clip);
+      if (view !== pet) return;
+      render();
       view.showInactive();
       updateTray();
     });
@@ -94,7 +137,7 @@ module.exports = function createPet({ assets, title, newChat, savePosition, upda
   }
 
   return {
-    configure, animate,
+    configure, animate, finish,
     shortcutActive: () => Boolean(shortcut),
     visible: () => pet?.isVisible(),
     toggle() {

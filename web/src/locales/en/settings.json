@@ -35,6 +35,7 @@
   "desktop": {
     "title": "Desktop",
     "pet": "Show desktop pet",
+    "petHint": "Click for a new chat or drag to move. Right-click to review approvals, play, or temporarily hide the pet.",
     "petShortcut": "Global shortcut for new chat",
     "petShortcutOff": "Off",
     "petShortcutUnavailable": "Shortcut unavailable. Choose another combination.",

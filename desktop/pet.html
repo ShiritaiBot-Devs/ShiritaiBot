@@ -6,21 +6,98 @@
     <title>ShiritaiBot</title>
     <style>
       body { margin: 0; overflow: hidden; }
-      button {
-        display: block;
-        width: 100vw;
-        height: 100vh;
-        border: none;
+      #pet {
+        --ink: #292348;
+        --accent: #54d6a5;
+        position: absolute;
+        inset: 5px 10px 3px;
         padding: 0;
-        background-color: transparent;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        border: none;
+        background: transparent;
         cursor: grab;
         touch-action: none;
-        animation-iteration-count: infinite;
-        filter: drop-shadow(0 2px 2px rgb(0 0 0 / 25%));
+        user-select: none;
+        color: var(--ink);
+        font: 650 13px/1 system-ui, "Microsoft YaHei UI", sans-serif;
       }
-      button:active { cursor: grabbing; }
-      button:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+      #pet[data-state="approval"], #pet[data-state="waiting_input"] { --accent: #ffba52; }
+      #pet[data-state="think"], #pet[data-state="plan"], #pet[data-state="laptop"],
+      #pet[data-state="build"] { --accent: #ac90ff; }
+      #pet[data-state="chat"], #pet[data-state="search"], #pet[data-state="watch"] { --accent: #67cfff; }
+      #pet[data-state="meme"], #pet[data-state="failed"] { --accent: #ff7b99; }
+      #pet:active { cursor: grabbing; }
+      #pet:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+      #pet::before {
+        content: "";
+        position: absolute;
+        bottom: 1px;
+        width: 65px;
+        height: 9px;
+        border-radius: 50%;
+        background: #23164945;
+        filter: blur(1px);
+      }
+      #pet .pixel-avatar {
+        pointer-events: none;
+        position: absolute;
+        bottom: 0;
+        width: 132px;
+        height: 108px;
+        animation-iteration-count: infinite;
+        filter: drop-shadow(0 2px 0 #fff9) drop-shadow(0 2px 3px #18134030);
+      }
+      .speech {
+        z-index: 1;
+        position: relative;
+        display: flex;
+        align-items: center;
+        flex: none;
+        gap: 7px;
+        height: 26px;
+        padding: 0 10px;
+        background: #fffefa;
+        border: 2px solid var(--ink);
+        border-radius: 11px;
+        box-shadow: 0 3px 0 #29234830;
+        white-space: nowrap;
+        transition: transform 140ms ease;
+      }
+      .speech::before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        background: var(--accent);
+        border: 1px solid var(--ink);
+        border-radius: 3px;
+        transform: rotate(45deg);
+      }
+      .speech::after {
+        content: "";
+        position: absolute;
+        left: calc(50% - 5px);
+        bottom: -6px;
+        width: 8px;
+        height: 8px;
+        transform: rotate(45deg);
+        border: solid var(--ink);
+        border-width: 0 2px 2px 0;
+        background: inherit;
+      }
+      #pet:hover .speech { transform: translateY(-2px); }
+      #pet[data-state="approval"] .speech { cursor: pointer; background: #fff5d9; }
+      @media (prefers-reduced-motion: reduce) {
+        #pet .pixel-avatar { animation: none; }
+        .speech { transition: none; }
+      }
     </style>
   </head>
-  <body><button class="pixel-avatar" data-clip="idle"></button></body>
+  <body>
+    <button id="pet" type="button">
+      <span class="speech" role="status"></span>
+      <span class="pixel-avatar" data-clip="idle" aria-hidden="true"></span>
+    </button>
+  </body>
 </html>

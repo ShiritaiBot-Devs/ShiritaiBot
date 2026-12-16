@@ -400,6 +400,7 @@ async function runBackend() {
           return;
         }
         if (message.taskFinished) {
+          if (preferences.petEnabled) pet.finish(message.taskFinished);
           notifyTask(message.taskFinished);
           return;
         }
@@ -532,11 +533,13 @@ if (!app.requestSingleInstanceLock()) {
     });
     pet = createPet({
       assets: startupAssets,
-      title: tr("点击开始新对话，拖动调整位置", "Click for a new chat, drag to move"),
-      newChat: () => {
+      tr,
+      open: (action) => {
         if (quitting) return;
         showWindow();
-        if (origin && trusted(window.webContents.getURL())) window.webContents.send("desktop:new-chat");
+        if (action && origin && trusted(window.webContents.getURL())) {
+          window.webContents.send("desktop:pet-action", action);
+        }
       },
       savePosition: petPosition => void savePreferences({ petPosition }).catch(console.error),
       updateTray,

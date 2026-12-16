@@ -31,7 +31,9 @@ declare global {
           | "relaunch",
       ) => void;
       preferences: () => Promise<DesktopPreferences>;
-      onNewChat: (callback: () => void) => () => void;
+      onPetAction: (
+        callback: (action: "chat" | "approvals") => void,
+      ) => () => void;
       updateState: () => Promise<DesktopUpdateState>;
       checkUpdate: () => Promise<DesktopUpdateState>;
       installUpdate: () => Promise<void>;

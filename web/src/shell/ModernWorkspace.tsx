@@ -144,7 +144,12 @@ export function ModernWorkspace({
   const [focusNewChat, setFocusNewChat] = useState(false);
   useEffect(
     () =>
-      desktop?.onNewChat?.(() => {
+      desktop?.onPetAction?.((action) => {
+        if (action === "approvals") {
+          setFocusNewChat(false);
+          go("monitor/approvals");
+          return;
+        }
         // Reuse an open new-chat composer so its draft and attachments survive.
         setFocusNewChat(true);
         go("chat");

@@ -112,6 +112,9 @@ async def prepare_until_closed(home, environment):
 
 
 def pet_clip(app):
+    # A tool may stay active throughout a manual review.
+    if app.permissions.has_pending():
+        return "approval"
     tools = app.registry.active_calls.values()
     if any("search" in name or name in ("web_fetch", "knowledge_query") for name in tools):
         return "search"
@@ -126,7 +129,7 @@ def pet_clip(app):
     for actor in app.runtime.actors.values():
         if actor.current and not actor.current.done():
             return "chat" if actor.context and actor.context.mode == "chat" else "think"
-    return "search" if app.watch.running else "idle"
+    return "watch" if app.watch.running else "idle"
 
 
 async def forward_pet(app, enabled):

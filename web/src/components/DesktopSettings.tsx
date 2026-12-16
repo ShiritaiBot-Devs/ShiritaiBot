@@ -68,7 +68,7 @@ export function DesktopSettings({ act }: { act: Action }) {
             onChange={(v) => save("notifications", v)}
           />
         </SettingRow>
-        <SettingRow label={t("desktop.pet")}>
+        <SettingRow label={t("desktop.pet")} description={t("desktop.petHint")}>
           <Switch
             label={t("desktop.pet")}
             value={preferences.petEnabled}
