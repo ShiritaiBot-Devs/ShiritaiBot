@@ -49,6 +49,38 @@ bash -n scripts/install.sh
 
 ## Docker deployment
 
+### Official image
+
+All you need is a running Docker engine. The [Docker Hub image](https://hub.docker.com/r/fallaxaura/shiritaibot) includes the WebUI and the default plugin runtime for Linux AMD64 and ARM64. On macOS and Windows, use Docker Desktop with Linux containers. Paste this line into Bash, zsh, or PowerShell 7.
+
+```bash
+docker run -d --name shiritaibot --init --restart unless-stopped -p 127.0.0.1:8765:8765 -v shiritaibot-data:/data fallaxaura/shiritaibot:latest && docker exec shiritaibot login-link
+```
+
+Once the WebUI is ready, open the link printed in your terminal. Keep the link private because it includes your admin token. By default, only the Docker host can reach <http://127.0.0.1:8765>. You can close the terminal.
+
+| Task | Command or setting |
+| --- | --- |
+| Get the sign-in link again | `docker exec shiritaibot login-link` |
+| Follow the logs | `docker logs --tail 100 -f shiritaibot` |
+| Stop or start the existing container | `docker stop shiritaibot` or `docker start shiritaibot` |
+| Use host port 9876 | Change the mapping to `-p 127.0.0.1:9876:8765` and end with `login-link --port 9876` |
+| Access a remote server | Keep `ssh -N -L 8765:127.0.0.1:8765 user@server` running locally. Substitute your SSH username, host and both port numbers. |
+
+[Customize the command on the website](https://shiritaibot.dev/en/docs/quickstart#docker). The `shiritaibot-data` volume at `/data` stores settings, chats, keys and plugins. To use a host directory, replace `-v shiritaibot-data:/data` with `--mount 'type=bind,source=/srv/shiritaibot,target=/data'`. Create the directory first and make sure UID/GID 1000:1000 can write to it. To use a domain, configure an HTTPS reverse proxy and add `-e SHIRITAI_ALLOWED_HOSTS=bot.example.com` before the image name.
+
+If NapCat runs in Docker, put both containers on the same user-defined network and use the service name in OneBot, for example `ws://napcat:3001`. If NapCat listens only on the Linux host's loopback interface, replace the entire `-p 127.0.0.1:8765:8765` option with `--network host -e SHIRITAI_BIND=127.0.0.1`.
+
+### Upgrades and migration
+
+1. Run `docker pull fallaxaura/shiritaibot:latest` and record the original image version and options.
+2. Run `docker stop shiritaibot` and back up all of `/data`. Keep the old container with `docker rename shiritaibot shiritaibot-old`. If you chose a custom name, substitute it throughout.
+3. Run the installation command with the same volume, port and network. Check sign-in, chat history and channel connections. To roll back, stop the new container, restore a matching backup if needed, and start the old container. Never let two instances write to the same data.
+
+To switch from Compose, run `docker compose stop` in the deployment directory and back up `./.local/docker-data` or your custom data directory. Bind its absolute path as described above. Check write permissions and the NapCat connection first. To retain the original installation, follow the next section.
+
+### Build from source with Compose on Linux
+
 Start Docker Engine on Linux and check that your user can run `docker info`. You'll need Compose with `up --wait-timeout` support, Git, curl, and flock. To deploy the latest stable release, run:
 
 ```bash
@@ -73,3 +105,10 @@ SHIRITAI_PORT=8766 SHIRITAI_DATA_DIR=/srv/shiritaibot \
 In the deployment directory, read the admin token with `docker compose exec bot shiritaibot token --home /data` and view logs with `docker compose logs -f bot`. Run `docker compose stop` to stop the service and keep its data. For a custom data directory, use an absolute path outside the checkout.
 
 To migrate an existing install, first stop any process using that data folder, then point `SHIRITAI_DATA_DIR` at it. The image includes the repository's built-in plugins; standalone plugins load from `plugins/` in the mounted data folder.
+
+### Publishing images (maintainers)
+
+[Docker images](../.github/workflows/docker.yml) builds and tests both architectures from a published release tag. Each enabled registry receives the same pair of images and independently verifies anonymous pulls for both platforms. Only the current stable GitHub release can update `latest`. For manual runs, choose `configured` for all enabled registries, `docker.io` or `ghcr.io` for a single destination, or `verify` to build and check without publishing.
+
+- Docker Hub uses the `DOCKERHUB_TOKEN` Actions secret and the `DOCKERHUB_USERNAME` variable. Grant read and write access only. Set `DOCKERHUB_NAMESPACE` for a different namespace.
+- GHCR uses the workflow’s `GITHUB_TOKEN`. Set `GHCR_MODE=mirror` alongside Docker Hub to sync version tags while the package is private. CI reports this as a warning and leaves `latest` unchanged. After a package administrator makes the package public, rerun `configured` to verify anonymous pulls and promote `latest`. Set `GHCR_MODE=public` to require public access on every release. An empty value or `off` disables automatic syncing.

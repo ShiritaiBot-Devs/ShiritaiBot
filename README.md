@@ -74,7 +74,7 @@ ShiritaiBot 不只是帮你工作的 Agent，也是随时随地陪伴你的情�
 
 ### 一键部署正式版
 
-选一条适合自己系统的命令即可，无须提前克隆仓库。脚本会安装 GitHub Releases 上的最新正式版。
+根据运行环境选择一条命令，无须提前克隆仓库。原生安装器和 Docker 镜像都提供正式版。
 
 **Windows · PowerShell**（已有源码也可以双击根目录的 `install.cmd`）
 
@@ -90,13 +90,17 @@ curl -fsSL https://raw.githubusercontent.com/ShiritaiBot-Devs/ShiritaiBot/main/s
 
 这两种方式会准备 Python 和 Node.js、构建 WebUI，并在当前终端启动服务。打开 <http://127.0.0.1:8765>，按终端提示获取登录令牌。
 
-**Linux 服务器 · Docker 后台运行**（需要 Git、curl、flock 和已启动的 Docker Engine，以及支持 `up --wait-timeout` 的 Compose 插件）
+**Docker 后台运行**（Linux AMD64 / ARM64，或 Docker Desktop 的 Linux 容器）
+
+启动 Docker，在 Bash、zsh 或 PowerShell 7 中粘贴这一行。Docker 会从 [Docker Hub](https://hub.docker.com/r/fallaxaura/shiritaibot) 下载镜像并启动后台。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ShiritaiBot-Devs/ShiritaiBot/main/scripts/deploy-docker.sh | bash
+docker run -d --name shiritaibot --init --restart unless-stopped -p 127.0.0.1:8765:8765 -v shiritaibot-data:/data fallaxaura/shiritaibot:latest && docker exec shiritaibot login-link
 ```
 
-健康检查通过后会输出访问地址和令牌命令，关闭终端后继续运行。自定义端口、数据目录和更新步骤见[部署指南](scripts/README.md)。Windows 和 macOS 的桌面安装包见 [GitHub Releases](https://github.com/ShiritaiBot-Devs/ShiritaiBot/releases/latest)。
+点击终端打印的链接即可登录后台。链接含管理员令牌，请勿分享。默认仅本机可访问，数据保存在 `shiritaibot-data` 卷中。关闭终端后服务继续运行。再次获取链接可执行 `docker exec shiritaibot login-link`。
+
+[自定义端口和存储](https://shiritaibot.dev/docs/quickstart#docker) · [远程访问、NapCat、更新与旧版 Compose](scripts/README.md#docker-部署) · [Windows 和 macOS 桌面安装包](https://github.com/ShiritaiBot-Devs/ShiritaiBot/releases/latest)
 
 部署后可连接 OneBot、[QQ 官方机器人](docs/QQ-OFFICIAL.md)或[飞书应用机器人](docs/FEISHU.md)。
 

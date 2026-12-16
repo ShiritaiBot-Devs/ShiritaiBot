@@ -68,6 +68,38 @@ bash -n scripts/install.sh
 
 ## Docker 部署
 
+### 官方镜像
+
+只需能运行 Docker 的终端。[Docker Hub 镜像](https://hub.docker.com/r/fallaxaura/shiritaibot)已包含 WebUI 和默认插件运行环境，支持 Linux AMD64 / ARM64。macOS 和 Windows 可使用 Docker Desktop 的 Linux 容器。在 Bash、zsh 或 PowerShell 7 中粘贴下面一行。
+
+```bash
+docker run -d --name shiritaibot --init --restart unless-stopped -p 127.0.0.1:8765:8765 -v shiritaibot-data:/data fallaxaura/shiritaibot:latest && docker exec shiritaibot login-link
+```
+
+等后台就绪后，打开终端打印的链接。链接包含管理员令牌，请勿转发或截图分享。默认仅宿主机可访问 <http://127.0.0.1:8765>。关闭终端不影响容器运行。
+
+| 操作 | 命令或设置 |
+| --- | --- |
+| 再次获取链接 | `docker exec shiritaibot login-link` |
+| 查看日志 | `docker logs --tail 100 -f shiritaibot` |
+| 停止、启动已有容器 | `docker stop shiritaibot`、`docker start shiritaibot` |
+| 改用宿主机端口 9876 | 改为 `-p 127.0.0.1:9876:8765`，末尾改为 `login-link --port 9876` |
+| 从电脑访问服务器 | 本地运行 `ssh -N -L 8765:127.0.0.1:8765 user@server` 并保持连接，替换 SSH 账号、主机和两处端口 |
+
+[官网可生成自定义命令](https://shiritaibot.dev/docs/quickstart#docker)。默认卷 `shiritaibot-data` 挂载到 `/data`，保存配置、聊天、密钥和插件。若使用已有目录，将 `-v shiritaibot-data:/data` 替换为 `--mount 'type=bind,source=/srv/shiritaibot,target=/data'`，先创建目录并确认 UID/GID 1000:1000 可写。使用域名时配置 HTTPS 反向代理，在镜像名前加 `-e SHIRITAI_ALLOWED_HOSTS=bot.example.com`。
+
+如果 NapCat 也在 Docker 中，让两个容器加入同一个自定义网络，在 OneBot 中填写服务名，例如 `ws://napcat:3001`。如果 NapCat 只监听 Linux 宿主机的回环地址，将默认的 `-p 127.0.0.1:8765:8765` 整段替换为 `--network host -e SHIRITAI_BIND=127.0.0.1`。
+
+### 更新和迁移
+
+1. 用 `docker pull fallaxaura/shiritaibot:latest` 下载新镜像，记录原镜像版本和运行参数。
+2. 运行 `docker stop shiritaibot`，备份完整的 `/data`。运行 `docker rename shiritaibot shiritaibot-old` 保留旧容器。使用自定义名称时同步替换命令中的容器名。
+3. 复用原来的卷、端口和网络执行首装命令。验证登录、聊天记录和渠道连接。回退前停掉新容器，必要时先恢复与旧版本匹配的备份，再启动旧容器。不要让两个实例同时写入同一份数据。
+
+从旧版 Compose 迁移时，先在部署目录执行 `docker compose stop` 并备份 `./.local/docker-data` 或原来的自定义数据目录。按上面的目录挂载方式使用它的绝对路径，核对写入权限和 NapCat 连接方式。继续使用原脚本的用户可以按下节更新。
+
+### Linux Compose 源码构建
+
 在 Linux 主机上启动 Docker Engine，确认当前用户能运行 `docker info`。使用支持 `up --wait-timeout` 的 Compose 插件，并准备 Git、curl 和 flock。运行以下命令部署最新正式版：
 
 ```bash
@@ -92,3 +124,10 @@ SHIRITAI_PORT=8766 SHIRITAI_DATA_DIR=/srv/shiritaibot \
 在部署目录中运行 `docker compose exec bot shiritaibot token --home /data` 读取管理令牌，运行 `docker compose logs -f bot` 查看日志。`docker compose stop` 可停止服务并保留数据。自定义数据目录建议使用源码目录外的绝对路径。
 
 迁移已有安装时，先停止使用该数据目录的进程，再令 `SHIRITAI_DATA_DIR` 指向该目录。镜像打包仓库内置插件，独立插件从挂载数据目录的 `plugins/` 加载。
+
+### 镜像发布（维护者）
+
+[Docker images](../.github/workflows/docker.yml) 从已发布的 Release 标签构建并验证两个架构，再把同一组镜像分别推送到已启用的仓库。各仓库在匿名拉取两个架构成功后才会更新 `latest`，且仅限 GitHub 当前的最新正式版。手动运行时，`configured` 发布到全部已启用的仓库，`docker.io` 和 `ghcr.io` 可单独补发，`verify` 只构建和校验。
+
+- Docker Hub 使用 Actions Secret `DOCKERHUB_TOKEN` 和变量 `DOCKERHUB_USERNAME`。只授予读写权限。发布到不同命名空间时另设 `DOCKERHUB_NAMESPACE`。
+- GHCR 使用工作流自带的 `GITHUB_TOKEN`。仓库变量 `GHCR_MODE=mirror` 与 Docker Hub 一起启用时，私有包只同步版本标签并在 CI 中告警。包管理员将其设为 Public 后，重跑 `configured` 即可验证匿名拉取并发布 `latest`。此后可设为 `public`，让匿名访问失效时直接报错。留空或设为 `off` 可关闭自动同步。

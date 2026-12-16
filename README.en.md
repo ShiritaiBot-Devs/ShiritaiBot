@@ -97,7 +97,7 @@ The goal is simple: by the time you think to ask, ShiritaiBot has already done t
 
 ### One-click stable release install
 
-Run one command for your platform from any directory. The command downloads the installer from `main`. For a fresh install, it uses the ShiritaiBot version tagged as the Latest stable GitHub Release.
+Run one command for your platform from any directory. Both the native installers and the Docker image provide a stable release.
 
 **Windows · PowerShell** (in a current source checkout, you can also double-click `install.cmd`)
 
@@ -113,13 +113,17 @@ curl -fsSL https://raw.githubusercontent.com/ShiritaiBot-Devs/ShiritaiBot/main/s
 
 Both installers prepare Python and Node.js, build the WebUI, and start the service in the current terminal. Open <http://127.0.0.1:8765> and use the token command printed by the installer to sign in.
 
-**Linux server · Docker in the background** (requires Git, curl, flock, a running Docker Engine, and Compose with `up --wait-timeout` support)
+**Docker in the background** (Linux AMD64 / ARM64 or Docker Desktop with Linux containers)
+
+Start Docker, then paste this line into Bash, zsh, or PowerShell 7. Docker pulls the image from [Docker Hub](https://hub.docker.com/r/fallaxaura/shiritaibot) and starts the WebUI.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ShiritaiBot-Devs/ShiritaiBot/main/scripts/deploy-docker.sh | bash
+docker run -d --name shiritaibot --init --restart unless-stopped -p 127.0.0.1:8765:8765 -v shiritaibot-data:/data fallaxaura/shiritaibot:latest && docker exec shiritaibot login-link
 ```
 
-Docker builds the image from the release tag and prints the WebUI address and token command once the service is healthy. The service keeps running after you close the terminal. For custom ports, data locations, and updates, see the [deployment guide](scripts/README.en.md). Windows and macOS desktop installers are available on [GitHub Releases](https://github.com/ShiritaiBot-Devs/ShiritaiBot/releases/latest).
+Open the link printed in the terminal to sign in. Keep it private because it includes the admin token. The WebUI is local to the Docker host by default. The service keeps running after the terminal closes and stores your data in the `shiritaibot-data` volume. To see the link again, run `docker exec shiritaibot login-link`.
+
+[Customize the port and storage](https://shiritaibot.dev/en/docs/quickstart#docker) · [Remote access, NapCat, upgrades and existing Compose installs](scripts/README.en.md#docker-deployment) · [Windows and macOS desktop installers](https://github.com/ShiritaiBot-Devs/ShiritaiBot/releases/latest)
 
 ### Manual install from source
 
@@ -157,6 +161,8 @@ Besides `run` and `token`, the CLI also provides `sync` (prepare the isolated ru
 > By default, the server only listens on localhost. For remote access, SSH port forwarding is recommended. To expose it under a public domain, add `--allowed-host <domain>` to the start command.
 
 ### Updating
+
+For Docker, [replace the container](scripts/README.en.md#docker-deployment) using the same data volume and port.
 
 Desktop stable releases installed from the website or GitHub Releases check for updates automatically. When a blue dot appears, click **Update to v…** to download and verify the installer, install it, and restart. If your installed version still opens a download page, manually install a stable release that includes the updater once.
 
