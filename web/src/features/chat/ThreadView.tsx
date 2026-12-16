@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type {
@@ -8,6 +8,7 @@ import type {
 } from "../../api/types";
 import type { PageProps } from "../../pages/common";
 import { LoadingBar } from "../../components/LoadingBar";
+import { desktop } from "../../components/DesktopTitleBar";
 import { BrandWordmark } from "../../components/BrandWordmark";
 import { WelcomeAvatar } from "./avatar/WelcomeAvatar";
 import { ScrollArea } from "../../ui/ScrollArea";
@@ -48,6 +49,11 @@ export function ThreadView({
     enabled: Boolean(session),
     refetchInterval: 2500,
   });
+  useEffect(() => {
+    if (!history.isSuccess || !session.startsWith("web:")) return;
+    desktop?.petSession?.(session);
+    return () => desktop?.petSession?.("");
+  }, [session, history.isSuccess]);
   const preview = useQuery<HistoryMessage | null>({
     queryKey: ["chat-reply", session],
     enabled: false,

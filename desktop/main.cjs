@@ -44,6 +44,7 @@ let preferences;
 let activeDirectory;
 let tray;
 let pet;
+let currentChat = "";
 let server;
 let asking = false;
 let saving = Promise.resolve();
@@ -89,6 +90,23 @@ function showWindow() {
   if (window.isMinimized()) window.restore();
   window.show();
   window.focus();
+}
+
+function viewedChat() {
+  return window.isVisible() && !window.isMinimized() && window.isFocused() ? currentChat : "";
+}
+
+async function submitPetChat(text, id) {
+  if (!server || quitting) return false;
+  const token = await readFile(join(activeDirectory, "web.token"), "utf8");
+  const response = await fetch(`http://127.0.0.1:${port}/api/messages`, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token.trim(), "Content-Type": "application/json" },
+    body: JSON.stringify({ session: "web:" + id, client_id: id, text, stream_reply: true }),
+    signal: AbortSignal.timeout(15000),
+    redirect: "error",
+  });
+  return response.ok && Boolean((await response.json()).status);
 }
 
 function updateTray() {
@@ -206,6 +224,10 @@ function createWindow() {
     },
   });
   nativeTheme.on("updated", updateWindowColors);
+  window.on("focus", () => pet.read(viewedChat()));
+  window.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
+    if (mainFrame && !inPlace) currentChat = "";
+  });
   window.once("closed", () => nativeTheme.off("updated", updateWindowColors));
   window.on("close", (event) => {
     if (!quitting) {
@@ -334,7 +356,7 @@ function runPython(python, args, home, onReport, { sourceBootstrap = false, inde
     processHandle.once("close", (code) => {
       if (server === processHandle) {
         server = undefined;
-        pet.animate("idle");
+        pet.resetActivity();
       }
       if (child === processHandle) child = undefined;
       if (quitting || code === 0 || code === 75) resolve(code);
@@ -399,8 +421,12 @@ async function runBackend() {
           if (preferences.petEnabled) pet.animate(message.petClip);
           return;
         }
+        if (message.petOutput) {
+          if (preferences.petEnabled) pet.output(message.petOutput);
+          return;
+        }
         if (message.taskFinished) {
-          if (preferences.petEnabled) pet.finish(message.taskFinished);
+          if (preferences.petEnabled) pet.finish(message, viewedChat());
           notifyTask(message.taskFinished);
           return;
         }
@@ -531,14 +557,24 @@ if (!app.requestSingleInstanceLock()) {
           break;
       }
     });
+    ipcMain.on("desktop:pet-session", (event, session) => {
+      if (!validSender(event) || typeof session !== "string") return;
+      currentChat = session;
+      pet.read(viewedChat());
+    });
+    ipcMain.on("desktop:pet-forget", (event, session) => {
+      if (validSender(event)) pet.read(session);
+    });
     pet = createPet({
       assets: startupAssets,
       tr,
-      open: (action) => {
+      submit: submitPetChat,
+      open: (action, session) => {
         if (quitting) return;
+        if (session && session !== currentChat) currentChat = "";
         showWindow();
         if (action && origin && trusted(window.webContents.getURL())) {
-          window.webContents.send("desktop:pet-action", action);
+          window.webContents.send("desktop:pet-action", action, session);
         }
       },
       savePosition: petPosition => void savePreferences({ petPosition }).catch(console.error),

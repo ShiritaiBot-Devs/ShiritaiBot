@@ -35,8 +35,8 @@
   "desktop": {
     "title": "桌面应用",
     "pet": "显示桌宠",
-    "petHint": "单击小人开始新对话，拖动调整位置。右键可查看待审批、逗一逗或暂时隐藏桌宠。",
-    "petShortcut": "新对话全局快捷键",
+    "petHint": "单击桌宠或按快捷键，在气泡中提问。有未读回复时，会直接打开对应会话。拖动可调整位置，右键可查看更多操作。",
+    "petShortcut": "桌宠全局快捷键",
     "petShortcutOff": "关闭",
     "petShortcutUnavailable": "快捷键不可用，请选择其他组合。",
     "closeBehavior": "关闭窗口时",

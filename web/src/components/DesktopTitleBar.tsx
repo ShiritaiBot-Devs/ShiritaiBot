@@ -31,8 +31,10 @@ declare global {
           | "relaunch",
       ) => void;
       preferences: () => Promise<DesktopPreferences>;
+      petSession: (session: string) => void;
+      forgetPetSession: (session: string) => void;
       onPetAction: (
-        callback: (action: "chat" | "approvals") => void,
+        callback: (action: "chat" | "approvals", session?: string) => void,
       ) => () => void;
       updateState: () => Promise<DesktopUpdateState>;
       checkUpdate: () => Promise<DesktopUpdateState>;

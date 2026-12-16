@@ -147,6 +147,38 @@ async def forward_pet(app, enabled):
         await asyncio.sleep(0.25)
 
 
+def pet_text(text):
+    lines = [line.strip() for line in text[:256].splitlines() if line.strip()]
+    preview = "\n".join(lines[:2])
+    if preview and (len(lines) > 2 or len(preview) > 96 or len(text) > 256):
+        return preview[:95].rstrip() + "\u2026"
+    return preview
+
+
+async def forward_notifications(events, pet_enabled):
+    previews = {}
+    while True:
+        event = await events.get()
+        kind = event["kind"]
+        if kind == "web_task_finished":
+            session, turn = event["session"], event["id"]
+            previews.pop((session, turn), None)
+            text = pet_text(event.get("text", "")) if pet_enabled.is_set() else ""
+            report(taskFinished=event["status"], session=session, id=turn, text=text)
+        elif pet_enabled.is_set() and kind in {"chat_reply", "chat_reply_end"}:
+            session, turn = event["session"], event["turn"]
+            key = (session, turn)
+            start = event["answer_start"]
+            if start is None or (kind == "chat_reply_end" and not event["committed"]):
+                if previews.pop(key, None):
+                    report(petOutput={"session": session, "id": turn, "text": ""})
+            elif kind == "chat_reply":
+                text = pet_text(event["text"][start:start + 256])
+                if text and text != previews.get(key):
+                    previews[key] = text
+                    report(petOutput={"session": session, "id": turn, "text": text})
+
+
 def serve(home, port):
     import uvicorn
 
@@ -186,13 +218,7 @@ def serve(home, port):
             events = asyncio.Queue(maxsize=64)
             bus.subscribers.add(events)
 
-            async def forward_notifications():
-                while True:
-                    event = await events.get()
-                    if event["kind"] == "web_task_finished":
-                        report(taskFinished=event["status"])
-
-            notifications = asyncio.create_task(forward_notifications())
+            notifications = asyncio.create_task(forward_notifications(events, pet_enabled))
             pet = asyncio.create_task(forward_pet(api.state.runtime, pet_enabled))
             try:
                 await super().serve(sockets=sockets)

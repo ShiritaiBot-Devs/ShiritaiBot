@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Menu, Settings, X } from "lucide-react";
 import type { PageProps } from "../pages/common";
@@ -64,8 +65,9 @@ export function ModernWorkspace({
 }: Props) {
   const { t, i18n } = useTranslation(["shell", "chat", "common"]);
   const { session, client, onSelectSession, draftSessions } = chat;
+  const cache = useQueryClient();
   const directory = useThreadDirectory(client, draftSessions, session);
-  const threads = directory.chats.data;
+  const { data: threads, isFetching, isError } = directory.chats;
   const [newChatKey, setNewChatKey] = useState(0);
   const [rail, setRail] = useState(false),
     [drawer, setDrawer] = useState(false),
@@ -123,6 +125,8 @@ export function ModernWorkspace({
     if (
       route.path !== "chat" ||
       !threads ||
+      isFetching ||
+      isError ||
       !session.startsWith("web:") ||
       draftSessions.includes(session) ||
       threads.some((row) => row.id === session)
@@ -131,7 +135,15 @@ export function ModernWorkspace({
     const fallback = threads.find((row) => row.pinned) ?? threads[0];
     const next = fallback?.id ?? "";
     if (session !== next) onSelectSession(next);
-  }, [route.path, threads, session, draftSessions, onSelectSession]);
+  }, [
+    route.path,
+    threads,
+    isFetching,
+    isError,
+    session,
+    draftSessions,
+    onSelectSession,
+  ]);
   const go = (path: string) => {
     setPalette(false);
     setDrawer(false);
@@ -144,17 +156,28 @@ export function ModernWorkspace({
   const [focusNewChat, setFocusNewChat] = useState(false);
   useEffect(
     () =>
-      desktop?.onPetAction?.((action) => {
+      desktop?.onPetAction?.((action, target) => {
         if (action === "approvals") {
           setFocusNewChat(false);
           go("monitor/approvals");
+          return;
+        }
+        if (target) {
+          // Even the first in-flight directory request may predate the pet's chat.
+          setFocusNewChat(false);
+          const directory = { queryKey: ["web-chats"] };
+          void cache
+            .cancelQueries(directory)
+            .then(() => cache.invalidateQueries(directory));
+          void cache.invalidateQueries({ queryKey: ["history", target] });
+          go(chatPath(target));
           return;
         }
         // Reuse an open new-chat composer so its draft and attachments survive.
         setFocusNewChat(true);
         go("chat");
       }),
-    [],
+    [cache],
   );
   useEffect(() => {
     if (focusNewChat && route.path === "chat" && !session) {
@@ -253,6 +276,7 @@ export function ModernWorkspace({
       onNew={newThread}
       onDelete={async (id) => {
         await directory.remove(id);
+        desktop?.forgetPetSession?.(id);
         chat.onForgetSession(id);
       }}
     />

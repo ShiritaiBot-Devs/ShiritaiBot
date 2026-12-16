@@ -35,8 +35,8 @@
   "desktop": {
     "title": "Desktop",
     "pet": "Show desktop pet",
-    "petHint": "Click for a new chat or drag to move. Right-click to review approvals, play, or temporarily hide the pet.",
-    "petShortcut": "Global shortcut for new chat",
+    "petHint": "Click the pet or use the shortcut to ask a question in the bubble. If you have an unread reply, its chat opens instead. Drag to move or right-click for more actions.",
+    "petShortcut": "Global shortcut for the desktop pet",
     "petShortcutOff": "Off",
     "petShortcutUnavailable": "Shortcut unavailable. Choose another combination.",
     "closeBehavior": "When closing the window",

@@ -12,7 +12,7 @@ const states = {
   meme: ["meme", "处理表情包", "Stickers"],
   approval: ["plan", "等你审批", "Review needed"],
   waiting_input: ["wave", "等你回复", "Your turn"],
-  completed: ["hop", "完成啦！", "All done!"],
+  completed: ["hop", "我在呢", "Ready"],
   failed: ["think", "任务失败", "Task failed"],
 };
 
@@ -26,52 +26,133 @@ window.addEventListener("DOMContentLoaded", () => {
   document.documentElement.lang = chinese ? "zh-CN" : "en";
   const sprite = document.querySelector("#pet");
   const bubble = sprite.querySelector(".speech");
+  const message = bubble.querySelector(".message");
   const avatar = sprite.querySelector(".pixel-avatar");
-  sprite.title = chinese ? "单击新对话 · 拖动移动 · 右键菜单" : "Click for new chat · Drag to move · Right-click for menu";
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const gestures = ["idle", "wave", "flower", "spin", "meme", "hop", "sleep"];
 
-  let idleTimer;
-  function play() {
-    if (sprite.dataset.state !== "idle" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    clearTimeout(idleTimer);
-    const gestures = ["wave", "flower", "spin", "meme", "hop", "sleep"].filter(g => g !== avatar.dataset.clip);
-    avatar.dataset.clip = gestures[Math.floor(Math.random() * gestures.length)];
+  let timer, lastGesture;
+  function play(clip) {
+    clearTimeout(timer);
+    if (document.hidden || motion.matches) {
+      delete avatar.dataset.clip;
+      return;
+    }
+    avatar.dataset.clip = clip;
+    if (sprite.dataset.state === "idle") lastGesture = clip;
   }
-  function idle() {
-    clearTimeout(idleTimer);
-    avatar.dataset.clip = "idle";
-    if (!document.hidden) idleTimer = setTimeout(play, 30000);
+  function gesture() {
+    if (sprite.dataset.state !== "idle") return;
+    const choices = gestures.filter(g => g !== lastGesture);
+    play(choices[Math.floor(Math.random() * choices.length)]);
   }
-  avatar.addEventListener("animationiteration", () => {
-    if (sprite.dataset.state === "idle" && avatar.dataset.clip !== "idle") idle();
+  function playState() {
+    play(states[sprite.dataset.state][0]);
+  }
+  avatar.addEventListener("animationend", () => {
+    // Removing the clip restores the neutral frame between one-shot animations.
+    delete avatar.dataset.clip;
+    if (sprite.dataset.state === "idle") timer = setTimeout(gesture, 8000);
+    else if (sprite.dataset.state !== "completed") timer = setTimeout(playState, 4000);
   });
-  document.addEventListener("visibilitychange", () => {
-    if (sprite.dataset.state === "idle") idle();
-  });
-  function display(state) {
-    if (!Object.hasOwn(states, state) || state === sprite.dataset.state) return;
-    clearTimeout(idleTimer);
-    sprite.dataset.state = state;
-    const [clip, zh, en] = states[state];
-    bubble.textContent = chinese ? zh : en;
+  document.addEventListener("visibilitychange", playState);
+  motion.addEventListener("change", playState);
+  function display(state, text, unread) {
+    if (!Object.hasOwn(states, state)) return;
+    if (state !== sprite.dataset.state) {
+      sprite.dataset.state = state;
+      playState();
+    }
+    const [, zh, en] = states[state];
+    sprite.toggleAttribute("data-unread", Boolean(unread));
+    sprite.title = unread
+      ? (chinese ? "打开未读会话" : "Open unread chat")
+      : (chinese ? "单击提问 · 拖动移动 · 右键菜单" : "Click to ask · Drag to move · Right-click for menu");
+    bubble.classList.toggle("preview", Boolean(text));
+    message.textContent = text || (chinese ? zh : en);
     bubble.title = state === "approval" ? (chinese ? "查看待审批" : "Review approvals") : sprite.title;
-    sprite.setAttribute("aria-label", bubble.textContent + " · " + sprite.title);
-    if (state === "idle") idle();
-    else avatar.dataset.clip = clip;
+    sprite.setAttribute("aria-label", message.textContent + " · " + sprite.title);
   }
   display("idle");
-  ipcRenderer.on("pet:clip", (_event, state) => display(state));
-  ipcRenderer.on("pet:play", play);
+  ipcRenderer.on("pet:clip", (_event, state, text, unread) => display(state, text, unread));
+  ipcRenderer.on("pet:play", gesture);
+  let offsetX = 0, offsetY = 0;
+  ipcRenderer.on("pet:layout", (_event, centerX, top) => {
+    offsetX = centerX - 74;
+    offsetY = top;
+    document.body.style.setProperty("--center", centerX + "px");
+  });
+
+  const composer = document.querySelector("#compose");
+  const input = composer.querySelector("input");
+  const send = composer.querySelector("button");
+  const error = composer.querySelector("#error");
+  input.placeholder = chinese ? "问问ShiritaiBot..." : "Ask ShiritaiBot...";
+  input.setAttribute("aria-label", input.placeholder);
+  send.title = chinese ? "发送" : "Send";
+  send.setAttribute("aria-label", send.title);
+  error.textContent = chinese ? "发送失败，请重试" : "Failed. Try again.";
+
+  function hideComposer() {
+    composer.hidden = true;
+    bubble.hidden = false;
+  }
+  function closeComposer() {
+    if (composer.hidden) return;
+    hideComposer();
+    ipcRenderer.send("pet:cancel");
+  }
+  async function submit() {
+    const text = input.value.trim();
+    if (input.readOnly || !text) return;
+    input.readOnly = true;
+    send.disabled = true;
+    error.hidden = true;
+    const accepted = await ipcRenderer.invoke("pet:submit", text).catch(() => false);
+    input.readOnly = false;
+    if (accepted) {
+      input.value = "";
+      closeComposer();
+    } else {
+      send.disabled = false;
+      error.hidden = false;
+      input.focus();
+    }
+  }
+  ipcRenderer.on("pet:compose", () => {
+    bubble.hidden = true;
+    composer.hidden = false;
+    input.focus();
+  });
+  ipcRenderer.on("pet:cancel", hideComposer);
+  window.addEventListener("blur", closeComposer);
+  input.oninput = () => {
+    send.disabled = !input.value.trim();
+    error.hidden = true;
+  };
+  send.onclick = submit;
+  window.addEventListener("keydown", event => {
+    if (composer.hidden || event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape") closeComposer();
+    if (event.key === "Enter" && event.target === input) {
+      event.preventDefault();
+      if (!event.repeat) void submit();
+    }
+  });
   sprite.oncontextmenu = event => {
     event.preventDefault();
     ipcRenderer.send("pet:menu");
   };
 
-  let start;
+  let start, grabX, grabY;
   let dragged = false;
   sprite.onpointerdown = (event) => {
     if (event.button !== 0 || !event.isPrimary) return;
     sprite.setPointerCapture(event.pointerId);
     start = event;
+    // Anchor the drag in the compact window even if a reply expands mid-drag.
+    grabX = event.clientX - offsetX;
+    grabY = event.clientY - offsetY;
     dragged = false;
   };
   sprite.onpointermove = (event) => {
@@ -80,8 +161,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const dy = event.screenY - start.screenY;
     if (!dragged && Math.hypot(dx, dy) < 4) return;
     dragged = true;
-    ipcRenderer.send("pet:move", Math.round(event.screenX - start.clientX),
-      Math.round(event.screenY - start.clientY));
+    ipcRenderer.send("pet:move", Math.round(event.screenX - grabX), Math.round(event.screenY - grabY));
   };
   sprite.onlostpointercapture = () => {
     start = undefined;
