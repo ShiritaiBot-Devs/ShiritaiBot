@@ -16,6 +16,7 @@ desktop/dist/
 *.tsbuildinfo
 .claude/
 .local/
+promo/
 
 # Concrete plugins are managed separately; retain only the plugin host core.
 src/shiritaibot/plugin/*

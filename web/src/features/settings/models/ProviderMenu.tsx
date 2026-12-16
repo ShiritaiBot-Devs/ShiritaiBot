@@ -33,7 +33,11 @@ export function ProviderMenu({
           aria-label={t("presets.menu")}
         >
           {PROVIDER_PRESETS.map((p) => (
-            <Menu.Item key={p.id} onSelect={() => onSelect(p)}>
+            <Menu.Item
+              key={p.id}
+              data-provider-logo={p.logo}
+              onSelect={() => onSelect(p)}
+            >
               {tx(p.label)}
             </Menu.Item>
           ))}

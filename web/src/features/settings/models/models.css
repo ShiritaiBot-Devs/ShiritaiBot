@@ -1,3 +1,32 @@
+.thread-menu [data-provider-logo]::before {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: center / contain no-repeat;
+}
+.thread-menu [data-provider-logo="openai"]::before {
+  mask-image: url("./logos/openai.svg");
+}
+.thread-menu [data-provider-logo="anthropic"]::before {
+  mask-image: url("./logos/anthropic.svg");
+}
+.thread-menu [data-provider-logo="xai"]::before {
+  mask-image: url("./logos/xai.svg");
+}
+.thread-menu [data-provider-logo="zai"]::before {
+  mask-image: url("./logos/zai.svg");
+}
+.thread-menu [data-provider-logo="gemini"]::before {
+  background: url("./logos/gemini-color.svg") center / contain no-repeat;
+}
+.thread-menu [data-provider-logo="deepseek"]::before {
+  background: url("./logos/deepseek-color.svg") center / contain no-repeat;
+}
+.thread-menu [data-provider-logo="paratera"]::before {
+  background: url("./logos/paratera.png") center / contain no-repeat;
+}
 .model-route + .model-route {
   border-top: var(--ui-rule);
 }
