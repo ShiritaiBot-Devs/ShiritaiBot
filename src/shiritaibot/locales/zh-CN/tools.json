@@ -36,7 +36,7 @@
     "description": "搜索网页，返回标题、内容摘要和来源链接；query 为 1–128 字符，支持 site: 等搜索语法"
   },
   "routine_delete": {
-    "description": "删除当前会话的一条待办、日程、课程、提醒或定时任务（id 来自 routine_list），删除后不可恢复，也不会再提醒；只想标记完成时不要删除。"
+    "description": "永久删除当前会话中的一条记录，无法恢复。适用于明确要求删除记录的待办、日程、课程、提醒或定时任务，id 来自 routine_list。仅要求停止提醒、取消或标记完成时，用 routine_update 将状态改为 cancelled 或 completed，保留记录。"
   },
   "proactive_recall": {
     "description": "查询最近 {value} 天 Main / Proactive Loop 的短期记忆摘要，包括请求、事件、工具结果、最终答复和未完成事项，可按关键词过滤"

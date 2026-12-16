@@ -36,7 +36,7 @@
     "description": "Search the web and return titles, content snippets, and source links. query is 1–128 characters and supports search syntax such as site:"
   },
   "routine_delete": {
-    "description": "Delete one to-do, event, class, reminder, or scheduled task in this session (id from routine_list). This can't be undone and it won't remind again; to just mark it done, don't delete it."
+    "description": "Permanently erase a record in this session. This cannot be undone. Use only for an explicit request to delete a to-do, event, class, reminder or scheduled task by id from routine_list. To stop reminders, cancel or mark an item done, use routine_update with status cancelled or completed to preserve the record."
   },
   "proactive_recall": {
     "description": "Search short-term memory for the last {value} days of Main and Proactive Loop summaries, including requests, events, tool results, final answers, and unfinished items. Can filter by keywords."
