@@ -15,6 +15,13 @@
     "script": "脚本",
     "retention": "缩短保留期或调低缓存条数会清理超出范围的旧记录。"
   },
+  "about": {
+    "tagline": "Next-Generation Proactive Agent Harness",
+    "updated": "更新时间",
+    "built": "构建时间",
+    "license": "Protected under the AGPL-v3 license.",
+    "developBy": "Develop by"
+  },
   "transfer": {
     "title": "配置迁移",
     "export": "导出配置",

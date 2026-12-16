@@ -228,6 +228,7 @@
     "knowledge": "知识库",
     "memes": "表情规则",
     "security": "系统",
+    "about": "关于",
     "openItem": "打开{name}",
     "backList": "返回{title}",
     "advanced": "高级",
@@ -252,7 +253,8 @@
       "memory": "管理记忆库、会话绑定与检索参数。",
       "knowledge": "管理知识库、会话绑定与文档索引。",
       "memes": "配置表情分类、自动收录与容量。",
-      "security": "检查更新，备份或恢复配置。"
+      "security": "检查更新，备份或恢复配置。",
+      "about": "ShiritaiBot 版本、更新时间和许可协议。"
     },
     "colorMode": "颜色模式"
   }

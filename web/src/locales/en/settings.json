@@ -15,6 +15,13 @@
     "script": "Scripts",
     "retention": "Shorter retention periods or smaller caches can delete older records."
   },
+  "about": {
+    "tagline": "Next-Generation Proactive Agent Harness",
+    "updated": "Updated",
+    "built": "Built",
+    "license": "Protected under the AGPL-v3 license.",
+    "developBy": "Develop by"
+  },
   "transfer": {
     "title": "Configuration transfer",
     "export": "Export configuration",

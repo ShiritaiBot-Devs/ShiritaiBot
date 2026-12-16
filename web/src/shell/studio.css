@@ -285,19 +285,21 @@
   text-align: center;
   margin: 0;
 }
-.thread-empty button.welcome-avatar,
-.thread-empty button.welcome-avatar:is(:hover, :active) {
+:is(.thread-empty, .about-settings) button.welcome-avatar,
+:is(.thread-empty, .about-settings) button.welcome-avatar:is(:hover, :active) {
   position: relative;
   width: 110px;
   height: 90px;
   overflow: hidden;
-  margin-bottom: -6px;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
   filter: none;
+}
+.thread-empty button.welcome-avatar {
+  margin-bottom: -6px;
 }
 .welcome-avatar .pixel-avatar {
   position: absolute;

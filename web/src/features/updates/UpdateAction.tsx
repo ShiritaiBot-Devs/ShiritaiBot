@@ -8,7 +8,29 @@ import {
   type DesktopUpdateState,
 } from "../../components/DesktopTitleBar";
 
-export function DesktopUpdateAction({ busy = false }: { busy?: boolean }) {
+export function UpdateAction({
+  busy,
+  onUpdate,
+}: {
+  busy: boolean;
+  onUpdate: () => void;
+}) {
+  const { t } = useTranslation("shell");
+  if (desktop) return <DesktopUpdateAction busy={busy} />;
+  return (
+    <button
+      type="button"
+      className="ui-control"
+      aria-label={t("header.checkUpdate")}
+      onClick={onUpdate}
+    >
+      <CloudDownload size={14} aria-hidden="true" />
+      {t("header.checkUpdate")}
+    </button>
+  );
+}
+
+function DesktopUpdateAction({ busy }: { busy: boolean }) {
   const { t } = useTranslation("shell");
   const { succeed, fail, warn } = useNotice();
   const { dirty } = useWorkspaceDraft();

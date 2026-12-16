@@ -17,6 +17,7 @@ import { MemeStorage } from "../features/settings/storage/MemeStorage";
 import { MemeGallery } from "../features/library/memes/MemeGallery";
 import { KnowledgeBrowser } from "../features/library/knowledge/KnowledgeBrowser";
 import { GeneralSettings } from "../features/settings/GeneralSettings";
+import { AboutSettings } from "../features/settings/AboutSettings";
 import {
   SystemSettings,
   type SystemActions,
@@ -75,6 +76,8 @@ export function WorkspacePage({
   if (page === "starMap") return <MemoryStarMap client={api} />;
   if (page === "routine") return <RoutinesView client={api} act={act} />;
   if (page === "watches") return <WatchesView client={api} act={act} />;
+  if (route.path === "settings/about")
+    return <AboutSettings client={api} system={system} />;
   if (route.path === "settings/security")
     return (
       <SystemSettings {...system} client={api} act={act} onLogout={logout} />

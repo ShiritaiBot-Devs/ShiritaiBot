@@ -1,4 +1,4 @@
-import { CloudDownload, LogOut, RotateCw } from "lucide-react";
+import { LogOut, RotateCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { Health } from "../../api/types";
 import { ConfigTransfer } from "../../components/ConfigTransfer";
@@ -7,7 +7,7 @@ import type { PageProps } from "../../pages/common";
 import { useWorkspaceDraft } from "../../providers/ConfigDraftProvider";
 import { StatusDot } from "../../ui/primitives";
 import { SettingRow } from "../../ui/workspace";
-import { DesktopUpdateAction } from "../updates/DesktopUpdateAction";
+import { UpdateAction } from "../updates/UpdateAction";
 import { SettingSection } from "./SettingsFields";
 
 export interface SystemActions {
@@ -62,19 +62,7 @@ export function SystemSettings({
             </>
           }
         >
-          {desktop ? (
-            <DesktopUpdateAction busy={busy || restarting} />
-          ) : (
-            <button
-              type="button"
-              className="ui-control"
-              aria-label={t("header.checkUpdate")}
-              onClick={onUpdate}
-            >
-              <CloudDownload size={14} aria-hidden="true" />
-              {t("header.checkUpdate")}
-            </button>
-          )}
+          <UpdateAction busy={busy || restarting} onUpdate={onUpdate} />
         </SettingRow>
         {!desktop && (
           <>

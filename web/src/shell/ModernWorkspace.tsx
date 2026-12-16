@@ -234,11 +234,12 @@ export function ModernWorkspace({
     />
   );
   const entries = route.group?.entries ?? [];
+  const about = route.path === "settings/about";
   return (
     <WorkspaceUI>
       <div className="studio" data-rail={rail}>
         <div className="studio-docked">{sidebar}</div>
-        <main className="studio-main">
+        <main className="studio-main" data-about={about || undefined}>
           <header className="studio-heading">
             <button
               type="button"
@@ -253,16 +254,18 @@ export function ModernWorkspace({
             >
               <Menu size={17} />
             </button>
-            <h1>
-              {route.settings
-                ? t("pages.settings.label")
-                : route.group
-                  ? tx("shell:workspace." + route.group.id)
-                  : directory.titles.get(session)?.title ||
-                    (session
-                      ? sessionTitle(session)
-                      : t("chat:workspace.newChat"))}
-            </h1>
+            {!about && (
+              <h1>
+                {route.settings
+                  ? t("pages.settings.label")
+                  : route.group
+                    ? tx("shell:workspace." + route.group.id)
+                    : directory.titles.get(session)?.title ||
+                      (session
+                        ? sessionTitle(session)
+                        : t("chat:workspace.newChat"))}
+              </h1>
+            )}
             {route.group?.id === "library" && (
               <IconButton
                 label={t("workspace.storage")}
@@ -293,7 +296,7 @@ export function ModernWorkspace({
           ) : (
             <ScrollArea className="studio-scroll" ref={scroll}>
               <div className="studio-page" data-settings={route.settings}>
-                {route.group && (
+                {route.group && !about && (
                   <PageHeader
                     title={tx("shell:workspace." + route.group.id)}
                     description={tx("shell:workspace.intro." + route.group.id)}

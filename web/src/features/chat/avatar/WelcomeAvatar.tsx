@@ -1,9 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
-const idleDelay = 30_000;
-
-export function WelcomeAvatar() {
+export function WelcomeAvatar({ autoPlay = false }: { autoPlay?: boolean }) {
   const { t } = useTranslation("chat");
   const sprite = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -12,7 +10,7 @@ export function WelcomeAvatar() {
     const image = sprite.current!;
     const trigger = button.current!;
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
-    let entrancePending = true;
+    let entrancePending = !autoPlay;
     let previous: string | undefined;
     const gestures = getComputedStyle(image)
       .getPropertyValue("--avatar-gestures")
@@ -25,7 +23,7 @@ export function WelcomeAvatar() {
     function scheduleIdle() {
       window.clearTimeout(timer);
       if (!image.dataset.clip && !document.hidden && !motion.matches) {
-        timer = window.setTimeout(playGesture, idleDelay);
+        timer = window.setTimeout(playGesture, autoPlay ? 3_000 : 30_000);
       }
     }
 
@@ -66,8 +64,10 @@ export function WelcomeAvatar() {
     ];
     const listeners = new AbortController();
     const options = { signal: listeners.signal, passive: true, capture: true };
-    for (const event of activity)
-      window.addEventListener(event, scheduleIdle, options);
+    if (!autoPlay) {
+      for (const event of activity)
+        window.addEventListener(event, scheduleIdle, options);
+    }
     trigger.addEventListener("click", playGesture, options);
     document.addEventListener("visibilitychange", sync, options);
     motion.addEventListener("change", sync, options);
@@ -86,7 +86,7 @@ export function WelcomeAvatar() {
       window.clearTimeout(timer);
       delete image.dataset.clip;
     };
-  }, []);
+  }, [autoPlay]);
 
   return (
     <button

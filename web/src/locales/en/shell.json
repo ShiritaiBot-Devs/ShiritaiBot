@@ -231,6 +231,7 @@
     "knowledge": "Knowledge base",
     "memes": "Sticker rules",
     "security": "System",
+    "about": "About",
     "openItem": "Open {name}",
     "backList": "Back to {title}",
     "advanced": "Advanced",
@@ -255,7 +256,8 @@
       "memory": "Configure memory profiles, bindings and retrieval.",
       "knowledge": "Manage collections, session bindings and indexing.",
       "memes": "Manage categories, collection and storage limits.",
-      "security": "Check for updates and back up or restore settings."
+      "security": "Check for updates and back up or restore settings.",
+      "about": "ShiritaiBot version, update time and license."
     },
     "colorMode": "Color mode"
   }

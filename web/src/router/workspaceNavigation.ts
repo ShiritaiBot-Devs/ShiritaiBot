@@ -3,6 +3,7 @@ import {
   Globe,
   Smile,
   MonitorCog,
+  Info,
   Brain,
   Network,
   Orbit,
@@ -75,7 +76,7 @@ export const settingsSections = [
       "search",
     ],
   },
-  { id: "data", pages: ["memory", "knowledge", "memes", "security"] },
+  { id: "data", pages: ["memory", "knowledge", "memes", "security", "about"] },
 ];
 export const settingsGroups: WorkspaceGroup[] = [
   {
@@ -129,6 +130,7 @@ export const settingsGroups: WorkspaceGroup[] = [
     icon: MonitorCog,
     entries: [["settings/security", "settings"]],
   },
+  { id: "about", icon: Info, entries: [["settings/about", "settings"]] },
 ];
 const aliases: Record<string, string> = {
   events: "monitor/overview",
