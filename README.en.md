@@ -115,7 +115,13 @@ Both installers prepare Python and Node.js, build the WebUI, and start the servi
 
 **Docker in the background** (Linux AMD64 / ARM64 or Docker Desktop with Linux containers)
 
-Start Docker, then paste this line into Bash, zsh, or PowerShell 7. Docker pulls the image from [Docker Hub](https://hub.docker.com/r/fallaxaura/shiritaibot) and starts the WebUI.
+Start Docker and paste this line into a macOS or Linux terminal. The script pulls the latest stable image from [Docker Hub](https://hub.docker.com/r/fallaxaura/shiritaibot), creates a volume and starts the WebUI. It requires curl and Bash. Git and Compose are optional.
+
+```bash
+curl -fsSL https://shiritaibot.dev/deploy-docker.sh | bash
+```
+
+For PowerShell 7 or direct Docker CLI use, run the following command instead. Choose one method.
 
 ```bash
 docker run -d --name shiritaibot --init --restart unless-stopped -p 127.0.0.1:8765:8765 -v shiritaibot-data:/data fallaxaura/shiritaibot:latest && docker exec shiritaibot login-link
