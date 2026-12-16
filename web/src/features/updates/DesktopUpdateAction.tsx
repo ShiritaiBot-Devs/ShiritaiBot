@@ -67,7 +67,7 @@ export function DesktopUpdateAction({ busy = false }: { busy?: boolean }) {
       onClick={() => void click()}
       disabled={["checking", "downloading", "installing"].includes(phase)}
     >
-      <CloudDownload size={15} aria-hidden="true" />
+      <CloudDownload size={20} aria-hidden="true" />
       {available && <i className="studio-dirty" />}
     </IconButton>
   );

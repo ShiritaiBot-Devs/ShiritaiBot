@@ -46,7 +46,7 @@ export function SystemRail({
     restarting ? "restart.label" : online ? "status.online" : "status.offline",
   );
   return (
-    <div className="studio-system">
+    <div className="studio-system" data-web={!desktop}>
       <div title={status} aria-label={status} className="studio-status">
         <i
           data-status={
@@ -63,10 +63,10 @@ export function SystemRail({
           )
         }
       >
-        <Icon size={15} />
+        <Icon size={20} />
       </IconButton>
       <IconButton label={t("pages.settings.label")} onClick={openSettings}>
-        <Settings size={15} />
+        <Settings size={20} />
       </IconButton>
       {!desktop && (
         <IconButton
@@ -74,20 +74,20 @@ export function SystemRail({
           onClick={onRestart}
           disabled={restartDisabled}
         >
-          <RotateCw size={15} />
+          <RotateCw size={20} />
         </IconButton>
       )}
       {desktop ? (
         <DesktopUpdateAction busy={updateBusy} />
       ) : (
         <IconButton label={t("header.checkUpdate")} onClick={onUpdate}>
-          <CloudDownload size={15} />
+          <CloudDownload size={20} />
           {updateAvailable && <i className="studio-dirty" />}
         </IconButton>
       )}
       {!desktop && (
         <IconButton label={t("header.logout")} onClick={onLogout}>
-          <LogOut size={15} />
+          <LogOut size={20} />
         </IconButton>
       )}
     </div>
