@@ -5,5 +5,13 @@
   "greetingLog": "Greeting {session}",
   "hint": "<hello_world>When the user wants to say hello, you can call the hello_world tool.</hello_world>",
   "dropped": "Hello World is set to drop events from {source}",
-  "belowMinimum": " (below the minimum importance {minimum} set in Hello World)"
+  "belowMinimum": " (below the minimum importance {minimum} set in Hello World)",
+  "cardCaption": "A greeting card for {name}",
+  "help": {
+    "card": "Send a greeting card (image reply example)"
+  },
+  "tools": {
+    "hello": "Return a welcome message.",
+    "helloName": "Who to greet; optional"
+  }
 }

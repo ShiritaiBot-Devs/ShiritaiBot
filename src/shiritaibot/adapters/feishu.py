@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
@@ -17,7 +18,7 @@ from shiritaibot.i18n import Text, t, use_locale
 
 # Control words work in either language.
 APPROVAL_REPLY = re.compile(
-    r"(同意|拒绝|approve|deny)\s+([a-f0-9]{10})(?:(?:\s+|[:：,，]\s*)(.+))?",
+    r"(同意|拒绝|approve|deny)\s+([a-f0-9]{10})(?:(?:\s+|[:：,，]\s*)(.+))?",  # i18n: ok
     re.I | re.S,
 )  # i18n: ok
 STOP_WORDS = {"停", "取消", "stop", "cancel"}  # i18n: ok
@@ -34,6 +35,17 @@ def _match_approval(text: str) -> tuple[bool, str, str] | None:
     if allow and extra:
         return None
     return allow, match[2], "" if allow else extra
+
+
+FEISHU_KEY = re.compile(r"[A-Za-z0-9_-]{1,256}")
+
+
+def feishu_segments(kind: str, text: str, key: str, name: str, message_id: str) -> list[dict]:
+    """OneBot-style segments for plugins: the text, then an image or file by its key."""
+    parts = [{"type": "text", "data": {"text": text}}] if text else []
+    if kind in {"image", "file"} and FEISHU_KEY.fullmatch(key or ""):
+        parts.append({"type": kind, "data": {"key": key, "name": name, "message_id": message_id}})
+    return parts
 
 
 class Feishu:
@@ -313,6 +325,9 @@ class Feishu:
             group_id=message.chat_id if group else "",
             message_id=message.message_id,
             is_owner=owner, user_id=ctx.user_id, user_tier=ctx.user_tier, channel_ref=channel,
+            segments=feishu_segments(message.message_type, text, message.attachment_key,
+                                     message.attachment_name, message.message_id),
+            raw=message.raw,
         )
         if group and not (prefix or mentioned_command):
             if not self.group_command_allowed(message):
@@ -355,6 +370,63 @@ class Feishu:
             target.partition("/")[2],
             "chat_id" if kind == "group" else "open_id",
             request_id,
+        )
+
+    async def read_resource(self, message_id: str, key: str, kind: str) -> bytes:
+        if self.transport is None or kind not in {"image", "file"} or not FEISHU_KEY.fullmatch(key):
+            raise PublicError("plugins.download.unsupported")
+        try:
+            data = await self.transport.read_resource(message_id, key, kind)
+        except Exception:
+            raise PublicError("plugins.download.failed") from None
+        if data is None:
+            raise PublicError("plugins.download.failed")
+        return data
+
+    async def replied_segments(self, raw: dict) -> list[dict]:
+        """Segments of the message this one replies to, only from the same chat."""
+        message = (raw.get("event") or {}).get("message") or {}
+        parent, chat = message.get("parent_id"), message.get("chat_id")
+        if not isinstance(parent, str) or not parent or not chat or self.transport is None:
+            return []
+        try:
+            payload = await self.transport.fetch_message(parent)
+        except Exception:
+            raise PublicError("plugins.reply.failed") from None
+        if not isinstance(payload, dict):
+            raise PublicError("plugins.reply.failed")
+        data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+        items = data.get("items") if isinstance(data, dict) else None
+        item = next(
+            (i for i in items or () if isinstance(i, dict) and i.get("message_id") == parent), None
+        )
+        if item is None:
+            raise PublicError("plugins.reply.failed")
+        if item.get("chat_id") != chat:
+            raise PublicError("plugins.reply.otherChat")
+        kind = item.get("msg_type")
+        try:
+            body = json.loads((item.get("body") or {}).get("content") or "{}")
+        except (TypeError, ValueError):
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        text = body.get("text") if kind == "text" and isinstance(body.get("text"), str) else ""
+        key = body.get("image_key" if kind == "image" else "file_key")
+        name = body.get("file_name")
+        return feishu_segments(
+            str(kind), text, key if isinstance(key, str) else "",
+            name if isinstance(name, str) else "", parent,
+        )
+
+    async def send_chat_file(self, kind: str, target: str, name: str, data: bytes, request_id: str) -> dict:
+        """A file message in a chat: a group by chat_id, a private chat by open_id."""
+        assert self.transport is not None
+        return await self.transport.send_file(
+            name, data,
+            chat_id=target.partition("/")[2] if kind == "group" else "",
+            open_id=target.partition("/")[2] if kind == "private" else "",
+            request_id=request_id,
         )
 
     async def send_owner_file(self, name: str, data: bytes) -> dict:

@@ -561,7 +561,7 @@ class Store:
                 await self.db.execute("DELETE FROM messages WHERE session=?", (session,))
                 await self.db.execute(
                     "DELETE FROM records WHERE kind IN "
-                    "('tool_diff','artifact','help_image','web_workspace','web_attachment','web_context','web_receipt',"
+                    "('tool_diff','artifact','help_image','chat_media','web_workspace','web_attachment','web_context','web_receipt',"
                     "'session_tasks','session_goals','goal_archive','task_plan_archive','turn_context') AND scope=?",
                     (session,),
                 )

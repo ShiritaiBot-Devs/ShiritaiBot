@@ -12,6 +12,7 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from dotenv import dotenv_values
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
@@ -997,6 +998,19 @@ def create_app(
         if row is None:
             raise HTTPException(404)
         return Response(base64.b64decode(row["png"]), media_type="image/png")
+
+    @api.get("/api/chat-media/{key}", dependencies=protected)
+    async def chat_media(key: str):
+        """A plugin's picture or file in a web chat. Files are always downloads, so text
+        such as HTML is never rendered under the WebUI origin."""
+        row = await runtime.store.get("chat_media", key)
+        if row is None or not str(row.get("scope", "")).startswith("web:"):
+            raise HTTPException(404)
+        headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400"}
+        if row["kind"] == "image":
+            return Response(base64.b64decode(row["data"]), media_type=row["mime"], headers=headers)
+        headers["Content-Disposition"] = "attachment; filename*=UTF-8''" + quote(row["name"], safe="")
+        return Response(base64.b64decode(row["data"]), media_type="application/octet-stream", headers=headers)
 
     @api.put("/api/web-chats/{session}", dependencies=protected)
     async def update_web_chat(session: WebChatId, body: WebChatUpdate):

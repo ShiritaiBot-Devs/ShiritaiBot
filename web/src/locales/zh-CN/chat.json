@@ -126,5 +126,9 @@
     "elapsed": "用时 {time}",
     "sendFailed": "发送失败",
     "failed": "本轮失败"
+  },
+  "media": {
+    "download": "下载 {name}",
+    "unavailable": "{name} 已无法获取"
   }
 }

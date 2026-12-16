@@ -48,6 +48,7 @@ from shiritaibot.core import (
 )
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import brief, get_logger
+from shiritaibot.core.media import Media, media_fallback, media_label
 from shiritaibot.core.text import clean_outbound, clip_image_text
 from shiritaibot.i18n import Text, t, use_locale
 from shiritaibot.meme.inject import MemeInjector
@@ -72,6 +73,35 @@ def segments(value) -> list[dict]:
     if end < len(value):
         result.append({"type": "text", "data": {"text": html.unescape(value[end:])}})
     return result
+
+
+async def replied_segments(bot: OneBot, group_id: str, peer: str, parts: list[dict]) -> list[dict]:
+    """Segments of the message that ``parts`` replies to, read through the same bot.
+
+    Only messages of the same chat are returned: the same group, or in a private chat
+    the peer's own messages and the bot's messages to that peer.
+    """
+    reply = next((p for p in parts if p.get("type") == "reply"), None)
+    message_id = str(((reply or {}).get("data") or {}).get("id") or "")
+    if not message_id:
+        return []
+    try:
+        raw = await bot.call("get_msg", {"message_id": int(message_id) if message_id.lstrip("-").isdecimal() else message_id})
+    except (PublicError, TimeoutError):
+        raise PublicError("plugins.reply.failed") from None
+    if not isinstance(raw, dict):
+        raise PublicError("plugins.reply.failed")
+    sender = str((raw.get("sender") or {}).get("user_id") or "")
+    if group_id:
+        same = str(raw.get("group_id") or "") == group_id
+    else:
+        mine = bool(bot.self_id) and sender == str(bot.self_id)
+        same = not raw.get("group_id") and (
+            sender == peer or mine and str(raw.get("target_id") or "") == peer
+        )
+    if not same:
+        raise PublicError("plugins.reply.otherChat")
+    return segments(raw.get("message") or [])
 
 
 def mentions_bot(parts: list[dict], self_id: str) -> bool:
@@ -204,7 +234,7 @@ ALLOW_WORDS = {"同意", "approve"}  # i18n: ok
 def approval_reply(text: str) -> re.Match | None:
     """解析同意/拒绝回复；不带 10 位 ID 处理最新一条，拒绝时可在空格或标点后附带原因。"""
     match = re.fullmatch(
-        r"(同意|拒绝|approve|deny)(?:\s*([a-f0-9]{10})(?=$|\s|[:：,，]))?(?:(?:\s+|[:：,，]\s*)(.+))?",
+        r"(同意|拒绝|approve|deny)(?:\s*([a-f0-9]{10})(?=$|\s|[:：,，]))?(?:(?:\s+|[:：,，]\s*)(.+))?",  # i18n: ok
         text,
         re.I | re.S,
     )  # i18n: ok
@@ -1213,9 +1243,12 @@ class AdapterHub:
         observation: Observation | None = None,
         group_wake: str = "",
         image: bytes | None = None,
+        media: Media | None = None,
     ) -> None:
+        """Queue text for a session. ``media`` is a plugin's picture or file; ``text`` is
+        then its caption. ``image`` is the /help menu picture, sent without its text."""
         if decorate and self.hooks is not None:
-            decorated = await self.hooks.decorate(session, text)
+            decorated = await self.hooks.decorate(session, text, media)
             if decorated is None:
                 return
             text = decorated
@@ -1228,10 +1261,11 @@ class AdapterHub:
             observation=observation,
             group_wake=group_wake,
             image=image,
+            media=media,
             decorate_origin=decorate,
         )
         if self.hooks is not None:
-            self.hooks.sent(session, text)
+            self.hooks.sent(session, text, media)
 
     async def _enqueue(
         self,
@@ -1242,6 +1276,7 @@ class AdapterHub:
         observation: Observation | None = None,
         group_wake: str = "",
         image: bytes | None = None,
+        media: Media | None = None,
         qq_id_reply: bool = False,
         decorate_origin: bool = True,
     ) -> None:
@@ -1249,7 +1284,21 @@ class AdapterHub:
         if session.startswith(("web:", "background:")):
             if injector is not None:
                 text = injector.plain(text)
-            await self.store.put("reply", uid(), {"text": text, "at": now().isoformat()}, session)
+            reply = {"text": text, "at": now().isoformat()}
+            if media is not None and session.startswith("web:"):
+                await self.store.put("chat_media", media.key, {
+                    "kind": media.kind, "name": media.name, "mime": media.mime,
+                    "data": base64.b64encode(media.data).decode("ascii"),
+                }, session)
+                reply["media"] = media.key
+            elif media is not None:
+                # Background sessions have no chat to show a picture or file in.
+                reason = t("adapters.media.noChat")
+                reply["text"] = media_fallback(text, media, reason)
+                get_logger("plugins.log.source").warning(
+                    Text("adapters.log.mediaFallback", name=media.name, reason=reason)
+                )
+            await self.store.put("reply", uid(), reply, session)
             return
         thread = await self.store.dm.session(session) if self.dm is not None and session.startswith(("private:", "sess:")) else {}
         if session.startswith("sess:") and not thread:
@@ -1306,6 +1355,22 @@ class AdapterHub:
         if image is not None:
             await put({"text": text, "image": base64.b64encode(image).decode("ascii")})
             return
+        if media is not None:
+            caption = injector.plain(text) if injector is not None else text
+            # QQ can show a caption with a picture, and the official bot with a file too;
+            # elsewhere the caption goes first as its own message.
+            together = not feishu and (media.kind == "image" or official)
+            if caption.strip() and not together:
+                await put({"text": caption})
+            await put({
+                "text": media_label(caption, media),
+                "caption": caption if together else "",
+                "media_kind": media.kind,
+                "media_name": media.name,
+                "image" if media.kind == "image" else "file": base64.b64encode(media.data).decode("ascii"),
+                "fallback": media_fallback(caption if together else "", media),
+            })
+            return
         pieces = injector.split(text) if injector is not None else [text]
         fold = (
             not official
@@ -1332,7 +1397,8 @@ class AdapterHub:
     async def outgoing(self, row: dict) -> list[dict] | None:
         """OneBot message segments for an outbox row; None when its sticker is gone."""
         if image := row.get("image"):
-            return [{"type": "image", "data": {"file": "base64://" + image}}]
+            caption = [{"type": "text", "data": {"text": row["caption"]}}] if row.get("caption") else []
+            return [*caption, {"type": "image", "data": {"file": "base64://" + image}}]
         if not row.get("meme"):
             return [{"type": "text", "data": {"text": row["text"]}}]
         data = await self.memes.core.image(row["meme"]) if self.memes is not None else None
@@ -1373,6 +1439,26 @@ class AdapterHub:
             return False
         row = await self.store.get("qq_official_chat", channel) or {}
         return bool(row.get("is_friend"))
+
+    async def media_failed(self, row: dict, reason: str) -> None:
+        """A platform refused a plugin's picture or file: mark it failed and queue its
+        caption with a note in its place. Not used when delivery is merely uncertain."""
+        row["status"] = "failed"
+        row.pop("image", None)
+        row.pop("file", None)
+        await self.store.put("outbox", row["id"], row, row["scope"])
+        get_logger((row.get("channel_ref") or row["scope"]).split(":", 2)[1]).warning(
+            Text("adapters.log.mediaFallback", name=row.get("media_name", ""), reason=reason)
+        )
+        if not row.get("fallback"):
+            return
+        drop = {"id", "scope", "status", "receipt", "retry_at", "caption", "media_kind",
+                "media_name", "fallback", "forward", "meme", "qq_id_reply"}
+        await self.store.put(
+            "outbox", uid(), {**{k: v for k, v in row.items() if k not in drop},
+                              "text": row["fallback"], "status": "pending"},
+            row["scope"],
+        )
 
     async def flush(self) -> None:
         while True:
@@ -1422,6 +1508,9 @@ class AdapterHub:
                 elif isinstance(bot, Feishu):
                     await self.flush_feishu(bot, row, kind, target)
                     continue
+                elif row.get("file"):
+                    await self.flush_onebot(bot, row, kind, target, [])
+                    continue
                 elif row.get("forward"):
                     nodes = [
                         forward_node(content, bot.self_id, self.config.value.assistant_name)
@@ -1465,25 +1554,38 @@ class AdapterHub:
             return
         try:
             params: dict[str, Any] = {"group_id" if group else "user_id": int(target)}
-            if row.get("forward"):
+            if row.get("file"):
+                # Uploads return no message id; a clean reply means the file was stored.
+                action = "upload_group_file" if group else "upload_private_file"
+                params.update(file="base64://" + row["file"], name=row["media_name"])
+            elif row.get("forward"):
                 action = "send_group_forward_msg" if group else "send_private_forward_msg"
                 params["messages"] = message
             else:
                 action = "send_group_msg" if group else "send_private_msg"
                 params["message"] = message
             receipt = await bot.call(action, params)
-            if not isinstance(receipt, dict) or receipt.get("message_id") is None:
+            if row.get("file"):
+                receipt = receipt if isinstance(receipt, dict) else {}
+            elif not isinstance(receipt, dict) or receipt.get("message_id") is None:
                 raise PublicError("adapters.noMessageId")
         except OneBotNotConnected:
             # call() did not submit anything, so the queue can wait for a reconnect.
             row["status"] = "pending"
             await self.store.put("outbox", row["id"], row, row["scope"])
+        except OneBotActionError as exc:
+            # The protocol client refused: nothing was sent. A plugin's picture or file
+            # falls back to its caption and a note.
+            bot.log.warning(Text("adapters.log.unconfirmed", reason=describe_error(exc)), where)
+            if row.get("media_kind"):
+                await self.media_failed(row, describe_error(exc))
         except Exception as exc:
             reason = describe_error(exc)
             bot.log.warning(Text("adapters.log.unconfirmed", reason=reason), where)
         else:
             row.update(status="sent", receipt=receipt)
             row.pop("image", None)
+            row.pop("file", None)
             await self.store.put("outbox", row["id"], row, row["scope"])
             await self.record_heartflow_delivery(bot, row, where)
             bot.log.debug(Text("adapters.log.sent", brief=brief(row['text'], 80)), where)
@@ -1580,18 +1682,23 @@ class AdapterHub:
             if channel != bot.config.session(target, group=kind == "group"):
                 raise PublicError("adapters.log.invalidTarget")
             image = base64.b64decode(row["image"]) if row.get("image") else None
+            if row.get("file"):
+                image = base64.b64decode(row["file"])
             if row.get("meme"):
                 image = await self.memes.core.image(row["meme"]) if self.memes is not None else None
                 if not image:
                     raise PublicError("adapters.log.memeDeleted", meme=row["meme"])
             media = None
+            # File type 1 is a picture, 4 a file; a plugin's caption rides in ``content``.
+            file_type = 4 if row.get("file") else 1
 
             async def deliver(message_id: str, sequence: int) -> dict:
                 nonlocal media
                 if image is not None:
                     if media is None:
-                        media = await bot.upload(kind, target, 1, image)
-                    return await bot.send(kind, target, media, message_id, sequence)
+                        media = await bot.upload(kind, target, file_type, image, row.get("media_name", ""))
+                    payload = {**media, "content": row["caption"]} if row.get("caption") else media
+                    return await bot.send(kind, target, payload, message_id, sequence)
                 return await bot.send_text(
                     kind, target, row["text"], message_id, sequence,
                     markdown=bot.config.qq_markdown and not row.get("qq_id_reply") and not row.get("approval_batch"),
@@ -1610,11 +1717,14 @@ class AdapterHub:
                 row["status"] = "failed"
             await self.store.put("outbox", row["id"], row, row["scope"])
             bot.log.warning(Text("adapters.log.officialFailed", exc=describe_error(exc)), row["scope"])
+            if row["status"] == "failed" and row.get("media_kind"):
+                await self.media_failed(row, describe_error(exc))
         except Exception as exc:
             bot.log.warning(Text("adapters.log.officialUnconfirmed", name=describe_error(exc)), row["scope"])
         else:
             row.update(status="sent", receipt=receipt)
             row.pop("image", None)
+            row.pop("file", None)
             await self.store.put("outbox", row["id"], row, row["scope"])
             if not row.get("qq_id_reply"):
                 await self.record_qq_receipt(row["scope"], receipt)
@@ -1671,6 +1781,10 @@ class AdapterHub:
         try:
             if image := row.get("image"):
                 receipt = await bot.send_image(kind, target, base64.b64decode(image), row["id"])
+            elif data := row.get("file"):
+                receipt = await bot.send_chat_file(
+                    kind, target, row["media_name"], base64.b64decode(data), row["id"]
+                )
             else:
                 receipt = await bot.send_text(kind, target, row["text"], row["id"])
         except FeishuSendError as exc:
@@ -1678,11 +1792,14 @@ class AdapterHub:
                 row["status"] = "pending" if exc.code == "not_connected" else "failed"
                 await self.store.put("outbox", row["id"], row, row["scope"])
             bot.log.warning(describe_error(exc))
+            if row["status"] == "failed" and row.get("media_kind"):
+                await self.media_failed(row, describe_error(exc))
         except Exception as exc:
             bot.log.warning(Text("adapters.log.feishuUnconfirmed", name=describe_error(exc)))
         else:
             row.update(status="sent", receipt=receipt)
             row.pop("image", None)
+            row.pop("file", None)
             await self.store.put("outbox", row["id"], row, row["scope"])
             await self.record_sent_group(
                 bot.self_id, row, kind, enabled=bot.config.feishu_group_context

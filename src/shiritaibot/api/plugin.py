@@ -8,7 +8,10 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Protocol
 
 from shiritaibot.core import Tool
 from shiritaibot.core.logs import Logger
+from shiritaibot.core.media import DOWNLOAD_DEFAULT
 from shiritaibot.plugin_api.base import PluginContext
+
+from .event import MessageEvent, MessageResult
 
 if TYPE_CHECKING:
     from shiritaibot.plugin.core import PluginManager
@@ -70,9 +73,33 @@ class Context(PluginContext):
                 category=tool.category or None,
             )
 
-    async def send_message(self, session: str, text: str) -> None:
-        """Push text to a session (``MessageEvent.session``) outside any reply."""
-        await self._require_host().send_message(session, text)
+    async def send_message(self, session: str, message: str | MessageResult) -> None:
+        """Push text, or a picture or file from ``event.image_result`` / ``file_result`` /
+        ``image_result`` below, to a session (``MessageEvent.session``) outside any reply."""
+        await self._require_host().send_message(session, message, self.data_dir)
+
+    def image_result(self, path: str | Path, caption: str = "") -> MessageResult:
+        """``event.image_result`` for messages sent without an event, such as scheduled
+        pushes with ``send_message``."""
+        return MessageResult(str(caption), kind="image", path=Path(path), root=self.data_dir)
+
+    def file_result(self, path: str | Path, name: str = "", caption: str = "") -> MessageResult:
+        """``event.file_result`` for messages sent without an event."""
+        return MessageResult(str(caption), kind="file", path=Path(path), name=name, root=self.data_dir)
+
+    async def download(
+        self, event: MessageEvent, segment: dict, max_bytes: int = DOWNLOAD_DEFAULT
+    ) -> bytes:
+        """Bytes of an ``image``, ``file``, ``video`` or ``record`` segment from
+        ``event.segments`` or ``replied_segments(event)``, at most ``max_bytes`` (default
+        16 MiB, up to 50 MiB). Raises ``PublicError`` with a translated reason."""
+        return await self._require_host().download(event, segment, max_bytes)
+
+    async def replied_segments(self, event: MessageEvent) -> list[dict]:
+        """Segments of the message ``event`` replies to, read through the same bot and
+        only from the same chat; ``[]`` when it replies to nothing or the platform cannot
+        read messages (official QQ bot, WebUI)."""
+        return await self._require_host().replied_segments(event)
 
     async def notify_owner(self, text: str) -> None:
         """Message the owner directly, bypassing proactive triage and quiet hours."""

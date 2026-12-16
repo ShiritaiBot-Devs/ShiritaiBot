@@ -219,6 +219,7 @@ export interface ApiClient {
   commands(session: string): Promise<CommandInfo[]>;
   helpMenuSections(): Promise<HelpMenuSection[]>;
   helpMenuImage(id: string): Promise<Blob>;
+  chatMedia(id: string): Promise<Blob>;
   history(session: string): Promise<HistoryMessage[]>;
   proactiveTrace(session: string, seq: number): Promise<ProactiveTrace[]>;
   taskPlan(session: string): Promise<PlanStep[]>;
@@ -550,6 +551,7 @@ export function createClient(getToken: () => string): ApiClient {
     helpMenuSections: () => request<HelpMenuSection[]>("/help-menu/sections"),
     helpMenuImage: (id) =>
       requestBlob("/help-images/" + encodeURIComponent(id)),
+    chatMedia: (id) => requestBlob("/chat-media/" + encodeURIComponent(id)),
     directUsers: () => request<DirectUser[]>("/users"),
     accessDirectory: (draft) =>
       draft

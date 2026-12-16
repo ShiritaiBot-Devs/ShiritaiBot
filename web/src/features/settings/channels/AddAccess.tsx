@@ -24,7 +24,7 @@ export function AddAccess({
   const [list, setList] = useState<Membership>(group ? "groups" : "friends");
   const [value, setValue] = useState("");
   const item = adapters.find((a) => a.id === instance);
-  const ids = [...new Set(value.split(/[\s,，]+/).filter(Boolean))];
+  const ids = [...new Set(value.split(/[\s,，]+/).filter(Boolean))]; // i18n: ok
   const invalid =
     item &&
     ids.find(

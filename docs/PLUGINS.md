@@ -403,7 +403,55 @@ class MyPlugin(Plugin):
 
 完全放行时，插件命令的帮助列表和分发均跳过角色限制，平台与消息类型仍须匹配。命令处理函数收到的 `event.is_owner` 保持真实值。
 
-插件指令不能与内置指令（`/help`、`/status`、`/stop` 等）或其他插件的顶层指令重名，冲突时插件加载失败。内置指令、“停 / 取消”和审批回复始终由宿主处理，插件看不到也拦不住。目前只支持文本回复，不支持图片、文转图等富消息。
+插件指令不能与内置指令（`/help`、`/status`、`/stop` 等）或其他插件的顶层指令重名，冲突时插件加载失败。内置指令、“停 / 取消”和审批回复始终由宿主处理，插件看不到也拦不住。
+
+### 图片与文件回复
+
+```python
+@hook.command("today")
+async def today(self, event: MessageEvent):
+    path = await asyncio.to_thread(self.render_today)   # 写到 self.data_dir 下
+    yield event.image_result(path, caption="今日课表")
+
+@hook.command("export")
+async def export(self, event: MessageEvent):
+    return event.file_result("exports/me.ics", name="课表.ics", caption="导出完成")
+```
+
+`event.image_result(path, caption="")` 和 `event.file_result(path, name="", caption="")` 与 `plain_result` 一样可以 `yield`、`return` 或 `await event.send(...)`。没有事件时（例如定时推送）用 `self.context.image_result(...)` / `file_result(...)` 生成，再交给 `await self.context.send_message(session, result)`。
+
+- **只能发送插件自己 `data_dir` 里的文件。** 相对路径从 `data_dir` 算起；路径会先解析符号链接再检查，`..` 和指向外部的链接都会被拒绝。不接受网络地址，需要网络图片时先下载到 `data_dir`。
+- **类型按内容判断。** 图片：PNG、JPEG、GIF，最大 5 MiB；扩展名与内容不符时自动改正。文件：最大 16 MiB，内容须是 UTF-8 文本（`.txt .ics .csv .tsv .json .md .log .xml .yaml .yml .toml .srt .vcf`）、ZIP 系（`.zip .docx .xlsx .pptx .odt .ods .odp .epub`）、PDF、PNG、JPEG、GIF 或 gzip（`.gz .tgz`），且扩展名必须与内容相符。可执行文件和脚本无论怎么命名都发不出去。
+- 在处理函数里调用时立即检查，出错抛出已翻译的 `PublicError`，插件可以自己捕获并改发文字；发送时宿主会在线程里重新读取并再检查一次。
+- 会话记录和模型只看到说明文字和一个标记，例如“[已发送图片 today.png]”，不保存字节。
+
+| 平台 | 图片 | 文件 |
+|---|---|---|
+| OneBot QQ | 说明文字和图片在同一条消息 | 先发说明文字，再 `upload_group_file` / `upload_private_file` |
+| QQ 官方机器人 | 图片消息，说明文字放在同一条消息里 | 文件消息（`file_type=4`），说明文字同上 |
+| 飞书 | 先发说明文字，再发图片 | 先发说明文字，再发文件（群聊和私聊都支持） |
+| WebUI | 聊天记录里直接显示图片 | 显示文件名和大小，点击下载 |
+
+平台拒绝发送时（不支持、上传失败等），改发说明文字和一行提示，例如“[图片 today.png 未能在此发送]”，并记录警告日志。发往后台会话时同样改发文字。发送结果不确定（可能已送达）时不会再补发，以免重复。
+
+### 下载用户发来的文件
+
+```python
+for segment in event.segments or await self.context.replied_segments(event):
+    if segment["type"] == "file" and segment["data"].get("name", "").endswith(".ics"):
+        data = await self.context.download(event, segment, max_bytes=2 * 1024 * 1024)
+```
+
+`await context.download(event, segment, max_bytes=16 MiB)` 返回 `image`、`file`、`video` 或 `record` 段的字节，`max_bytes` 最大 50 MiB。超出上限、超时或失败时抛出已翻译的 `PublicError`。下载只访问 QQ 自己的 HTTPS CDN，不跟随重定向；OneBot 依次尝试段内地址、`get_group_file_url` / `get_private_file_url` 和独立连接上的 `get_file`，不会碰到主连接 1 MiB 的帧限制。
+
+`await context.replied_segments(event)` 返回这条消息所回复的那条消息的段，没有回复时返回 `[]`。它通过同一个机器人读取，并且只接受同一会话的消息：同一个群，或私聊里对方自己发的消息和机器人发给对方的消息；其他会话的消息会抛出 `PublicError`。
+
+| 平台 | `event.segments` | `download` | `replied_segments` |
+|---|---|---|---|
+| OneBot QQ | OneBot 消息段 | 支持 | 支持（`get_msg`） |
+| QQ 官方机器人 | 文字和附件段（带 CDN 地址） | 支持 | 不支持：官方接口不能按 ID 读取消息，返回 `[]` |
+| 飞书 | 文字和图片 / 文件段（`key`、`name`、`message_id`） | 支持 | 支持（按 ID 读取消息并核对会话） |
+| WebUI | 无 | 不支持 | 返回 `[]` |
 
 ### 消息监听
 
@@ -414,7 +462,7 @@ class MyPlugin(Plugin):
 
 监听器按 `priority` 从高到低依次执行，单个上限 30 秒。调用 `event.stop_event()` 后，后续监听器不再执行，消息也不会交给模型。群里没有 @ 机器人、也不含唤醒词的消息同样会送达监听器（`event.is_wake` 为 False），可用于统计或关键词触发；这类消息原本就不会交给模型。
 
-`MessageEvent` 字段：`session`（统一会话 ID，可传给 `Context.send_message`）、`text`（用户输入的纯文本）、`sender_id`、`sender_name` / `get_sender_name()`、`platform`（`qq` / `qq_official` / `feishu` / `web`）、`adapter`、`group_id`、`is_group`、`is_private`、`is_owner`、`is_wake`、`message_id`、`segments`（OneBot 消息段）、`raw`（原始事件）。修改这些字段不会改变模型看到的内容，要改模型输入请用 `on_llm_request`。
+`MessageEvent` 字段：`session`（统一会话 ID，可传给 `Context.send_message`）、`text`（用户输入的纯文本）、`sender_id`、`sender_name` / `get_sender_name()`、`platform`（`qq` / `qq_official` / `feishu` / `web`）、`adapter`、`group_id`、`is_group`、`is_private`、`is_owner`、`is_wake`、`message_id`、`segments`（消息段，格式同 OneBot，见“下载用户发来的文件”）、`raw`（原始事件）。修改这些字段不会改变模型看到的内容，要改模型输入请用 `on_llm_request`。
 
 ### LLM 工具
 
@@ -449,10 +497,10 @@ async def weather(self, ctx: ToolContext, city: str, days: int = 1):
 
 | 装饰器 | 处理函数参数 | 可做什么 |
 |---|---|---|
-| `on_decorating_result` | `(message)` | 消息进入发送队列前调用：改写 `message.text`，或 `message.cancel()` 取消发送 |
+| `on_decorating_result` | `(message)` | 消息进入发送队列前调用：改写 `message.text`，或 `message.cancel()` 取消发送；图片和文件在只读的 `message.media` 里，此时 `text` 是说明文字 |
 | `after_message_sent` | `(message)` | 消息进入发送队列后，在后台调用 |
 
-覆盖所有发往各平台（OneBot QQ、QQ 官方机器人、飞书和 WebUI）的文本，包括模型回复、指令输出和主动通知。权限审批提示除外，插件既不能改写也不能取消。
+覆盖所有发往各平台（OneBot QQ、QQ 官方机器人、飞书和 WebUI）的消息，包括模型回复、指令输出、插件的图片和文件以及主动通知。权限审批提示除外，插件既不能改写也不能取消。`message.media` 是 `Media(kind, name, mime, data)`（`kind` 为 `image` 或 `file`，另有 `size`）；只处理文字的旧 hook 不受影响，把说明文字改成空串也不会取消图片。
 
 ### 主动性引擎 hook
 
@@ -471,7 +519,10 @@ async def weather(self, ctx: ToolContext, city: str, days: int = 1):
 
 | 方法 | 说明 |
 |---|---|
-| `await send_message(session, text)` | 主动向会话推送文本（会经过发送 hook） |
+| `await send_message(session, message)` | 主动向会话推送文本，或 `image_result` / `file_result` 生成的图片和文件（会经过发送 hook） |
+| `image_result(path, caption="")` / `file_result(path, name="", caption="")` | 没有事件时生成图片 / 文件消息，交给 `send_message` |
+| `await download(event, segment, max_bytes=16 MiB)` | 下载用户发来的图片或文件（见“下载用户发来的文件”） |
+| `await replied_segments(event)` | 被回复消息的段，只限同一会话 |
 | `await notify_owner(text)` | 直接给主人发消息，不经过分诊、免打扰和节流 |
 | `await emit(ExternalEvent(...))` / `emit_many` / `get_event` | 向主动性引擎提交事件（见下文“主动性引擎”） |
 | `await llm_generate(prompt=None, *, messages=None, system="", route="light")` | 一次不带工具的模型调用，返回文本（`messages` / `system` / `route` 为仅限关键字参数） |
@@ -486,8 +537,9 @@ async def weather(self, ctx: ToolContext, city: str, days: int = 1):
 
 - 用户看到的文字放在插件目录的 `locales/zh-CN.json` 和 `locales/en.json`，代码里用 `self.t("键", 参数=值)` 取用；文字里的 `{参数}` 会被替换，字面花括号写成 `{{ }}`。找不到当前语言时回退到中文，再找不到就原样返回键名。
 - `metadata.yaml` 的 `display_name`、`desc`、`short_desc`，以及 `_conf_schema.json` 的 `description`、`hint`、`labels` 都可以写成按语言区分的映射：`{"zh-CN": "默认城市", "en": "Default city"}`。WebUI 会按查看者的语言显示。
+- 指令 docstring 的第一行、`@hook.llm_tool` 的说明和 `Args:` 里的参数说明、`register_tool` 的说明，如果正好是插件 `locales/` 里的键（例如 `help.today`），就按会话语言显示在 `/help`、指令组列表、WebUI 和发给模型的工具定义里；不是键就原样显示。
 - 当前语言跟随会话（`/lang` 或全局默认）；日志始终使用全局默认语言。
-- 示例见技能 `shiritai-plugin-dev` 的 `assets/hello_world/`。
+- 示例见 `examples/plugins/hello_world/`（含图片回复）和技能 `shiritai-plugin-dev` 的 `assets/hello_world/`。
 
 ### 运行约定
 

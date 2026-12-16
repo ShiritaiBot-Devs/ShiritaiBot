@@ -15,12 +15,12 @@ from shiritaibot.i18n import t
 _FIELD = r"(?:api[_-]?key|private[_-]?key|cookie|authorization|token|secret|password|passwd|passphrase|credentials?)"
 _SENSITIVE = re.compile(_FIELD + r"$", re.I)
 _HEADER = re.compile(
-    r"""(?i)(\b(?:cookie|authorization)[ \t]*:[ \t]*)[^'"\r\n,，。；！？;&|]+"""
-    r"""(?:;[ \t]*[\w.-]+=[^'"\r\n,，。；！？;&|]*)*"""
+    r"""(?i)(\b(?:cookie|authorization)[ \t]*:[ \t]*)[^'"\r\n,，。；！？;&|]+"""  # i18n: ok
+    r"""(?:;[ \t]*[\w.-]+=[^'"\r\n,，。；！？;&|]*)*"""  # i18n: ok
 )
 _ASSIGNMENT = re.compile(
     rf"""(?i)((?:{_FIELD}|[?&](?:key|sig|signature))["']?[ \t]*[=:][ \t]*)"""
-    r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s'"\x60,，。；！？;&|]+)"""
+    r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s'"\x60,，。；！？;&|]+)"""  # i18n: ok
 )
 
 

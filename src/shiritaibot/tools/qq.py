@@ -70,21 +70,28 @@ MAX_UPLOAD = 30 * 1024 * 1024
 MAX_DOWNLOAD = 50 * 1024 * 1024
 
 
-def _decode_file(encoded: str) -> bytes:
+def _decode_file(encoded: str, limit: int | None = None) -> bytes:
+    limit = MAX_DOWNLOAD if limit is None else limit
     encoded = encoded.removeprefix("base64://")
-    if len(encoded) > 4 * ((MAX_DOWNLOAD + 2) // 3):
+    if len(encoded) > 4 * ((limit + 2) // 3):
         raise PublicError("tools.qq.fileTooLarge50")
     try:
         data = base64.b64decode(encoded, validate=True)
     except ValueError:
         raise PublicError("tools.qq.invalidBase64") from None
-    if len(data) > MAX_DOWNLOAD:
+    if len(data) > limit:
         raise PublicError("tools.qq.fileTooLarge50")
     return data
 
 
-async def qq_file_source(bot: OneBot, group_id: str, data: dict) -> str | bytes:
-    """Resolve an allowlisted CDN link or fetch bytes from the configured OneBot."""
+async def qq_file_source(
+    bot: OneBot, group_id: str, data: dict, limit: int | None = None
+) -> str | bytes:
+    """Resolve an allowlisted CDN link or fetch bytes from the configured OneBot.
+
+    ``limit`` (default 50 MiB) caps what ``get_file`` may return; callers still cap a
+    CDN download."""
+    limit = MAX_DOWNLOAD if limit is None else limit
     if qq_download_url(str(data.get("url") or "")):
         return data["url"]
     file_id = data.get("file_id") or data.get("id")
@@ -94,7 +101,7 @@ async def qq_file_source(bot: OneBot, group_id: str, data: dict) -> str | bytes:
         declared_size = int(data.get("file_size") or 0)
     except (ValueError, TypeError):
         declared_size = 0
-    if declared_size > MAX_DOWNLOAD:
+    if declared_size > limit:
         raise PublicError("tools.qq.fileTooLarge50")
 
     action = "get_group_file_url" if group_id else "get_private_file_url"
@@ -109,14 +116,14 @@ async def qq_file_source(bot: OneBot, group_id: str, data: dict) -> str | bytes:
     except (PublicError, TimeoutError):
         pass
 
-    result = await bot.get_file(str(file_id), MAX_DOWNLOAD)
+    result = await bot.get_file(str(file_id), limit)
     url = result.get("url")
     if isinstance(url, str) and qq_download_url(url):
         return url
     # NapCat can return the bytes even when its URL is empty and "file" is a local path.
     encoded = result.get("base64")
     if isinstance(encoded, str) and encoded:
-        return await asyncio.to_thread(_decode_file, encoded)
+        return await asyncio.to_thread(_decode_file, encoded, limit)
     if encoded == "" and str(result.get("file_size")) == "0" and result.get("file"):
         return b""
     raise PublicError("tools.qq.noDownload")

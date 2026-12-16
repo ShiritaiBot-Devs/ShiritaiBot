@@ -126,5 +126,9 @@
     "elapsed": "Took {time}",
     "sendFailed": "Couldn't send",
     "failed": "This turn failed"
+  },
+  "media": {
+    "download": "Download {name}",
+    "unavailable": "{name} is no longer available"
   }
 }

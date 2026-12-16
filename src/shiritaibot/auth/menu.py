@@ -280,7 +280,7 @@ class _ChatMenu:
 
     def _parse_reply(self, text: str) -> tuple[int, str] | None:
         match = re.fullmatch(
-            r"([1-9]\d*)(?:(?:\s+|[:：,，]\s*)(.+))?", text.strip(), re.S
+            r"([1-9]\d*)(?:(?:\s+|[:：,，]\s*)(.+))?", text.strip(), re.S  # i18n: ok
         )  # i18n: ok
         if not match or self.batch is None:
             return None

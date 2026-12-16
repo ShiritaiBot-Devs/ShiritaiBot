@@ -97,7 +97,26 @@ if city not in CITIES:
     raise PublicError(f"没有找到城市「{city}」")
 ```
 
-目前只支持回复文本，暂不支持图片等富消息。
+## 图片和文件 {#media}
+
+```python main.py
+import asyncio
+
+@hook.command("card")
+async def card(self, event: MessageEvent):
+    path = await asyncio.to_thread(self.draw_card)   # 用 Pillow 画好，存到 self.data_dir 下
+    yield event.image_result(path, caption="今天的卡片")
+
+@hook.command("export")
+async def export(self, event: MessageEvent):
+    return event.file_result("exports/me.ics", name="课表.ics")
+```
+
+- 只能发送 `self.data_dir` 里的文件；相对路径从 `data_dir` 算起，不接受网络地址。
+- 图片：PNG、JPEG、GIF，最大 5 MiB。文件：最大 16 MiB，限文本、ZIP 系、PDF、图片和 gzip，扩展名要与内容相符。
+- 在处理函数里调用时会立即检查，出错抛出 `PublicError`，可以捕获后改发文字。
+- 平台发不出去时，宿主会改发说明文字加一行提示。
+- 下载用户发来的文件用 `await self.context.download(event, segment, max_bytes=...)`；被回复消息里的文件先用 `await self.context.replied_segments(event)` 取出消息段。详见 docs/PLUGINS.md。
 
 ## 限制使用范围 {#filter}
 

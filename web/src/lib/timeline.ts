@@ -49,13 +49,17 @@ export function buildTimeline(history: HistoryMessage[]): TimelineEntry[] {
         const final =
           message._elapsed_seconds !== undefined && !message.tool_calls?.length;
         const steps =
-          final && !message._help_image && !message._proactive_trace
+          final &&
+          !message._help_image &&
+          !message._media &&
+          !message._proactive_trace
             ? entries.splice(start)
             : undefined;
         entries.push({ kind: "assistant", message, steps });
         if (
           message._elapsed_seconds !== undefined ||
           message._help_image ||
+          message._media ||
           message._proactive_trace
         )
           start = entries.length;

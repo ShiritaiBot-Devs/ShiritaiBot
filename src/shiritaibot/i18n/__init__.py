@@ -13,6 +13,7 @@ runtime per turn, so code that renders text never has to pass a locale around.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -210,10 +211,11 @@ def pick(value: Any, locale: Locale | None = None) -> Any:
     return entries.get(lang, entries.get(DEFAULT_LOCALE, next(iter(entries.values()))))
 
 
-def localize(value: Any) -> Any:
+def localize(value: Any, catalog: Path | None = None) -> Any:
     """Copy of a tool schema, plugin manifest or other JSON-like value for the active locale:
     ``description`` / ``title`` keys are translated, and fields named in an ``x-l10n`` map
-    are replaced by their per-language text. Plain text is unchanged.
+    are replaced by their per-language text. Plain text is unchanged. With ``catalog`` (a
+    plugin folder), keys from that plugin's ``locales/`` are translated too.
 
     Locale maps are only read from ``x-l10n``. Any other object is data, even when its keys
     look like language tags: ``properties: {"en": ..., "zh": ...}`` is a valid schema."""
@@ -221,17 +223,17 @@ def localize(value: Any) -> Any:
         overrides = value.get("x-l10n") if isinstance(value.get("x-l10n"), Mapping) else {}
         return {
             key: (
-                localize(pick(overrides[key]))
+                localize(pick(overrides[key]), catalog)
                 if key in overrides
-                else t(item)
+                else t(plugin_label(catalog, item))
                 if key in ("description", "title") and isinstance(item, str)
-                else localize(item)
+                else localize(item, catalog)
             )
             for key, item in value.items()
             if key != "x-l10n"
         }
     if isinstance(value, list):
-        return [localize(item) for item in value]
+        return [localize(item, catalog) for item in value]
     if isinstance(value, Text):
         return str(value)
     return value
@@ -259,11 +261,11 @@ def _plugin_catalog(file: Path, stamp: int) -> dict[str, str]:
     return result
 
 
-def plugin_text(directory: Path | None, key: str, /, **params: Any) -> str:
+def plugin_text(directory: Path | None, key: str, /, *, locale: Locale | None = None, **params: Any) -> str:
     """Like ``t`` but from a plugin's catalog: active locale, then zh-CN, then the key."""
     if directory is None:
         return key
-    lang = active_locale()
+    lang = locale or active_locale()
     text = None
     for locale in dict.fromkeys((lang, DEFAULT_LOCALE)):
         entries = plugin_catalog(directory, locale)
@@ -273,3 +275,39 @@ def plugin_text(directory: Path | None, key: str, /, **params: Any) -> str:
         if text is not None:
             break
     return key if text is None else fill(text, **params)
+
+
+PLUGIN_KEY = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+")
+
+
+class PluginText(Text):
+    """A key from a plugin's own ``locales/``, rendered in the language active when shown."""
+
+    __slots__ = ("directory",)
+
+    def __init__(self, directory: Path, key: str, /, **params: Any):
+        super().__init__(key, **params)
+        self.directory = directory
+
+    def __str__(self) -> str:
+        return plugin_text(self.directory, self.key, **self.params)
+
+    def render(self, locale: Locale | None = None) -> str:
+        return plugin_text(self.directory, self.key, locale=locale, **self.params)
+
+    def __repr__(self) -> str:
+        return f"PluginText({self.key!r})"
+
+
+def plugin_label(directory: Path | None, value: Any) -> Any:
+    """``value`` as a PluginText when it is a dotted key in the plugin's catalog (a command
+    docstring, tool or parameter description); anything else is returned unchanged."""
+    if directory is None or not isinstance(value, str) or not PLUGIN_KEY.fullmatch(value):
+        return value
+    for locale in dict.fromkeys((DEFAULT_LOCALE, "en")):
+        try:
+            if value in plugin_catalog(directory, locale):  # type: ignore[arg-type]
+                return PluginText(directory, value)
+        except (OSError, ValueError):
+            return value
+    return value

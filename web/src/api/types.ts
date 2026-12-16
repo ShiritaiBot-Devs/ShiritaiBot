@@ -1095,9 +1095,20 @@ export interface ToolCall {
   function: { name: string; arguments: string };
 }
 
+/** A plugin's picture or file in a web chat (`/api/chat-media/{id}`). */
+export interface ChatMedia {
+  id: string;
+  kind: "image" | "file";
+  name: string;
+  mime: string;
+  size: number;
+  caption: string;
+}
+
 export interface HistoryMessage {
   _tool_elapsed_ms?: number;
   _help_image?: string;
+  _media?: ChatMedia;
   _file_diffs?: FileDiff[];
   _shell_output?: {
     exit_code: number;

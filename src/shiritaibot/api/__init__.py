@@ -9,6 +9,7 @@ from shiritaibot.config import check_proxy
 from shiritaibot.core import Actor, ExternalEvent, PublicError, Tool
 from shiritaibot.core import Context as ToolContext
 from shiritaibot.core.logs import Logger, brief, get_logger
+from shiritaibot.core.media import Media
 from shiritaibot.core.process import run_process
 from shiritaibot.tools import TEXT, schema
 
@@ -39,6 +40,7 @@ __all__ = [
     "MessageEvent",
     "MessageResult",
     "OutgoingMessage",
+    "Media",
     "Turn",
     "LLMRequest",
     "LLMResponse",

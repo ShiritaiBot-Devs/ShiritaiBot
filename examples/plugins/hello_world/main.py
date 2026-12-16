@@ -1,8 +1,12 @@
 """Hello World: the plugin API v2 example.
 
 User-facing text lives in locales/<locale>.json and is read with self.t("key", param=value)
-(docs/I18N.md). Docstrings stay in one language: they become /help text and tool descriptions.
+(docs/I18N.md). A docstring that is a key of those files, such as "help.card", is shown in
+the chat's language in /help and in tool descriptions; plain docstrings are shown as written.
 """
+
+import asyncio
+from pathlib import Path
 
 from shiritaibot.api import (
     Context,
@@ -43,6 +47,29 @@ class HelloWorld(Plugin):
             )
         )
 
+    @hook.command("hello_card")
+    async def card(self, event: MessageEvent):
+        """help.card"""
+        # Draw in a worker thread, into the plugin's own data folder: only files there can
+        # be sent. The caption goes out with the picture; history keeps a marker.
+        path = await asyncio.to_thread(self.draw_card)
+        yield event.image_result(path, caption=self.t("cardCaption", name=event.get_sender_name()))
+
+    def draw_card(self) -> Path:
+        from PIL import Image, ImageDraw  # Pillow ships with ShiritaiBot.
+
+        image = Image.new("RGB", (360, 200), "#fdf6e3")
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((120, 40, 240, 160), fill="#f2c14e", outline="#7a5c00", width=4)
+        draw.ellipse((152, 78, 166, 92), fill="#3b2f00")
+        draw.ellipse((194, 78, 208, 92), fill="#3b2f00")
+        draw.arc((150, 90, 210, 140), start=20, end=160, fill="#3b2f00", width=5)
+        folder = self.data_dir / "cards"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "hello.png"
+        image.save(path, "PNG")
+        return path
+
     @hook.command_group("calc")
     def calc(self):
         """简单计算"""
@@ -71,10 +98,10 @@ class HelloWorld(Plugin):
 
     @hook.llm_tool("hello_world", risk="safe", chat=True)
     async def hello_tool(self, ctx: ToolContext, name: str = ""):
-        """返回欢迎消息。
+        """tools.hello
 
         Args:
-            name(string): 要问候的人，可省略
+            name(string): tools.helloName
         """
         self.logger.log(self.t("greetingLog", session=ctx.session))
         return {"message": f"{self.config['greeting']} {name}".strip(), "session": ctx.session}

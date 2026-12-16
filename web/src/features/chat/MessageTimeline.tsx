@@ -6,11 +6,12 @@ import {
   useEffect,
   type ReactNode,
 } from "react";
-import { ChevronRight, Layers } from "lucide-react";
+import { ChevronRight, Download, Layers } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { ApiClient } from "../../api/client";
-import type { HistoryMessage } from "../../api/types";
+import type { ChatMedia, HistoryMessage } from "../../api/types";
+import { formatBytes } from "../library/knowledge/KnowledgeDocumentRow";
 import { buildTimeline, type TimelineEntry } from "../../lib/timeline";
 import { formatDateTime, formatTime } from "../../lib/utils";
 import { LoadingBar } from "../../components/LoadingBar";
@@ -178,6 +179,74 @@ function HelpImage({
   );
 }
 
+/** A plugin's picture (shown inline) or file (downloaded on click), with its caption. */
+function PluginMedia({
+  client,
+  media,
+}: {
+  client: ApiClient;
+  media: ChatMedia;
+}) {
+  const { t } = useTranslation("chat");
+  const image = useQuery({
+    queryKey: ["chat-media", media.id],
+    queryFn: () => client.chatMedia(media.id),
+    enabled: media.kind === "image",
+    staleTime: Infinity,
+    retry: false,
+  });
+  const [url, setUrl] = useState("");
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!image.data) return;
+    const next = URL.createObjectURL(image.data);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [image.data]);
+  async function download() {
+    try {
+      const href = URL.createObjectURL(await client.chatMedia(media.id));
+      const link = document.createElement("a");
+      link.href = href;
+      link.download = media.name;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }
+  const missing = failed || image.isError;
+  return (
+    <div className="thread-media">
+      {media.caption && (
+        <span className="whitespace-pre-wrap">{media.caption}</span>
+      )}
+      {media.kind === "image" ? (
+        url && (
+          <img src={url} alt={media.caption || media.name} loading="lazy" />
+        )
+      ) : (
+        <button
+          type="button"
+          className="ui-control thread-media-file"
+          aria-label={t("media.download", { name: media.name })}
+          onClick={() => void download()}
+        >
+          <Download size={16} aria-hidden="true" />
+          <span>{media.name}</span>
+          <small>{formatBytes(media.size)}</small>
+        </button>
+      )}
+      {missing && (
+        <small role="status">
+          {t("media.unavailable", { name: media.name })}
+        </small>
+      )}
+    </div>
+  );
+}
+
 export function MessageTimeline({
   client,
   session,
@@ -260,7 +329,9 @@ export function MessageTimeline({
         {message._turn_status === "failed" && (
           <small className="text-[var(--danger)]">{t("timeline.failed")}</small>
         )}
-        {message._help_image ? (
+        {message._media ? (
+          <PluginMedia client={client} media={message._media} />
+        ) : message._help_image ? (
           <HelpImage
             key={message._help_image}
             client={client}
