@@ -1,4 +1,5 @@
 import { PageHeader } from "../ui/primitives";
+import { desktop } from "../components/DesktopTitleBar";
 import {
   useEffect,
   useLayoutEffect,
@@ -140,6 +141,24 @@ export function ModernWorkspace({
     setNewChatKey((key) => key + 1);
     go("chat");
   }
+  const [focusNewChat, setFocusNewChat] = useState(false);
+  useEffect(
+    () =>
+      desktop?.onNewChat?.(() => {
+        // Reuse an open new-chat composer so its draft and attachments survive.
+        setFocusNewChat(true);
+        go("chat");
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (focusNewChat && route.path === "chat" && !session) {
+      document
+        .querySelector<HTMLTextAreaElement>(".thread-composer textarea")
+        ?.focus();
+      setFocusNewChat(false);
+    }
+  }, [focusNewChat, route.path, session]);
   useEffect(() => {
     function key(event: KeyboardEvent) {
       if (

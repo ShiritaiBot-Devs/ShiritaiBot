@@ -31,6 +31,7 @@ declare global {
           | "relaunch",
       ) => void;
       preferences: () => Promise<DesktopPreferences>;
+      onNewChat: (callback: () => void) => () => void;
       updateState: () => Promise<DesktopUpdateState>;
       checkUpdate: () => Promise<DesktopUpdateState>;
       installUpdate: () => Promise<void>;
@@ -41,6 +42,8 @@ declare global {
         K extends
           | "closeBehavior"
           | "notifications"
+          | "petEnabled"
+          | "petShortcut"
           | "launchAtLogin"
           | "theme"
           | "appearance",
@@ -61,6 +64,9 @@ export interface DesktopPreferences {
   appearance?: string;
   closeBehavior: "ask" | "quit" | "tray";
   notifications: boolean;
+  petEnabled: boolean;
+  petShortcut: string;
+  petShortcutActive: boolean;
   launchAtLogin?: boolean;
   dataDirectory: string;
   activeDirectory: string;

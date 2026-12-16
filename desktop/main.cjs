@@ -8,7 +8,8 @@ const { delimiter, dirname, join } = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
-const { closeBehaviors, dataFolder, isValidAppearance, loadPreferences, writePreferences } = require("./preferences.cjs");
+const { closeBehaviors, dataFolder, isValidAppearance, loadPreferences, petShortcuts, writePreferences } = require("./preferences.cjs");
+const createPet = require("./pet.cjs");
 const { createUpdater, launchWindowsInstaller } = require("./updates.cjs");
 const createCopyTextHandler = require("./copy-text.cjs");
 
@@ -42,6 +43,8 @@ let finishUpdate;
 let preferences;
 let activeDirectory;
 let tray;
+let pet;
+let server;
 let asking = false;
 let saving = Promise.resolve();
 let devWeb;
@@ -88,17 +91,32 @@ function showWindow() {
   window.focus();
 }
 
-function hideInTray() {
+function updateTray() {
+  if (quitting) return;
   if (!tray) {
     tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 20, height: 20 }));
     tray.setToolTip("ShiritaiBot");
-    tray.setContextMenu(Menu.buildFromTemplate([
-      { label: tr("打开 ShiritaiBot", "Open ShiritaiBot"), click: showWindow },
-      { label: tr("退出", "Quit"), click: () => app.quit() },
-    ]));
     tray.on("click", showWindow);
   }
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: tr("打开工作台", "Open workspace"), click: showWindow },
+    ...(preferences.petEnabled ? [{
+      label: pet.visible() ? tr("隐藏桌宠", "Hide desktop pet") : tr("显示桌宠", "Show desktop pet"),
+      click: pet.toggle,
+    }] : []),
+    { label: tr("退出", "Quit"), click: () => app.quit() },
+  ]));
+}
+
+function hideInTray() {
+  updateTray();
   window.hide();
+}
+
+function configurePet() {
+  pet.configure(preferences);
+  server?.stdin.write(preferences.petEnabled ? "1" : "0");
+  if (preferences.petEnabled || tray) updateTray();
 }
 
 async function closeWindow() {
@@ -314,6 +332,10 @@ function runPython(python, args, home, onReport, { sourceBootstrap = false, inde
   return new Promise((resolve, reject) => {
     processHandle.once("error", reject);
     processHandle.once("close", (code) => {
+      if (server === processHandle) {
+        server = undefined;
+        pet.animate("idle");
+      }
       if (child === processHandle) child = undefined;
       if (quitting || code === 0 || code === 75) resolve(code);
       else reject(new Error(diagnostics.trim() || `Python exited with code ${code}.`));
@@ -373,11 +395,17 @@ async function runBackend() {
       if (!python) throw new Error("Python did not report a runtime environment.");
       if (!openingWindow) showStartupStage("starting");
       const code = await runPython(python, ["serve", home, String(port)], home, (message) => {
+        if (message.petClip) {
+          if (preferences.petEnabled) pet.animate(message.petClip);
+          return;
+        }
         if (message.taskFinished) {
           notifyTask(message.taskFinished);
           return;
         }
         port = message.port;
+        server = child;
+        if (!quitting && preferences.petEnabled) configurePet();
         if (dev) {
           const running = child;
           restartBackend = () => {
@@ -446,7 +474,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle("desktop:check-update", event => validSender(event) && updater.check());
     ipcMain.handle("desktop:install-update", event => validSender(event) && !quitting && updater.apply());
     const supportsLoginItem = app.isPackaged && (windows || process.platform === "darwin");
-    const settings = () => ({ ...preferences, activeDirectory,
+    const settings = () => ({ ...preferences, activeDirectory, petShortcutActive: pet.shortcutActive(),
       ...(supportsLoginItem ? { launchAtLogin: app.getLoginItemSettings().openAtLogin } : {}),
     });
     ipcMain.handle("desktop:preferences", (event) => {
@@ -456,6 +484,11 @@ if (!app.requestSingleInstanceLock()) {
       if (!validSender(event)) return;
       if (key === "launchAtLogin" && supportsLoginItem && typeof value === "boolean") {
         app.setLoginItemSettings({ openAtLogin: value });
+      }
+      if ((key === "petEnabled" && typeof value === "boolean") ||
+        (key === "petShortcut" && petShortcuts.has(value))) {
+        await savePreferences({ [key]: value });
+        if (!quitting) configurePet();
       }
       if ((key === "closeBehavior" && closeBehaviors.has(value)) ||
         (key === "notifications" && typeof value === "boolean") ||
@@ -497,6 +530,17 @@ if (!app.requestSingleInstanceLock()) {
           break;
       }
     });
+    pet = createPet({
+      assets: startupAssets,
+      title: tr("点击开始新对话，拖动调整位置", "Click for a new chat, drag to move"),
+      newChat: () => {
+        if (quitting) return;
+        showWindow();
+        if (origin && trusted(window.webContents.getURL())) window.webContents.send("desktop:new-chat");
+      },
+      savePosition: petPosition => void savePreferences({ petPosition }).catch(console.error),
+      updateTray,
+    });
     createWindow();
     if (updater.snapshot().phase !== "manual") {
       const check = () => { if (!quitting) void updater.check().catch(console.warn); };
@@ -510,6 +554,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("activate", () => { if (window) showWindow(); });
   app.on("window-all-closed", () => app.quit());
   app.on("before-quit", (event) => {
+    if (!quitting) pet?.configure({ petEnabled: false });
     if (stopped || (!dev && !child && !finishUpdate)) {
       quitting = true;
       return;
@@ -527,7 +572,7 @@ if (!app.requestSingleInstanceLock()) {
       });
       active.stdin.end();
     }) : Promise.resolve();
-    void Promise.allSettled([shutdown, devWeb?.close()]).then(async () => {
+    void Promise.allSettled([shutdown, devWeb?.close(), saving]).then(async () => {
       if (finishUpdate) {
         try {
           await finishUpdate();

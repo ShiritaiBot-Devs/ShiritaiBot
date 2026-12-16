@@ -67,6 +67,7 @@ const extraFields: Record<string, string[]> = {
     "settings:language.overridesTitle",
     "settings:desktop.closeBehavior",
     "settings:desktop.notifications",
+    "settings:desktop.pet",
     "settings:desktop.launchAtLogin",
     "settings:desktop.dataDirectory",
   ],

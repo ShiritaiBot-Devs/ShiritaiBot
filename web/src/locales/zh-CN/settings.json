@@ -34,6 +34,10 @@
   },
   "desktop": {
     "title": "桌面应用",
+    "pet": "显示桌宠",
+    "petShortcut": "新对话全局快捷键",
+    "petShortcutOff": "关闭",
+    "petShortcutUnavailable": "快捷键不可用，请选择其他组合。",
     "closeBehavior": "关闭窗口时",
     "ask": "每次询问",
     "quit": "退出",

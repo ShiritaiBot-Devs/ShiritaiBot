@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; img-src file:">
+    <title>ShiritaiBot</title>
+    <style>
+      body { margin: 0; overflow: hidden; }
+      button {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        border: none;
+        padding: 0;
+        background-color: transparent;
+        cursor: grab;
+        touch-action: none;
+        animation-iteration-count: infinite;
+        filter: drop-shadow(0 2px 2px rgb(0 0 0 / 25%));
+      }
+      button:active { cursor: grabbing; }
+      button:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+    </style>
+  </head>
+  <body><button class="pixel-avatar" data-clip="idle"></button></body>
+</html>

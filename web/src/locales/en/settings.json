@@ -34,6 +34,10 @@
   },
   "desktop": {
     "title": "Desktop",
+    "pet": "Show desktop pet",
+    "petShortcut": "Global shortcut for new chat",
+    "petShortcutOff": "Off",
+    "petShortcutUnavailable": "Shortcut unavailable. Choose another combination.",
     "closeBehavior": "When closing the window",
     "ask": "Ask each time",
     "quit": "Quit",

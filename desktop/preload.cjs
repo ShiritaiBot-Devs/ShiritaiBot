@@ -23,6 +23,11 @@ contextBridge.exposeInMainWorld("shiritaiDesktop", {
   selectFolder: (current) => ipcRenderer.invoke("desktop:folder", "workspace", current),
   selectDataFolder: (current) => ipcRenderer.invoke("desktop:folder", "data", current),
   copyText: (text) => ipcRenderer.invoke("desktop:copy-text", text),
+  onNewChat: (listener) => {
+    const receive = () => listener();
+    ipcRenderer.on("desktop:new-chat", receive);
+    return () => ipcRenderer.removeListener("desktop:new-chat", receive);
+  },
   onStartupProgress: (listener) => {
     ipcRenderer.on("desktop:startup-progress", (_event, stage, indexHost) => listener(stage, indexHost));
   },
