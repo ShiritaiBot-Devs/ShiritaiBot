@@ -10,7 +10,7 @@
 ![Python](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-20.19+-339933?logo=node.js&logoColor=white)
 ![Adapters](https://img.shields.io/badge/Adapters-OneBot%20V11%20%7C%20QQ%20Official%20%7C%20Feishu-black)
-![Status](https://img.shields.io/badge/status-0.7.1-orange)
+![Status](https://img.shields.io/badge/status-0.8.0--Beta1-orange)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 [官网](https://shiritaibot.dev/) ·
