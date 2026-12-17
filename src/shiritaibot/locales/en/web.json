@@ -2,6 +2,7 @@
   "chatAlreadyDispatched": "This message is no longer waiting in the queue.",
   "chatDispatchFailed": "Message processing was interrupted or failed. Check the chat before sending it again.",
   "workspaceUnavailable": "Enter an accessible absolute directory on the ShiritaiBot host.",
+  "workspaceBusy": "Wait for queued messages, active tasks and subagents to finish before changing workspaces.",
   "chatUploadTooLarge": "A chat attachment can be up to {limit} MiB.",
   "chatAttachmentCount": "A message can have up to {limit} attachments.",
   "chatEmptyMessage": "Enter a message or attach a file.",

@@ -11,6 +11,7 @@ import {
 } from "../../lib/sessions";
 import { draftKey, modelKey, writeValue } from "../../lib/composer";
 import { discardQueueDraft } from "../../hooks/useChatQueue";
+import { useWorkspaceChange } from "./chatWorkspace";
 import i18n from "../../i18n";
 
 export function useThreadDirectory(
@@ -19,6 +20,7 @@ export function useThreadDirectory(
   selected: string,
 ) {
   const cache = useQueryClient();
+  const workspaceChange = useWorkspaceChange(client);
   const chats = useQuery({
     queryKey: ["web-chats"],
     queryFn: () => client.webChats(),
@@ -96,7 +98,12 @@ export function useThreadDirectory(
     writeValue(draftKey(id), "");
     writeValue(modelKey(id), "");
     discardQueueDraft(id);
-    for (const prefix of ["chat-outbox", "chat-queue", "history"])
+    for (const prefix of [
+      "chat-outbox",
+      "chat-queue",
+      "history",
+      "chat-workspace",
+    ])
       cache.removeQueries({ queryKey: [prefix, id], exact: true });
     cache.setQueryData<WebChat[]>(["web-chats"], (rows) =>
       rows?.filter((row) => row.id !== id),
@@ -110,6 +117,7 @@ export function useThreadDirectory(
     groups: sessionGroups([...ids], activity, titles),
     running: runningSessions(turns.data ?? []),
     pending,
+    workspaceChange,
     update,
     remove,
   };

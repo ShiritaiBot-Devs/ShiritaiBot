@@ -1,3 +1,7 @@
+.thread-menu.session-actions-menu {
+  z-index: 210;
+}
+
 .session-folder-toggle {
   display: flex;
   align-items: center;
@@ -30,4 +34,32 @@
 
 .session-folder-rows {
   padding-inline-start: 23px;
+}
+
+.session-folder[data-drop-target] {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.session-folder[data-drop-target] .session-folder-toggle {
+  color: var(--accent);
+}
+
+.workspace-move {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.workspace-move button.ui-select {
+  width: 100%;
+}
+
+.workspace-move small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.workspace-move .actions {
+  justify-content: flex-end;
 }

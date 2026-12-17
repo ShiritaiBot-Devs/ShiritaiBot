@@ -4,17 +4,26 @@ import { useTranslation } from "react-i18next";
 import type { SessionGroup, SessionItem } from "../lib/sessions";
 import "./session-folders.css";
 
+interface WorkspaceDrop {
+  dragging: SessionItem | null;
+  onMove: (item: SessionItem, path: string) => void;
+}
+
 function SessionFolder({
   path,
   name,
   children,
+  drop,
 }: {
   path: string;
   name?: string;
   children: ReactNode;
+  drop?: WorkspaceDrop;
 }) {
   const { t } = useTranslation("composer");
   const [open, setOpen] = useState(true);
+  const [over, setOver] = useState(false);
+  const canDrop = drop?.dragging && (drop.dragging.workspace ?? "") !== path;
   const id = useId();
   const label =
     name ||
@@ -23,7 +32,27 @@ function SessionFolder({
     t("defaultWorkspace");
   const Icon = open ? FolderOpen : Folder;
   return (
-    <div className="session-folder">
+    <div
+      className="session-folder"
+      data-drop-target={(canDrop && over) || undefined}
+      onDragOver={(event) => {
+        if (!canDrop) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        setOver(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          setOver(false);
+      }}
+      onDrop={(event) => {
+        if (!canDrop || !drop?.dragging) return;
+        event.preventDefault();
+        setOver(false);
+        setOpen(true);
+        drop.onMove(drop.dragging, path);
+      }}
+    >
       <button
         type="button"
         className="session-folder-toggle"
@@ -45,9 +74,11 @@ function SessionFolder({
 export function SessionGroupRows({
   group,
   children,
+  drop,
 }: {
   group: SessionGroup;
   children: (item: SessionItem) => ReactNode;
+  drop?: WorkspaceDrop;
 }) {
   if (group.key !== "local") {
     const users = new Map<string, SessionItem[]>();
@@ -79,7 +110,7 @@ export function SessionGroupRows({
     else folders.set(path, [item]);
   }
   return Array.from(folders, ([path, rows]) => (
-    <SessionFolder key={path} path={path}>
+    <SessionFolder key={path} path={path} drop={drop}>
       {rows.map(children)}
     </SessionFolder>
   ));

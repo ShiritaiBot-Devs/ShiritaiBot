@@ -1,5 +1,12 @@
 ﻿import { useEffect, useId, useRef, useState } from "react";
-import { Ellipsis, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import {
+  Ellipsis,
+  FolderInput,
+  Pencil,
+  Pin,
+  PinOff,
+  Trash2,
+} from "lucide-react";
 import type { SessionItem } from "../lib/sessions";
 import type { WebChat } from "../api/types";
 import { useNotice } from "../hooks/useNotice";
@@ -19,7 +26,15 @@ export function ChatSessionActions({
   item,
   onUpdate,
   onDelete,
-}: ChatActions & { item: SessionItem }) {
+  open,
+  onOpenChange,
+  onChangeWorkspace,
+}: ChatActions & {
+  item: SessionItem;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onChangeWorkspace: () => void;
+}) {
   const modern = useModernWorkspace();
   const menuId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -74,7 +89,7 @@ export function ChatSessionActions({
   return (
     <>
       {modern ? (
-        <Dropdown.Root modal={false}>
+        <Dropdown.Root modal={false} open={open} onOpenChange={onOpenChange}>
           <Dropdown.Trigger asChild>
             <button
               type="button"
@@ -88,7 +103,7 @@ export function ChatSessionActions({
           </Dropdown.Trigger>
           <Dropdown.Portal>
             <Dropdown.Content
-              className="thread-menu"
+              className="thread-menu session-actions-menu"
               align="end"
               sideOffset={3}
               collisionPadding={8}
@@ -105,6 +120,9 @@ export function ChatSessionActions({
               </Dropdown.Item>
               <Dropdown.Item onSelect={() => edit("rename")}>
                 <Pencil size={14} /> {i18n.t("chat:actions.rename")}
+              </Dropdown.Item>
+              <Dropdown.Item onSelect={onChangeWorkspace}>
+                <FolderInput size={14} /> {i18n.t("composer:changeWorkspace")}
               </Dropdown.Item>
               <Dropdown.Separator />
               <Dropdown.Item

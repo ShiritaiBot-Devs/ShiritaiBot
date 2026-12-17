@@ -198,7 +198,7 @@ export function Composer(props: ComposerProps) {
             disabled={Boolean(
               props.running || state.uploading || state.queue.items.length,
             )}
-            onChange={() => state.setAttachments([])}
+            data={state.workspace}
           />
           <ComposerMenu
             label={t("model")}

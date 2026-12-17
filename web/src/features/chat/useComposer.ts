@@ -61,6 +61,26 @@ export function useComposer({
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
+  const { data: workspace } = useQuery({
+    queryKey: ["chat-workspace", session],
+    queryFn: () => client.chatWorkspace(session),
+  });
+  // Uploads (including late responses and recovered drafts) belong to one directory.
+  useEffect(() => {
+    if (
+      !workspace ||
+      !attachments.some(
+        (file) => file.workspace && file.workspace !== workspace.path,
+      )
+    )
+      return;
+    setAttachments((files) =>
+      files.filter(
+        (file) => !file.workspace || file.workspace === workspace.path,
+      ),
+    );
+  }, [attachments, workspace]);
+
   const config = useQuery({
     queryKey: ["config"],
     queryFn: () => client.config(),
@@ -286,6 +306,7 @@ export function useComposer({
     setAttachments,
     pendingFiles,
     uploading,
+    workspace,
     queue,
     inputRef,
     model,

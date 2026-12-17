@@ -1083,6 +1083,7 @@ export interface ChatAttachmentRef {
 
 export interface ChatAttachment extends ChatAttachmentRef {
   size: number;
+  workspace?: string;
 }
 
 export interface QueuedChatMessage {

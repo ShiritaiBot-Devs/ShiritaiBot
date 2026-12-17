@@ -1019,6 +1019,14 @@ def create_app(
         path = await workspace_for(runtime.store, runtime.home, session)
         return {"path": str(path), "custom": path != session_dir(runtime.home, "workspaces", session)}
 
+    async def require_idle_workspace(session: str):
+        if (
+            runtime.runtime.busy(session)
+            or await runtime.store.queued_web_receipts(session)
+            or await runtime.store.with_status("subagent_run", ("queued", "running"), limit=1, scope=session)
+        ):
+            raise HTTPException(409, t("web.workspaceBusy"))
+
     @api.put("/api/web-chats/{session}/workspace", dependencies=protected)
     async def set_workspace(session: WebChatId, body: WebWorkspaceInput):
         if runtime.config.value.collaborative(Context(session, "owner", owner=True)):
@@ -1038,24 +1046,26 @@ def create_app(
             except OSError as exc:
                 raise HTTPException(422, t("web.workspaceUnavailable")) from exc
         async with runtime.runtime.submit_locks.setdefault(session, asyncio.Lock()):
-            if runtime.runtime.busy(session) or await runtime.store.queued_web_receipts(session):
-                raise HTTPException(409, t("web.chatBusy"))
             if value:
                 try:
                     if body.create:
+                        await require_idle_workspace(session)
                         await asyncio.to_thread(path.mkdir, parents=True, exist_ok=True)
                     path = await asyncio.to_thread(path.resolve, strict=True)
                     if not await asyncio.to_thread(path.is_dir):
                         raise HTTPException(422, t("web.workspaceUnavailable"))
                 except (OSError, RuntimeError) as exc:
                     raise HTTPException(422, t("web.workspaceUnavailable")) from exc
-            # A composer can select a workspace before its first message.
-            if await runtime.store.query("SELECT 1 FROM web_chat WHERE id=? AND deleted=1", (session,)):
-                await runtime.store.update_web_chat(session, None, None)
-            if value:
-                await runtime.store.put("web_workspace", session, {"path": str(path)}, session)
-            else:
-                await runtime.store.delete("web_workspace", session)
+            # A subagent can be resumed by another session or wake its parent goal.
+            async with runtime.subagents.enqueue_lock, runtime.runtime.goals.lock(session):
+                await require_idle_workspace(session)
+                # A composer can select a workspace before its first message.
+                if await runtime.store.query("SELECT 1 FROM web_chat WHERE id=? AND deleted=1", (session,)):
+                    await runtime.store.update_web_chat(session, None, None)
+                if value:
+                    await runtime.store.put("web_workspace", session, {"path": str(path)}, session)
+                else:
+                    await runtime.store.delete("web_workspace", session)
         return await get_workspace(session)
 
     @api.post("/api/web-chats/{session}/attachments", dependencies=protected)

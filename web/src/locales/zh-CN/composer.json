@@ -32,7 +32,12 @@
     "cacheHint": "上一个请求的输入 token 中，由提供商缓存直接返回的比例。"
   },
   "workspace": "工作目录",
-  "changeWorkspace": "切换工作区",
+  "changeWorkspace": "更改工作区",
+  "otherWorkspace": "其他目录…",
+  "browseWorkspace": "选择文件夹",
+  "workspaceEffect": "后续任务将在新目录运行。会话历史保留，已有文件留在原目录，待发附件需重新添加。",
+  "workspaceBusy": "请等本会话的任务、排队消息和子代理结束后再更改工作区。",
+  "workspaceChanged": "「{title}」已更改工作区。历史已保留，文件仍在原目录。",
   "defaultWorkspace": "默认工作区",
   "serverWorkspace": "服务器上的绝对路径",
   "workspaceMissing": "该路径不存在",

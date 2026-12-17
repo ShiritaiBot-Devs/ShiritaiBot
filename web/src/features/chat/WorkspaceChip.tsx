@@ -1,62 +1,46 @@
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ChatWorkspaceInfo } from "../../api/types";
 import { FolderOpen, RotateCcw } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { desktop } from "../../components/DesktopTitleBar";
 import type { PageProps } from "../../pages/common";
 import { ActionDialog } from "../../ui/workspace";
 import { ComposerMenu } from "./ComposerMenu";
+import { useWorkspaceChange } from "./chatWorkspace";
 
 export function WorkspaceChip({
   client,
   act,
   session,
   disabled,
-  onChange,
+  data,
 }: PageProps & {
   session: string;
   disabled: boolean;
-  onChange: () => void;
+  data?: ChatWorkspaceInfo;
 }) {
   const { t } = useTranslation(["composer", "common"]);
-  const cache = useQueryClient();
-  const key = ["chat-workspace", session];
-  const { data } = useQuery({
-    queryKey: key,
-    queryFn: () => client.chatWorkspace(session),
-  });
+  const { mutateAsync, isPending: saving } = useWorkspaceChange(client);
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
   const [suggestions, setSuggestions] = useState<string[] | null>(null);
-  const [saving, setSaving] = useState(false);
-  const changing = useRef(false);
   const display = data?.custom
     ? data.path.split(/[\\/]/).filter(Boolean).at(-1) || data.path
     : t("defaultWorkspace");
 
   async function save(value: string, create = false) {
-    if (changing.current) return;
-    changing.current = true;
-    setSaving(true);
-    try {
-      await act(async () => {
-        const result = await client.setChatWorkspace(session, value, create);
-        if ("missing" in result) {
-          setPath(result.path);
-          setSuggestions(result.suggestions);
-          setOpen(true);
-        } else {
-          if (result.path !== data?.path) onChange();
-          cache.setQueryData(key, result);
-          setOpen(false);
-          await cache.invalidateQueries({ queryKey: ["web-chats"] });
-        }
-      }, "");
-    } finally {
-      changing.current = false;
-      setSaving(false);
-    }
+    if (saving) return;
+    await act(async () => {
+      const result = await mutateAsync({ session, path: value, create });
+      if ("missing" in result) {
+        setPath(result.path);
+        setSuggestions(result.suggestions);
+        setOpen(true);
+      } else {
+        setOpen(false);
+      }
+    }, "");
   }
 
   async function choose() {
@@ -92,7 +76,7 @@ export function WorkspaceChip({
         closeLabel={t("common:close")}
         open={open}
         onOpenChange={(value) => {
-          if (!changing.current) setOpen(value);
+          if (!saving) setOpen(value);
         }}
       >
         <form

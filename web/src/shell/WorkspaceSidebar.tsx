@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
@@ -16,6 +16,8 @@ import {
 } from "../lib/sessions";
 import type { useThreadDirectory } from "../features/chat/threadDirectory";
 import { ChatSessionActions } from "../components/ChatSessionActions";
+import { WorkspaceMoveDialog } from "../components/WorkspaceMoveDialog";
+import { useNotice } from "../hooks/useNotice";
 import { SessionGroupRows } from "../components/SessionGroupRows";
 import { BrandWordmark } from "../components/BrandWordmark";
 import { Collapse } from "../ui/Collapse";
@@ -53,7 +55,39 @@ export function WorkspaceSidebar({
   dirty: ReadonlySet<string>;
   pending: number;
 }) {
-  const { t } = useTranslation(["chat", "shell", "common"]);
+  const { t } = useTranslation(["chat", "shell", "common", "composer"]);
+  const { succeed, fail } = useNotice();
+  const threads = useRef<HTMLElement>(null);
+  const [menu, setMenu] = useState<string | null>(null);
+  const [editing, setEditing] = useState<SessionItem | null>(null);
+  const [dragging, setDragging] = useState<SessionItem | null>(null);
+  const { workspaceChange } = directory;
+  async function move(item: SessionItem, path: string) {
+    if (workspaceChange.isPending) return;
+    if (directory.running.has(item.id))
+      throw new Error(t("composer:workspaceBusy"));
+    const result = await workspaceChange.mutateAsync({
+      session: item.id,
+      path,
+    });
+    if ("missing" in result) throw new Error(t("composer:workspaceMissing"));
+    succeed(t("composer:workspaceChanged", { title: item.title }));
+  }
+  function closeWorkspace() {
+    if (!editing) return;
+    setEditing(null);
+    requestAnimationFrame(() => {
+      const row = threads.current?.querySelector<HTMLElement>(
+        `[data-session="${CSS.escape(editing.id)}"]`,
+      );
+      const target = row?.closest(".session-folder-rows[hidden]")
+        ? row
+            .closest(".session-folder")
+            ?.querySelector<HTMLButtonElement>(".session-folder-toggle")
+        : row?.querySelector<HTMLButtonElement>(".chat-more");
+      target?.focus();
+    });
+  }
   const FooterIcon = route.settings ? ArrowLeft : Settings;
   const footerLabel = t(
     route.settings ? "shell:workspace.back" : "shell:pages.settings.label",
@@ -121,6 +155,7 @@ export function WorkspaceSidebar({
       )}
       {!route.settings && (
         <nav
+          ref={threads}
           className="work-scroll-area studio-threads"
           aria-label={t("sidebar.list")}
         >
@@ -150,15 +185,50 @@ export function WorkspaceSidebar({
                   <small>{group.items.length}</small>
                 </button>
                 <Collapse open={!folded}>
-                  <SessionGroupRows group={group}>
+                  <SessionGroupRows
+                    group={group}
+                    drop={{
+                      dragging,
+                      onMove: (item, path) => {
+                        setDragging(null);
+                        void move(item, path).catch((error) =>
+                          fail(
+                            error instanceof Error
+                              ? error.message
+                              : String(error),
+                          ),
+                        );
+                      },
+                    }}
+                  >
                     {(item) => (
                       <div
                         className="studio-thread"
                         key={item.id}
+                        data-session={item.id}
                         data-current={route.session === item.id}
+                        onContextMenu={(event) => {
+                          if (!item.id.startsWith("web:")) return;
+                          event.preventDefault();
+                          setMenu(item.id);
+                        }}
                       >
                         <button
                           title={item.title}
+                          draggable={
+                            item.id.startsWith("web:") &&
+                            !directory.running.has(item.id) &&
+                            !workspaceChange.isPending
+                          }
+                          onDragStart={(event) => {
+                            event.dataTransfer.effectAllowed = "move";
+                            event.dataTransfer.setData(
+                              "application/x-shiritaibot-session",
+                              item.id,
+                            );
+                            setDragging(item);
+                          }}
+                          onDragEnd={() => setDragging(null)}
                           aria-current={
                             route.session === item.id ? "page" : undefined
                           }
@@ -192,6 +262,11 @@ export function WorkspaceSidebar({
                         {item.id.startsWith("web:") && (
                           <ChatSessionActions
                             item={item}
+                            open={menu === item.id}
+                            onOpenChange={(open) =>
+                              setMenu(open ? item.id : null)
+                            }
+                            onChangeWorkspace={() => setEditing(item)}
                             onDelete={onDelete}
                             onUpdate={directory.update}
                           />
@@ -221,6 +296,16 @@ export function WorkspaceSidebar({
             </details>
           )}
         </nav>
+      )}
+      {editing && (
+        <WorkspaceMoveDialog
+          item={editing}
+          chats={directory.chats.data ?? []}
+          busy={directory.running.has(editing.id)}
+          saving={workspaceChange.isPending}
+          onMove={(path) => move(editing, path)}
+          onClose={closeWorkspace}
+        />
       )}
       <button
         type="button"
