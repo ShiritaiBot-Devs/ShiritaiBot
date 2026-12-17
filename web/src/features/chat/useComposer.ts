@@ -24,7 +24,7 @@ import {
   type Preset,
   type SendMode,
 } from "../../lib/composer";
-import { matchPreset } from "../../lib/permissions";
+import { policyPreset } from "../../lib/permissions";
 import i18n from "../../i18n";
 
 export interface ComposerProps {
@@ -125,7 +125,7 @@ export function useComposer({
     ? modelNameById(config.data?.models ?? [], model)
     : i18n.t("composer:model");
   const serverPreset = tools.data?.policy?.risks
-    ? matchPreset(tools.data.policy.risks)
+    ? policyPreset(tools.data.policy)
     : "balanced";
   const currentPreset = draftPreset ?? serverPreset;
   const presetLabel =

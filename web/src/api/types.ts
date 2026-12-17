@@ -729,11 +729,11 @@ export interface UserCapability {
 export interface UserPreferences {
   preferred_channel: string;
   grants: Record<string, boolean>;
-  autonomy: Partial<ToolPolicy>;
 }
 
 export interface DirectUser extends UserPreferences {
   id: string;
+  readonly autonomy: Partial<ToolPolicy>;
   pointers: UserPointer[];
   display_name: string;
   tier: DirectUserTier | "owner";
@@ -1101,6 +1101,7 @@ export interface SessionComposerInfo {
     mode: "agent" | "chat";
     routes: Record<string, string[]>;
     risks: RiskPolicy;
+    preset?: PermissionPreset | "custom";
   } | null;
 }
 

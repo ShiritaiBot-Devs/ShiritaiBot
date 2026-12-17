@@ -62,16 +62,20 @@ def resume_context(ctx: Context, row: dict) -> Context:
 def require_run(ctx: Context, row: dict | None) -> dict:
     if not row or (row.get("scope") != ctx.session and not ctx.owner):
         raise PublicError("subagent.taskMissing")
-    if not ctx.access.private and (row.get("kind") != "shiritaibot"
-            or row.get("origin", {}).get("user_id") != ctx.user_id
-            or row.get("origin", {}).get("memory_profile") != ctx.memory_profile):
-        raise PublicError("subagent.taskMissing")
+    if not ctx.access.private:
+        origin = row.get("origin", {})
+        if (
+            not ctx.user_id or row["scope"] != ctx.session
+            or origin.get("user_id") != ctx.user_id or origin.get("memory_profile") != ctx.memory_profile
+            or (row.get("kind") != "shiritaibot" and not ctx.access.granted("subagent_cli"))
+        ):
+            raise PublicError("subagent.taskMissing")
     return row
 
 
 def require_cli(ctx: Context) -> None:
-    if not ctx.access.private:
-        raise PublicError("commands.ownerPrivateOnly")
+    if not ctx.access.granted("subagent_cli"):
+        raise PublicError("approvals.policyDenied")
 
 
 def require_dynamic(ctx: Context, settings, model: str) -> None:

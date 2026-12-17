@@ -502,10 +502,10 @@ class SubagentManager:
             "workspace": str(workspace),
             "task": prompt[:16000],
             "round": 0,
+            "origin": self._origin_snapshot(ctx),
         }
         if config.kind == "shiritaibot":
             body["native_session_id"] = key
-            body["origin"] = self._origin_snapshot(ctx)
         row = await self._enqueue(ctx, key, body, config, workspace, prompt)
         log.log(Text("subagent.log.queued", instance=instance, kind=config.kind, brief=brief(prompt, 80)), key[:8])
         return row
@@ -587,6 +587,7 @@ class SubagentManager:
         if config.kind == "shiritaibot":
             origin = delegation.resume_context(ctx, row)
         else:
+            delegation.require_cli(ctx)
             origin = ctx if row["scope"] == ctx.session else Context(
                 row["scope"], ctx.actor, ctx.mode, ctx.owner, ctx.group
             )
@@ -624,6 +625,8 @@ class SubagentManager:
                         status="needs_input" if question else "completed", result=clip(summary)
                     )
                 else:
+                    if ctx.user_id and ctx.channel_ref and not await self.store.dm.identity_valid(ctx):
+                        raise PublicError("approvals.bindingChanged")
                     delegation.require_cli(ctx)
                     question = await self.run_cli(row, config, workspace, prompt, resume)
                 if row["status"] == "needs_input" and question:

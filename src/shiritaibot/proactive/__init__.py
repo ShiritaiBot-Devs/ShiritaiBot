@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from pydantic import Field, model_validator
 
 from shiritaibot.api.event import ProactiveOutcome
+from shiritaibot.auth.team import group_actor_context
 from shiritaibot.config import MAIN_SESSION
 from shiritaibot.core import (
     Context,
@@ -352,23 +353,25 @@ class ProactiveEngine:
         item = await self.store.get(source, routine_id) if isinstance(routine_id, str) else None
         return (item["scope"], item.get("actor", "")) if item else ("", "")
 
-    async def routine_context(self, session: str, actor: str, key: str) -> Context | None:
+    async def routine_context(self, session: str, actor: str, key: str, *, creator: str = "") -> Context | None:
         cfg = self.config.value
         if not MAIN_SESSION.fullmatch(session):
             return None
+        if session.startswith("group:"):
+            ctx = await group_actor_context(self.store, session, actor)
+            if ctx is None or (creator and ctx.user_id != creator) or not cfg.adapter_context_valid(ctx):
+                return None
+            return replace(ctx, routine_event=key)
         thread = await self.store.dm.session(session) if session.startswith(("private:", "sess:")) else {}
         if thread and (thread["tier"] == "blocked" or thread["bound_user"] != thread["user_id"]):
             return None
+        if creator and thread.get("user_id") != creator:
+            return None
         channel = thread.get("channel_ref", session)
-        group = channel.startswith("group:")
         owner = thread.get("user_id") == "owner" or cfg.is_owner_session(channel)
-        if group and not actor:
-            saved = await self.store.get("session", session) or {}
-            actor = saved.get("actor", "")
-        elif not group:
-            actor = "owner" if session.startswith("web:") else channel.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
+        actor = "owner" if session.startswith("web:") else channel.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
         ctx = Context(
-            session, actor, "agent", owner, group, routine_event=key,
+            session, actor, "agent", owner, routine_event=key,
             actor_name=thread.get("nickname_cache", ""), channel_ref=thread.get("channel_ref", ""),
             user_id=thread.get("user_id", ""), user_tier=thread.get("tier", ""),
             user_grants=thread.get("grants", {}), user_autonomy=thread.get("autonomy", {}),
@@ -649,10 +652,20 @@ class ProactiveEngine:
                     return None
             session, actor = await self.routine_origin(row)
             if session != "owner":
-                return await self.routine_context(session, actor, key)
+                creator = event["payload"].get("creator_id", "")
+                if session.startswith("group:") and not actor and not creator and event["kind"] == "routine.reminder":
+                    # Legacy reminders can still be delivered without borrowing a recent sender's access.
+                    ctx = Context(session, "", group=True, routine_event=key, allowed_tools=())
+                    return ctx if MAIN_SESSION.fullmatch(session) and self.config.value.adapter_context_valid(ctx) else None
+                return await self.routine_context(session, actor, key, creator=creator)
         if delegated(event) and (target := await self.subagent_target(event)):
-            if ctx := await self.routine_context(target, "", key):
-                return ctx
+            run = await self.store.get("subagent_run", event["payload"].get("run_id", ""))
+            if run and run["scope"] != target:
+                return None
+            origin = (run or {}).get("origin", {})
+            return await self.routine_context(
+                target, origin.get("actor", ""), key, creator=origin.get("user_id", ""),
+            )
         return Context(PREPARE_SESSION + key, "owner", "agent", True, background=True)
 
     async def subagent_target(self, event: dict) -> str:

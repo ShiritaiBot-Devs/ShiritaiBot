@@ -282,12 +282,12 @@ class Permissions:
     def session_policy(self, ctx: Context) -> SessionPolicy:
         return self.resolve_session_policy(ctx)[0]
 
-    def resolve_session_policy(self, ctx: Context) -> tuple[SessionPolicy, str]:
+    def resolve_session_policy(self, ctx: Context, *, inherited: bool = False) -> tuple[SessionPolicy, str]:
         policy = self.config.value.policy
         ctx = replace(ctx, role_grants=self.config.value.grants_for_role(ctx.user_tier))
-        if override := self.dm_policies.get(ctx.session) or policy.sessions.get(ctx.session):
+        if not inherited and (override := self.dm_policies.get(ctx.session) or policy.sessions.get(ctx.session)):
             result, source = override, "session"
-        elif channel := policy.sessions.get(ctx.channel):
+        elif (not inherited or ctx.channel != ctx.session) and (channel := policy.sessions.get(ctx.channel)):
             result, source = channel, "channel"
         elif not ctx.group and (tier_policy := self.config.value.tier_for(ctx.user_tier).policy):
             result, source = tier_policy, "tier"
@@ -301,7 +301,7 @@ class Permissions:
         if team and source.endswith("_default"):
             result = result.model_copy(update={"mode": "agent"})
         # User preferences affect approval only. Mode and isolation belong to the session.
-        if ctx.user_autonomy:
+        if ctx.user_autonomy and ctx.access.approval_scope != "session":
             preferences = ToolPolicy.model_validate(ctx.user_autonomy)
             result = result.model_copy(update={
                 key: getattr(preferences, key) for key in preferences.model_fields_set
@@ -339,18 +339,37 @@ class Permissions:
     def context(self, ctx: Context) -> Context:
         return self._context_for(ctx, self.tool_policy(ctx))
 
+    async def set_execution(self, ctx: Context, update) -> SessionPolicy:
+        """Write only the caller's execution policy, never grants or session boundaries."""
+        if ctx.access.approval_scope != "session":
+            return await self.set_autonomy(ctx, update)
+
+        def apply(current: SessionPolicy):
+            selected = update(current)
+            if selected is None:
+                default, _ = self.resolve_session_policy(ctx, inherited=True)
+                if all(getattr(current, k) == getattr(default, k) for k in ("mode", "shell_workspace_isolation", "collaboration")):
+                    return None
+                selected = default
+            return current.model_copy(update={k: getattr(selected, k) for k in ToolPolicy.model_fields})
+
+        return await self.set_session(ctx, apply)
+
     async def set_autonomy(self, ctx: Context, update) -> SessionPolicy:
-        if not ctx.user_id or ctx.owner or ctx.group or not ctx.channel_ref or not await self.context_valid(ctx):
+        scope = ctx.access.approval_scope
+        if scope not in {"user", "group_user"} or not await self.context_valid(ctx):
             raise PublicError("approvals.bindingChanged")
         updated = update(self.session_policy(ctx))
-        data = updated.model_dump(include=set(ToolPolicy.model_fields)) if updated else {}
-        if not await self.store.execute(
+        data = updated.model_dump(include=set(ToolPolicy.model_fields)) if updated else None
+        if scope == "group_user":
+            data = await self.store.dm.set_group_autonomy(ctx, data)
+        elif not await self.store.execute(
             "UPDATE users SET autonomy=?,updated=? WHERE id=? AND tier<>'blocked' "
             "AND EXISTS(SELECT 1 FROM user_identities WHERE user_id=users.id AND channel_ref=?)",
-            (json.dumps(data), int(time.time()), ctx.user_id, ctx.channel),
+            (json.dumps(data or {}), int(time.time()), ctx.user_id, ctx.channel),
         ):
             raise PublicError("approvals.bindingChanged")
-        return self.session_policy(replace(ctx, user_autonomy=data))
+        return self.session_policy(replace(ctx, user_autonomy=data or {}))
 
     async def _delete_dm_policy(self, session: str) -> None:
         await self.store.execute("DELETE FROM dm_policy_overrides WHERE session=?", (session,))
@@ -409,16 +428,8 @@ class Permissions:
 
     @staticmethod
     def visibility_for(tool: Tool) -> Visibility:
-        declared = tool.visibility
-        if declared == "any" and tool.service is not None:
-            declared = tool.service.visibility
-        if not tool.multi_user and declared in {"any", "owner_any"}:
-            return "owner_private"
-        return declared
-
-    @staticmethod
-    def visibility_ok(ctx: Context, visibility: Visibility) -> bool:
-        return ctx.access.visible(visibility)
+        from shiritaibot.auth.access import SessionAccess
+        return SessionAccess.visibility_for(tool)
 
     @staticmethod
     def category_override(profile: ToolPolicy, category: str) -> tuple[str, str] | None:
@@ -579,12 +590,10 @@ class Permissions:
             )
 
         # L1 applies to every approval preset, including full_access.
-        if not ctx.access.granted(tool.name, tool.category):
+        if not ctx.access.tool_granted(tool):
             return PermissionTrace("deny", "capability", effective_risk=tool.risk, reason="capability_denied")
         isolation = ctx.collaborative or isinstance(profile, SessionPolicy) and profile.shell_workspace_isolation
-        if self._command(tool) and not ctx.owner and (
-            (ctx.group or ctx.background) and not ctx.collaborative or not isolation
-        ):
+        if self._command(tool) and not ctx.owner and not isolation:
             return PermissionTrace("deny", "visibility", effective_risk=tool.risk, reason="unavailable")
         policy = self.config.value.policy
         if not ctx.background and ctx.mode != "agent" and not tool.chat:
@@ -594,14 +603,6 @@ class Permissions:
         if (ctx.background or ctx.routine_event) and tool.interactive:
             return PermissionTrace(
                 "deny", "interactive", effective_risk=tool.risk, reason="background_interactive"
-            )
-        visibility = self.visibility_for(tool)
-        if not self.visibility_ok(ctx, visibility):
-            return PermissionTrace(
-                "deny",
-                "visibility",
-                effective_risk=tool.risk,
-                reason=f"visibility:{visibility}",
             )
         if unavailable():
             return PermissionTrace(
@@ -891,7 +892,7 @@ class Permissions:
         history: ReviewHistory | None = None,
     ) -> Context:
         """工具实际执行的唯一授权入口。等待期间策略可能变化，返回刷新后的上下文。"""
-        await self._validate_origin(ctx)
+        ctx = await self._live_origin(ctx)
         result = self._evaluate(ctx, tool, args, dispatch=True)
         result.ensure_permitted()
         if tool.service and tool.service.preflight:
@@ -904,8 +905,8 @@ class Permissions:
                 raise PublicError("watch.grantInvalid")
         elif not result.delegated and result.trace.decision != "allow":
             await self._review(tool, args, result, history)
-            await self._validate_origin(result.context)
-            refreshed = self._evaluate(result.context, tool, args, dispatch=True)
+            current = await self._live_origin(result.context)
+            refreshed = self._evaluate(current, tool, args, dispatch=True)
             refreshed.ensure_permitted()
             return refreshed.context
         return result.context
@@ -918,13 +919,19 @@ class Permissions:
             return await self.store.dm.identity_valid(ctx)
         return True
 
-    async def _validate_origin(self, ctx: Context) -> None:
+    async def _live_origin(self, ctx: Context) -> Context:
+        # A permanent grant can change the caller's approval preference mid-turn.
+        if ctx.access.approval_scope == "group_user":
+            if ctx.turn and ctx.collaborative != self._collaborative(ctx):
+                raise PublicError("approvals.bindingChanged")
+            return await self.store.dm.refresh_group_autonomy(ctx)
         if not await self.context_valid(ctx):
             raise PublicError("approvals.bindingChanged")
+        return ctx
 
     async def check(self, ctx: Context, tool: Tool, args: dict) -> None:
         """斜杠命令、Watch 等直接校验目标时，始终由本次调用完成审批。"""
-        await self._validate_origin(ctx)
+        ctx = await self._live_origin(ctx)
         result = self._evaluate(ctx, tool, args)
         result.ensure_permitted()
         if tool.service and tool.service.preflight:
@@ -1229,7 +1236,7 @@ class Permissions:
     def _pending_matches_grant(
         self, row: dict, ctx: Context, tool_name: str, action_prefix: str,
     ) -> bool:
-        if row.get("status") != "pending" or row.get("tool") != tool_name:
+        if row.get("boundary") == "workspace" or row.get("status") != "pending" or row.get("tool") != tool_name:
             return False
         if row.get("require_manual_approval") or row.get("sensitive_guard"):
             return False
@@ -1298,6 +1305,7 @@ class Permissions:
         reason: str,
         *,
         menu_target: str | None = None,
+        origin: Context | None = None,
         action_prefix: str = "",
         label: str = "",
     ) -> str:
@@ -1306,7 +1314,9 @@ class Permissions:
             approver = Context(menu_target, owner_id, "agent", owner=True)
         else:
             approver = Context("web:owner", "owner", "agent", owner=True)
-        ctx = await self.stored_target_context(session)
+        ctx = origin or await self.stored_target_context(session)
+        if ctx.session != session or (ctx.group and (not ctx.owner or ctx.access.approval_scope != "group_user")):
+            raise PublicError("approvals.policyDenied")
         rule_id = self._rule_id_for(tool, action_prefix) if action_prefix else ""
         display = label or action_prefix or tool
 
@@ -1344,13 +1354,17 @@ class Permissions:
                 updated.tools[tool] = "allow"
             return updated
 
-        await self.set_session(ctx, grant, approver=approver)
+        if ctx.group:
+            await self.set_execution(await self._live_origin(ctx), grant)
+        else:
+            await self.set_session(ctx, grant, approver=approver)
         grant_key = rule_id or tool
         await self.store.put(
             "approval_grant",
             f"{session}|{grant_key}",
             {
                 "tool": tool,
+                **({"actor": ctx.actor, "user_id": ctx.user_id} if ctx.group else {}),
                 **({"rule_id": rule_id, "action_prefix": action_prefix} if action_prefix else {}),
                 **({"label": label} if label else {}),
                 "risk": risk,
@@ -1398,7 +1412,7 @@ class Permissions:
         probe_tool = self.tool_lookup(tool_name) if self.tool_lookup else None
         if probe_tool is None:
             raise PublicError("approvals.policyDenied")
-        scope_ctx = await self.stored_target_context(scope)
+        scope_ctx = self._pending_review[key][0]
         assessment = self.assess_call(scope_ctx, probe_tool, args)
         if assessment.sensitive_guard or (
             self._command(probe_tool) and command_touches_sensitive(str(args.get("command", "")))
@@ -1434,6 +1448,7 @@ class Permissions:
                 tool_name,
                 str(row.get("risk") or probe_tool.risk),
                 str(row.get("reason") or ""),
+                origin=scope_ctx,
                 menu_target=None,
                 action_prefix=prefix,
                 label=label,
@@ -1443,6 +1458,15 @@ class Permissions:
             await self.resolve(key, True, approver=approver)
         return msg
 
+    async def _grant_origin(self, row: dict) -> Context:
+        if not row.get("actor"):
+            return await self.stored_target_context(row["scope"])
+        from shiritaibot.adapters.dm import thread_context
+        user = await self.store.dm.group_identity(row["scope"], row["actor"])
+        if not user or user["user_id"] != row["user_id"]:
+            raise PublicError("approvals.bindingChanged")
+        return self.context(thread_context(Context(row["scope"], row["actor"], group=True), user))
+
     async def grant_rows(self, approver: Context) -> list[dict]:
         scope = approver.session if not self.caps(approver.session).cross_session_review else None
         rule_ids_by_scope: dict[str, set[str]] = {}
@@ -1450,6 +1474,18 @@ class Permissions:
         for row in await self.store.list("approval_grant", scope=scope):
             row_scope = row["scope"]
             if not self.can_review(row_scope, approver):
+                continue
+            if row.get("actor"):
+                try:
+                    policy = self.session_policy(await self._grant_origin(row))
+                except PublicError:
+                    continue
+                if row.get("rule_id"):
+                    if not any(r.id == row["rule_id"] for r in policy.rules):
+                        continue
+                elif policy.tools.get(row["tool"]) != "allow":
+                    continue
+                rows.append(row)
                 continue
             rule_id = str(row.get("rule_id") or "")
             if rule_id:
@@ -1488,7 +1524,7 @@ class Permissions:
                     break
         if row is None:
             raise PublicError("approvals.noGrant", target=target, tool=tool)
-        target_ctx = ctx if target == ctx.session else await self.stored_target_context(target)
+        target_ctx = ctx if target == ctx.session else await self._grant_origin(row)
         rule_id = str(row.get("rule_id") or "")
         action_prefix = str(row.get("action_prefix") or "")
         tool_name = str(row.get("tool") or tool)
@@ -1503,10 +1539,13 @@ class Permissions:
             return updated
 
         policy_now = self.session_policy(target_ctx)
-        if rule_id and any(r.id == rule_id for r in policy_now.rules):
-            await self.set_session(target_ctx, revoke, approver=ctx)
-        elif not rule_id and policy_now.tools.get(tool_name) == "allow":
-            await self.set_session(target_ctx, revoke, approver=ctx)
+        if (rule_id and any(r.id == rule_id for r in policy_now.rules)) or (
+            not rule_id and policy_now.tools.get(tool_name) == "allow"
+        ):
+            if row.get("actor"):
+                await self.set_execution(target_ctx, revoke)
+            else:
+                await self.set_session(target_ctx, revoke, approver=ctx)
         await self.store.delete("approval_grant", f"{target}|{grant_key}")
         if not action_prefix:
             self.quick.pop((target, tool_name), None)
@@ -1655,7 +1694,7 @@ class Permissions:
             raise PublicError("approvals.notFound")
         origin, boundary = self._pending_review.get(key, (None, "system"))
         if origin:
-            await self._validate_origin(origin)
+            await self._live_origin(origin)
         if boundary == "workspace":
             if not approver or approver.channel != row["channel_ref"]:
                 raise PublicError("approvals.notFound")

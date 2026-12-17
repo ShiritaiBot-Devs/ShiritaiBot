@@ -73,6 +73,9 @@
   "subagent_send": {
     "description": "Send a reply or further instructions to a stopped subagent task, continuing it in its native session and working directory. Use it to answer the question of a status=needs_input task (for example when the owner answers the subagent's question), or to have a finished task keep improving. id is the subagent run ID (see subagent_list); write the full answer or new instructions in message. It continues asynchronously and the result is passed on automatically; don't wait or poll."
   },
+  "subagent_cli": {
+    "description": "Allow external CLI subagent instances. The corresponding subagent tools must also be enabled."
+  },
   "subagent_start": {
     "description": "Start a configured instance by ID from subagent_instances. Give it the full task in prompt and end this turn once it starts. Results arrive automatically."
   },

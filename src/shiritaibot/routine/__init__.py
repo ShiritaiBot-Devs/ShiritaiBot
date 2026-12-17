@@ -90,6 +90,8 @@ class RoutineManager:
             raise PublicError("tools.team.unavailable")
         if actor and session.startswith("group:"):
             body["actor"] = actor
+            if user_id:
+                body["creator_id"] = user_id
         async with self.lock:
             if user_id and max_items:
                 items = await self.store.dm.user_routines(user_id, ("open", "scheduled"))
@@ -235,6 +237,8 @@ class RoutineManager:
                 event.payload["team_target"] = row.get("target") or session
                 event.payload["team_creator"] = row["creator_id"]
             event.payload["team_routine"] = True
+        if session.startswith("group:") and row.get("creator_id"):
+            event.payload["creator_id"] = row["creator_id"]
         await self.emit(event, routine_session=session, routine_actor=row.get("actor", ""))
         await self.store.put("routine", key, {**row, **changes}, row["scope"])
         log.log(

@@ -4,6 +4,7 @@ import asyncio
 import base64
 import re
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -12,7 +13,7 @@ from shiritaibot.agent.help_menu import HelpSection, render_help_menu
 from shiritaibot.auth import commands as command_policy
 from shiritaibot.auth.commands import DM_COMMANDS, can_manage_dm
 from shiritaibot.auth.menu import RISK_LABELS
-from shiritaibot.config import SessionPolicy, Settings
+from shiritaibot.config import SessionPolicy, Settings, ToolPolicy
 from shiritaibot.core import PublicError, uid
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
@@ -48,6 +49,7 @@ COMMANDS = {
     "goal": "commands.goal.description",
     "tools": "commands.tools.description",
     "permissions": "commands.permissions.description",
+    "access": "commands.access.description",
     "mode": "commands.mode.description",
     "tasks": "commands.tasks.description",
     "memory": "commands.memory.description",
@@ -57,12 +59,12 @@ COMMANDS = {
 }
 
 
-ALIASES = {"cancel": "stop", "reset": "clear", "s": "sessions", "sw": "switch"}
+ALIASES = {"cancel": "stop", "reset": "clear", "s": "sessions", "sw": "switch", "permission": "permissions"}
 BUILTIN_COMMANDS = frozenset({*COMMANDS, *ALIASES})
 COMMAND_GROUPS = {
     "builtin:session": ("commands.sections.session", ("help", "id", "link", "status", "usage", "context", "compact", "new", "sessions", "switch", "rename", "clear", "archive", "delete", "stop", "mode", "lang", "goal")),
     "builtin:models": ("commands.sections.models", ("models", "model", "personas", "persona")),
-    "builtin:tools": ("commands.sections.tools", ("tools", "permissions", "approve", "deny", "grants")),
+    "builtin:tools": ("commands.sections.tools", ("tools", "permissions", "access", "approve", "deny", "grants")),
     "builtin:memory": ("commands.sections.memory", ("memory", "tasks")),
 }
 log = get_logger("commands.log.source")
@@ -135,17 +137,17 @@ def help_sections(runtime, ctx) -> list[HelpSection]:
 
 
 def permission_usage(ctx, name: str) -> str:
-    private = ctx.access.private and not ctx.background
-    if name == "tools" and not private:
-        return t("commands.help.listTools")
+    scope = ctx.access.approval_scope
     lines = [t("commands.permissions.view", command=name)]
-    if private or (not ctx.owner and can_manage_dm(ctx) and ctx.channel_ref):
-        if not private:
+    if scope:
+        if scope == "group_user":
+            lines.append(t("commands.permissions.groupPersonal"))
+        elif scope == "user":
             lines.append(t("commands.permissions.personal"))
+        else:
+            lines.append(t("commands.permissions.session"))
         lines.append(t("commands.permissions.edit", command=name))
         lines.append(t("commands.permissions.fullAccess", command=name))
-        if private:
-            lines.append(t("commands.permissions.owner", command=name))
     else:
         lines.append(t("commands.permissions.readOnly"))
     return "\n".join(lines)
@@ -281,6 +283,8 @@ async def command(runtime, ctx, text):
                 raise PublicError("identity.unavailable")
         elif name == "id":
             answer = identity_text(ctx.actor, ctx.channel) + "\n" + collaboration_text(ctx, cfg)
+        elif name == "access":
+            answer = await command_policy.manage_access(runtime, ctx, argument)
         elif name == "usage":
             if not ctx.user_id or ctx.group:
                 answer = t("commands.usage.unavailable")
@@ -451,7 +455,7 @@ async def command(runtime, ctx, text):
                 if argument:
                     answer += "\n" + t("commands.lang.saved")
                 answer += "\n" + t("commands.lang.usage", options=options)
-        elif name == "tools" and not private:
+        elif name == "tools" and not private and not argument:
             registry = runtime.registry
             visible = [
                 f"{tool.name} · {t(tool.description)}"
@@ -462,11 +466,10 @@ async def command(runtime, ctx, text):
         elif name in {"tools", "permissions", "mode"}:
             permissions = runtime.registry.permissions
             profile = permissions.session_policy(ctx).model_copy(deep=True)
-            save_policy = permissions.set_session if private else permissions.set_autonomy
+            scope = ctx.access.approval_scope
             grouped: dict[str, list] = {}
             for tool in sorted(runtime.registry.tools.values(), key=lambda item: item.name):
-                if private or (ctx.access.granted(tool.name, tool.category)
-                               and permissions.visibility_ok(ctx, permissions.visibility_for(tool))):
+                if ctx.access.tool_granted(tool):
                     grouped.setdefault(tool.category or "core", []).append(tool)
             known_categories = set(grouped) | set(profile.categories)
             expand_category = ""
@@ -485,10 +488,12 @@ async def command(runtime, ctx, text):
                     else:
                         raise PublicError("commands.tools.unknownGroup", category=target_cat, command=name)
                 else:
-                    if not private and (ctx.group or args[0] == "mode"):
-                        raise PublicError("commands.ownerPrivateOnly")
+                    if not scope:
+                        raise PublicError("commands.permissions.readOnly")
+                    if args[0] == "mode" and name != "mode":
+                        raise PublicError("commands.help.syntax.mode")
                     if args == ["reset"]:
-                        profile = await save_policy(ctx, lambda _: None)
+                        profile = await permissions.set_execution(ctx, lambda _: None)
                         mutated = True
                     else:
                         usage = permission_usage(ctx, name) if name != "mode" else t("commands.help.syntax.mode")
@@ -553,8 +558,11 @@ async def command(runtime, ctx, text):
                                 raise PublicError(usage)
                             return SessionPolicy.model_validate(data)
 
-                        profile = await save_policy(ctx, update)
+                        save = permissions.set_session if name == "mode" else permissions.set_execution
+                        profile = await save(ctx, update)
                         mutated = True
+            if mutated and scope in {"user", "group_user"}:
+                ctx = permissions.context(replace(ctx, user_autonomy=profile.model_dump(include=set(ToolPolicy.model_fields))))
             labels = {
                 "deny": t("commands.permission.deny"),
                 "manual": t("commands.permission.manual"),
@@ -578,6 +586,8 @@ async def command(runtime, ctx, text):
                 preset_name=preset_name,
                 risk_summary=risk_summary,
             )
+            if scope == "group_user":
+                answer += "\n" + t("commands.permissions.groupPersonal")
             if name == "permissions":
                 answer = collaboration_text(ctx, cfg) + "\n" + answer
             if name != "mode":

@@ -388,6 +388,7 @@ class _ChatMenu:
                     req.tool.name,
                     req.tool.risk,
                     req.reason,
+                    origin=req.ctx,
                     menu_target=self.target,
                     action_prefix=prefix,
                     label=label,

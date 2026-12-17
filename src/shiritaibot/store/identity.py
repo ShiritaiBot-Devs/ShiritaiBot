@@ -7,12 +7,20 @@ import re
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 
 from shiritaibot.config import ROLE_ALIASES, is_feishu_session, is_qq_official_session
 from shiritaibot.core import PublicError, now
 
 ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 POINTER = "binding=? AND scope=? AND actor_id=?"
+GROUP_IDENTITY = """
+    SELECT p.user_id, u.*, g.data AS group_autonomy
+    FROM identity_group_activity a JOIN user_pointers p USING(binding,scope,actor_id)
+    JOIN users u ON u.id=p.user_id
+    LEFT JOIN group_user_autonomy g ON g.user_id=u.id AND g.session=a.session
+    WHERE a.session=? AND a.actor_id=?
+"""
 
 
 def ulid() -> str:
@@ -22,6 +30,8 @@ def ulid() -> str:
 
 def decode_user(row) -> dict:
     user = dict(row)
+    if (override := user.pop("group_autonomy", None)) is not None:
+        user["autonomy"] = override
     for key in ("grants", "autonomy"):
         user[key] = json.loads(user[key])
     if "reachable" in user:
@@ -164,6 +174,8 @@ async def merge(db, target: str, source: str, reason: str):
         await db.execute(f"UPDATE {table} SET user_id=? WHERE user_id=?", (target, source))
     await reassign_history(db, target, source)
     await merge_user_entities(db, target, source)
+    # Linking must never carry a weaker approval policy into the target account.
+    await db.execute("DELETE FROM group_user_autonomy WHERE user_id=?", (source,))
     await db.execute("DELETE FROM users WHERE id=?", (source,))
 
 
@@ -277,7 +289,7 @@ class IdentityResolver:
                 await db.execute(
                     "INSERT OR REPLACE INTO identity_group_activity VALUES(?,?,?,?,?)", (channel, *key, stamp),
                 )
-                result = await one(db, "SELECT *,id AS user_id FROM users WHERE id=?", (user,))
+                result = await one(db, GROUP_IDENTITY, (channel, actor))
             else:
                 if not dm or dm["user_id"] != user:
                     first = seen
@@ -361,22 +373,75 @@ class IdentityResolver:
             "next_offset": offset + page_size if len(rows) > page_size else None,
         }
 
+    async def group_identity(self, session: str, actor: str) -> dict:
+        rows = await self.store.query(GROUP_IDENTITY, (session, actor))
+        return decode_user(rows[0]) if rows else {}
+
+    async def refresh_group_autonomy(self, ctx):
+        identity = await self.group_identity(ctx.channel, ctx.actor)
+        current = replace(ctx, user_autonomy=identity.get("autonomy", {}))
+        if not self._matches(current, identity):
+            raise PublicError("approvals.bindingChanged")
+        return current
+
     async def identity_valid(self, ctx) -> bool:
         if ctx.group:
-            rows = await self.store.query(
-                "SELECT p.user_id,u.* FROM identity_group_activity a JOIN user_pointers p USING(binding,scope,actor_id) "
-                "JOIN users u ON u.id=p.user_id WHERE a.session=? AND a.actor_id=?", (ctx.channel, ctx.actor),
-            )
-            identity = decode_user(rows[0]) if rows else {}
+            identity = await self.group_identity(ctx.channel, ctx.actor)
         else:
             identity = await self.for_channel(ctx.channel)
             if identity.get("platform_user_id") != ctx.actor:
                 return False
+        return self._matches(ctx, identity)
+
+    @staticmethod
+    def _matches(ctx, identity: dict) -> bool:
         return (
             identity.get("user_id") == ctx.user_id and identity.get("tier") == ctx.user_tier != "blocked"
             and (ctx.user_id == "owner") == ctx.owner
             and identity.get("grants") == ctx.user_grants and identity.get("autonomy") == ctx.user_autonomy
         )
+
+    async def set_user_grant(self, ctx, user: str, key: str, action: str) -> None:
+        async with self.transaction() as db:
+            if not (ctx.owner and ctx.session.startswith("web:")):
+                if ctx.group:
+                    actor = await one(db, GROUP_IDENTITY, (ctx.channel, ctx.actor))
+                else:
+                    actor = await one(db, "SELECT i.user_id, u.* FROM user_identities i JOIN users u "
+                                      "ON u.id=i.user_id WHERE i.channel_ref=? AND i.platform_user_id=?",
+                                      (ctx.channel, ctx.actor))
+                if not actor or not self._matches(ctx, decode_user(actor)):
+                    raise PublicError("approvals.bindingChanged")
+                if not ctx.owner and actor["tier"] != "admin":
+                    raise PublicError("commands.access.adminOnly")
+            target = await one(db, "SELECT tier, grants FROM users WHERE id=?", (user,))
+            if not target:
+                raise PublicError("commands.dm.missing")
+            if user == "owner" or (target["tier"] == "admin" and not ctx.owner):
+                raise PublicError("identity.invalidSettings")
+            grants = json.loads(target["grants"])
+            if action == "inherit":
+                grants.pop(key, None)
+            else:
+                grants[key] = action == "on"
+            await db.execute("UPDATE users SET grants=?,updated=? WHERE id=?",
+                             (json.dumps(grants), int(now().timestamp()), user))
+
+    async def set_group_autonomy(self, ctx, data: dict | None) -> dict:
+        async with self.transaction() as db:
+            row = await one(db, GROUP_IDENTITY, (ctx.channel, ctx.actor))
+            if not row or not self._matches(ctx, decode_user(row)):
+                raise PublicError("approvals.bindingChanged")
+            key = (ctx.user_id, ctx.channel)
+            if data is None:
+                await db.execute("DELETE FROM group_user_autonomy WHERE user_id=? AND session=?", key)
+                return json.loads(row["autonomy"])
+            await db.execute(
+                "INSERT INTO group_user_autonomy(user_id,session,data) VALUES(?,?,?) "
+                "ON CONFLICT(user_id,session) DO UPDATE SET data=excluded.data",
+                (*key, json.dumps(data)),
+            )
+            return data
 
     async def merge_users(self, target_uid: str, source_uid: str):
         async with self.transaction() as db:

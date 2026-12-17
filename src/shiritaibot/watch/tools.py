@@ -176,7 +176,7 @@ def watch_tools(app, services=None):
         stored = None
         fields = {k: v for k, v in args.items() if k in WatchItem.model_fields}
         if "id" in args:
-            stored = await app.watch.get(args["id"], ctx.session)
+            stored = await app.watch.get(args["id"], ctx=ctx)
             fields = {**{k: stored[k] for k in WatchItem.model_fields if k in stored}, **fields}
         item = WatchItem.model_validate(fields)
         try:
@@ -204,7 +204,7 @@ def watch_tools(app, services=None):
         return await app.watch.create(WatchItem.model_validate(args), ctx)
 
     async def listing(ctx, args):
-        return await app.watch.list(ctx.session)
+        return await app.watch.list(ctx.session, ctx=ctx)
 
     async def query(ctx, args):
         return await query_watch(app.watch, ctx, args)

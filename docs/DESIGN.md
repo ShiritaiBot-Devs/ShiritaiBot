@@ -462,7 +462,9 @@ Main 沿用现有配置。按私聊线程覆盖、精确会话、渠道、非群
 
 内置工具声明依赖的会话服务，宿主通过 `Permissions.authorize()` 统一裁决。Chat 仅提供声明为 `chat=True` 的工具。`denied_tools`、`scope_tools` 和子代理工具白名单在所有预设下都生效。
 
-发送 `/help permissions` 查看用法，发送 `/permissions` 查看当前策略。在允许调整策略的私聊中，发送 `/permissions preset full_access` 选择全部免审，发送 `/permissions preset balanced` 恢复平衡预设。例如，维护者即使选择全部免审，也只能在已获授权的工作区内运行允许的工具。
+**Admin → User** 决定用户能使用哪些工具。主人或管理员用 `/access <用户 ID> <工具或分组> on|off|inherit` 开放、关闭或恢复继承。用户 ID 来自 `/id`。个人授权优先于角色授权，明确授权可替代工具默认的身份限制。外部 CLI 实例另需 `subagent_cli`。这类更改不改动用户的审批偏好。
+
+**User → Agent** 决定已授权工具如何执行。发送 `/permissions`（别名 `/permission`）查看策略，`/help permissions` 查看用法。群聊和私聊都能用 `/permissions preset full_access` 让已授权工具免审，`/permissions preset balanced` 恢复平衡预设。此后单项设置会覆盖预设。群内修改只对本人在本群的操作生效，`/permissions reset` 移除本群个人设置，恢复继承。普通用户私聊设置作为个人默认，主人私聊和 WebUI 修改当前会话。会话模式、资源归属和工作区隔离独立生效。
 
 Proactive Loop 不按其临时会话 ID 配置。`policy.proactive_default = {preset, tools}` 只控制新建 Loop，在创建时复制到 Context 并记录在会话记录里，之后默认值修改不影响已创建任务。重要度和是否通知不改变权限。
 

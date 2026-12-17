@@ -73,6 +73,9 @@
   "subagent_send": {
     "description": "向已停下的子代理任务发送回复或追加指令，在其原生会话和工作目录中续接运行。用于回答 status=needs_input 任务的 question（例如主人回复了子代理的问题），或让已完成的任务继续改进。id 是子代理运行 ID（可用 subagent_list 查看）；message 要完整写清回答或新指令。续接后异步运行，结果会自动转告，不要等待或轮询。"
   },
+  "subagent_cli": {
+    "description": "允许使用外部 CLI 子代理实例。还需开放对应的子代理工具。"
+  },
   "subagent_start": {
     "description": "用 subagent_instances 返回的 id 异步启动已配置实例。prompt 写明完整任务，启动后结束本轮，结果自动送达。"
   },

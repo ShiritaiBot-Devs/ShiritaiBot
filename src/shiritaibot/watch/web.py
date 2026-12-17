@@ -74,10 +74,11 @@ def register_watch_routes(api, runtime, protected):
                 return await manager.reset_token(key)
             if action == "check":
                 return await manager.check(key)
-            statuses = {"pause": "paused", "resume": "active", "delete": "cancelled"}
-            if action not in statuses:
+            if action in {"pause", "delete"}:
+                return await manager.admin_stop(key, cancel=action == "delete")
+            if action != "resume":
                 raise HTTPException(404)
-            return await manager.update(key, {}, manager.ctx(row), statuses[action])
+            return await manager.update(key, {}, await manager.ctx(row), "active")
         except KeyError:
             raise HTTPException(404) from None
         except (ValueError, RuntimeError) as exc:

@@ -39,7 +39,6 @@ from shiritaibot.config import (
     ModelConfig,
     ProviderConfig,
     Settings,
-    ToolPolicy,
     is_feishu_session,
     is_qq_official_session,
     shell_command_for,
@@ -93,7 +92,6 @@ from shiritaibot.web.proactive import add_trace_summaries, event_trace, notifica
 class UserTierInput(Model):
     tier: Literal["admin", "maintainer", "trusted", "member", "standard", "guest", "blocked"] | None = None
     grants: dict[str, bool] | None = Field(default=None, max_length=1000)
-    autonomy: ToolPolicy | None = None
     preferred_channel: str | None = Field(default=None, max_length=512)
 
 
@@ -641,13 +639,13 @@ def create_app(
         return await feishu_qr.apply(session_id, body)
 
     async def main_session_context(session: str):
-        row = await runtime.store.get("session", session) or {}
         thread = await runtime.store.dm.session(session) if session.startswith(("private:", "sess:")) else {}
         settings = runtime.config.value
         channel = thread.get("channel_ref", session)
         group = channel.startswith("group:")
         feishu = is_feishu_session(channel)
-        actor = row.get("actor", "")
+        # A group preview represents the shared defaults, never its last speaker.
+        actor = "" if group else (await runtime.store.get("session", session) or {}).get("actor", "")
         memory_profile = settings.session_memory(session, channel)
         official = is_qq_official_session(channel)
         active = True
@@ -659,8 +657,8 @@ def create_app(
             if feishu or official:
                 adapter = settings.active_feishu_session(channel) if feishu else settings.active_qq_official_session(channel)
                 active = adapter is not None
-                actor = (actor or "ou_preview") if group and feishu else actor if group else channel.rpartition("/")[2]
-            owner = settings.is_owner_session(channel) or (group and bool(row.get("owner")))
+                actor = ("ou_preview" if feishu else "preview") if group else channel.rpartition("/")[2]
+            owner = not group and settings.is_owner_session(channel)
             ctx = Context(session, actor, owner=owner, group=group, memory_profile=memory_profile)
         return runtime.permissions.context(ctx), active
 
@@ -882,6 +880,7 @@ def create_app(
         catalog: dict[str, tuple[str, str | Text]] = {
             "shell": ("shell", "tools.shell.description"),
             "subagent": ("subagent", "tools.subagent_spawn.description"),
+            "subagent_cli": ("", "tools.subagent_cli.description"),
             "job": ("routine", "routine.kinds.job"),
             "team_send": ("team", "tools.team.description"),
             "memory_forget": ("memory", "memory.tools.forget"),
@@ -891,6 +890,7 @@ def create_app(
             catalog[tool.name] = (tool.category, tool.description)
         rows = []
         for name, (category, description) in sorted(catalog.items()):
+            tool = runtime.registry.tools.get(name)
             targets = [(name, team if name == "team_send" else isolated)]
             if name == "memory_forget":
                 targets = [(f"{name}:personal", isolated), (f"{name}:team", team)]
@@ -898,8 +898,8 @@ def create_app(
                 rule = access.grant_rule(name, category)
                 rows.append({
                     "name": key, "category": category, "description": t(description),
-                    "granted": access.granted(name, category),
-                    "builtin": access.builtin_granted(name, category),
+                    "granted": access.tool_granted(tool) if tool else access.granted(name, category),
+                    "builtin": access.tool_builtin_granted(tool) if tool else access.builtin_granted(name, category),
                     "source": rule[1] if rule else None,
                     "scope": rule[0] if rule else None,
                 })
@@ -1133,6 +1133,7 @@ def create_app(
                 "mode": ctx.mode,
                 "routes": {key: [selected["model"]] if selected.get("model") else routes.get(key, []) for key in keys},
                 "risks": policy_obj.risks,
+                "preset": settings.policy.execution_preset_name(policy_obj),
             },
         }
 

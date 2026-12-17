@@ -267,6 +267,16 @@ export function matchPreset(
   return found ? found.value : "custom";
 }
 
+export function policyPreset(profile: ToolPolicy): PermissionPreset | "custom" {
+  if (
+    profile.rules?.length ||
+    Object.keys(profile.tools ?? {}).length ||
+    Object.keys(profile.categories ?? {}).length
+  )
+    return "custom";
+  return matchPreset(profile.risks);
+}
+
 export function toolRisk(tool?: ToolInfo): ToolRisk {
   const risk = tool?.risk;
   if (
@@ -800,7 +810,7 @@ export function deriveTraceBadge({
       tone: "warn",
     };
   }
-  if (matchPreset(profile.risks) === "full_access") {
+  if (policyPreset(profile) === "full_access") {
     return {
       layer: "full_access",
       label: TRACE_LAYER_META.full_access.label(),

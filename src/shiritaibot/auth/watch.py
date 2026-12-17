@@ -16,11 +16,9 @@ class WatchAccess:
     def context(self, ctx: Context, *, sampling: bool = False) -> Context:
         ctx = self.permissions.context(ctx)
         cfg = self.app.config.value
-        if not cfg.watch.enabled or not cfg.adapter_context_valid(ctx) or not (
-            ctx.access.account and ctx.access.foreground
-        ):
-            raise PublicError("watch.ownerOnly")
-        if sampling and ctx.session.startswith(("private:", "group:")) and not any(
+        if not cfg.watch.enabled or not cfg.adapter_context_valid(ctx) or not ctx.access.foreground:
+            raise PublicError("approvals.policyDenied")
+        if sampling and not ctx.user_id and ctx.session.startswith(("private:", "group:")) and not any(
             adapter.enabled
             and adapter.owner_id == ctx.actor
             and (
@@ -31,7 +29,7 @@ class WatchAccess:
             )
             for adapter in cfg.adapters
         ):
-            raise PublicError("watch.ownerOnly")
+            raise PublicError("approvals.bindingChanged")
         return ctx
 
     def permits_probe(self, ctx, tool) -> bool:
@@ -42,8 +40,8 @@ class WatchAccess:
 
     async def grant(self, ctx, tool, args, *, probe=None):
         # A command watch must be confirmed once under ordinary policies.
-        request = replace(ctx, require_manual_approval=True) if probe is not None else ctx
-        full = self.permissions.full_access(request)
+        full = self.permissions.full_access(ctx)
+        request = replace(ctx, require_manual_approval=True) if probe is not None and not full else ctx
         await self.permissions.check(request, tool, args)
         signature = (
             fingerprint(probe) if probe is not None

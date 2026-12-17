@@ -12,6 +12,21 @@ from shiritaibot.i18n import t
 MAX_SENDS = 3
 
 
+async def group_actor_context(store, session: str, actor: str) -> Context | None:
+    """Resume a group task with its original sender's current grants and approvals."""
+    if not actor:
+        return None
+    user = await store.dm.group_identity(session, actor)
+    if not user or user["tier"] == "blocked":
+        return None
+    owner = user["user_id"] == "owner"
+    return Context(
+        session, actor, group=True, channel_ref=session, user_id=user["user_id"],
+        owner=owner, verified_owner=owner, user_tier=user["tier"],
+        user_grants=user["grants"], user_autonomy=user["autonomy"], user_name=user["display_name"],
+    )
+
+
 class TeamDirectory:
     def __init__(self, app):
         self.app = app
@@ -95,24 +110,12 @@ class TeamDirectory:
     async def creator(self, row: dict) -> Context:
         """Run jobs with the creator's current authority, never the reminder recipient's."""
         session = row["origin"]
-        ctx = await self.app.permissions.stored_target_context(session)
         if session.startswith("group:"):
-            from shiritaibot.store.identity import decode_user
-
-            rows = await self.app.store.query(
-                "SELECT u.* FROM users u JOIN user_pointers p ON p.user_id=u.id "
-                "JOIN identity_group_activity a USING(binding,scope,actor_id) "
-                "WHERE a.session=? AND a.actor_id=? AND u.id=?", (session, row["actor"], row["creator_id"]),
-            )
-            if not rows:
+            ctx = await group_actor_context(self.app.store, session, row["actor"])
+            if ctx is None:
                 raise PublicError("routine.missing")
-            user = decode_user(rows[0])
-            ctx = Context(
-                session, row["actor"], group=True, channel_ref=session, user_id=user["id"],
-                owner=user["id"] == "owner", verified_owner=user["id"] == "owner",
-                user_tier=user["tier"], user_grants=user["grants"], user_autonomy=user["autonomy"],
-                user_name=user["display_name"],
-            )
+        else:
+            ctx = await self.app.permissions.stored_target_context(session)
         ctx = self.app.permissions.context(ctx)
         if (
             (ctx.user_id or ("owner" if ctx.owner else "")) != row["creator_id"]

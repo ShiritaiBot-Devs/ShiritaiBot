@@ -40,7 +40,7 @@ def is_settings_command(text: str | None) -> bool:
         return False
     name, argument = parts
     name = name.lower()
-    if name in {"/permissions", "/tools"}:
+    if name in {"/permission", "/permissions", "/tools"}:
         # A single group name requests details in the chat, without changing policy.
         return argument == "reset" or len(argument.split(maxsplit=1)) > 1
     return name in {"/model", "/persona", "/lang", "/mode"} or (

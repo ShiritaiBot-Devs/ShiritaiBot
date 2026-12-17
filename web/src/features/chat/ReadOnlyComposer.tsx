@@ -24,7 +24,7 @@ export function ReadOnlyComposer({
     refetchInterval: 10000,
   });
   const config = data?.config;
-  const preset = config && matchPreset(config.risks);
+  const preset = config && (config.preset ?? matchPreset(config.risks));
   const presetLabel =
     PRESETS.find((item) => item.value === preset)?.label ?? t("custom");
   const routeNames: Record<string, string> = {

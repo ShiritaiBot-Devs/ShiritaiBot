@@ -10,6 +10,7 @@ import secrets
 import unicodedata
 from collections import OrderedDict
 from contextlib import asynccontextmanager, contextmanager
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from weakref import WeakValueDictionary
@@ -18,6 +19,7 @@ from zoneinfo import ZoneInfo
 from croniter import croniter
 from pydantic import Field, StrictBool
 
+from shiritaibot.auth.team import group_actor_context
 from shiritaibot.core import (
     ApprovalDenied,
     Context,
@@ -114,19 +116,46 @@ class WatchManager:
         if row["needs_baseline"]:
             row.update(cursor="", state={})
 
-    async def list(self, session=None):
-        return [self.public(r) for r in await self.store.list("watch", session, limit=-1)]
+    @staticmethod
+    def belongs_to(row, ctx):
+        return row["scope"] == ctx.session and (
+            row["user_id"] == ctx.user_id if row.get("user_id") else ctx.owner
+        )
 
-    async def get(self, key, session=None):
+    async def list(self, session=None, *, ctx=None):
+        rows = await self.store.list("watch", session, limit=-1)
+        return [self.public(r) for r in rows if ctx is None or self.belongs_to(r, ctx)]
+
+    async def get(self, key, session=None, *, ctx=None):
         row = await self.store.get("watch", key)
         if row is None or session is not None and row["scope"] != session:
             raise KeyError("watch not found")
+        if ctx is not None and not self.belongs_to(row, ctx):
+            raise PublicError("watch.notFound")
         return row
 
     async def save(self, row, *receipts, **options):
         await self.storage.save(row, *receipts, **options)
 
-    def ctx(self, row):
+    async def ctx(self, row):
+        if row.get("user_id"):
+            session = row["scope"]
+            if session.startswith("group:"):
+                ctx = await group_actor_context(self.store, session, row["actor"])
+            else:
+                ctx = await self.app.permissions.stored_target_context(session)
+            if not ctx or not self.belongs_to(row, ctx) or not await self.store.dm.identity_valid(ctx):
+                raise PublicError("approvals.bindingChanged")
+            ctx = replace(ctx, dm_friend=row.get("dm_friend", False), memory_profile=row["memory_profile"])
+        else:
+            ctx = self.legacy_context(row)
+        tool = self.app.registry.tools.get("watch_create")
+        if not tool or self.app.permissions.decision(ctx, tool) == "deny":
+            raise PublicError("approvals.policyDenied")
+        return self.probes.access.context(ctx, sampling=True)
+
+    @staticmethod
+    def legacy_context(row):
         return Context(
             row["scope"],
             row["actor"],
@@ -142,11 +171,8 @@ class WatchManager:
             memory_profile=row["memory_profile"],
         )
 
-    def owner(self, ctx):
-        self.probes.access.context(ctx)
-
     async def validate(self, item, ctx, bound_workspace=None):
-        self.owner(ctx)
+        self.probes.access.context(ctx)
         workspace = session_dir(self.app.home, "workspaces", ctx.session)
         if bound_workspace:
             workspace = Path(bound_workspace)
@@ -371,7 +397,7 @@ class WatchManager:
         stored=None,
         use_last_observation=False,
     ):
-        self.owner(ctx)
+        self.probes.access.context(ctx)
         if stored is not None:
             with stage("script_error"):
                 sandbox.parse(item.script)
@@ -507,7 +533,7 @@ class WatchManager:
             dedup_key=f"{row['id']}:{uid()}",
             title=row["title"],
             urgency=row["urgency"],
-            payload={"watch_id": row["id"], **payload},
+            payload={"watch_id": row["id"], "creator_id": row.get("user_id", ""), **payload},
         ).model_dump(mode="json")
 
     async def deliver(self, row):
@@ -595,7 +621,7 @@ class WatchManager:
             return
         job = await self.storage.first(row["id"], "semantic")
         try:
-            self.probes.access.context(self.ctx(row), sampling=True)
+            await self.ctx(row)
             candidate = self.storage.decode(job)
             verdict = await self.semantic(row, candidate["evidence"], True)
         except Exception as exc:
@@ -629,7 +655,7 @@ class WatchManager:
         data = None
         phase = "probe_error"
         try:
-            ctx = self.probes.access.context(ctx, sampling=True)
+            ctx = self.probes.access.context(ctx, sampling=True) if ctx is not None else await self.ctx(row)
             baseline = row["needs_baseline"]
             state = row["state"]
             if not state and row.get("state_size") and not baseline:
@@ -719,8 +745,19 @@ class WatchManager:
         if candidate:
             await self.resolve_semantic(row)
 
+    async def admin_stop(self, key, *, cancel):
+        """Allow the console to stop a watch after the creator has lost access."""
+        async with self.lock(key):
+            row = await self.get(key)
+            if not cancel and row["status"] not in {"active", "paused", "error"}:
+                raise ValueError("watch has ended")
+            row.update(status="cancelled" if cancel else "paused", next_check=None)
+            await self.save(row)
+        self.wake.set()
+        return self.public(row)
+
     async def update(self, key, changes, ctx, status=None):
-        self.owner(ctx)
+        self.probes.access.context(ctx)
         if set(changes) - WatchItem.model_fields.keys() or status not in {
             None,
             "paused",
@@ -729,7 +766,7 @@ class WatchManager:
         }:
             raise ValueError("invalid watch update")
         async with self.lock(key):
-            row = await self.get(key, ctx.session)
+            row = await self.get(key, ctx=ctx)
             self.upgrade_baseline(row)
             await self.deliver(row)
             url = None
@@ -871,7 +908,7 @@ class WatchManager:
                         return self.public(row)
                 elif not job and not row["min_interval"]:
                     raise ValueError("push probe is waiting for input")
-                await self.sample(row, self.ctx(row), job)
+                await self.sample(row, None, job)
                 if job:
                     self.wake.set()
             return self.public(row)

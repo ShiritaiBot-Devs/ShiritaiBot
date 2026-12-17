@@ -38,8 +38,9 @@ async def query_watch(manager: WatchManager, ctx: Context, args: dict) -> dict:
     if title:
         matches = await manager.store.query(
             """SELECT id FROM records WHERE kind='watch' AND scope=?
+               AND COALESCE(NULLIF(json_extract(data, '$.user_id'),''), 'owner')=?
                AND casefold(trim(json_extract(data, '$.title')))=? LIMIT 2""",
-            (ctx.session, title),
+            (ctx.session, ctx.user_id or ("owner" if ctx.owner else ""), title),
         )
         if not matches:
             raise PublicError("watch.notFound")
@@ -51,7 +52,7 @@ async def query_watch(manager: WatchManager, ctx: Context, args: dict) -> dict:
 
     async with manager.lock(key):
         row = await scoped_record(manager.store, "watch", key, ctx.session, "watch.notFound")
-        if title and row["title"].strip().casefold() != title:
+        if not manager.belongs_to(row, ctx) or (title and row["title"].strip().casefold() != title):
             raise PublicError("watch.notFound")
         if row["status"] not in {"active", "paused", "error"} or (
             row.get("expires_at") and datetime.fromisoformat(row["expires_at"]) <= now()

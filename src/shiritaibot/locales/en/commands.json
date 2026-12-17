@@ -158,6 +158,7 @@
     "alias": "Alias /{alias}",
     "listTools": "/tools lists the available tools and their descriptions in this chat.",
     "syntax": {
+      "access": "/access <user ID> <tool or group> on|off|inherit\nOwners and admins can grant, block or restore inheritance. Example: /access u_… shell on. Use /id to find your user ID and /permissions to set your approvals.",
       "help": "/help lists commands.\n/help <command> shows usage. Try /help permissions, /help /permissions or /help <plugin command> <subcommand>.",
       "link": "/link gets a one-time code in a private chat.\n/link <code> links your other account.\n/link confirm 1 accepts your request. Use /link confirm 2 to reject it. Never share your code.",
       "linkWeb": "/link generates a one-time code. Send /link <code> from your own other account. Never share your code.",
@@ -200,7 +201,6 @@
   "tools": {
     "unavailable": " (not available now)",
     "saved": "\nSaved. The mode applies from the next turn; tool permissions apply now.",
-    "ownerOnly": "Only the owner can change a Main session's mode and tool permissions.",
     "invalid": "Invalid tool, group, mode, preset or permission. Use /help {command} for usage.",
     "unknownGroup": "Unknown tool group “{category}”. Use /{command} to list groups or /help {command} for usage.",
     "groupInherit": "Follow risk preset",
@@ -251,14 +251,20 @@
     "description": "Stop the current task and your own queued messages",
     "sent": "Stop requested; only tasks you're allowed to control will stop."
   },
+  "access": {
+    "description": "Manage tool access for users (owners and admins)",
+    "adminOnly": "Only the owner or an admin can change user access.",
+    "saved": "Saved tool access for {user}: {tool} → {action}. Personal approvals are unchanged."
+  },
   "permissions": {
-    "description": "Show tool permissions and approvals. Use /help permissions for usage.",
+    "description": "Set approvals for tools you can use (alias /permission)",
     "view": "/{command} lists permissions and tool groups.\n/{command} <group> shows its tools. Try /{command} files.",
     "readOnly": "Permissions are read-only in this chat.",
+    "groupPersonal": "Approval changes apply only to your actions in this group. They cannot expand your access. Use reset to inherit again.",
     "personal": "These preferences only affect your own approvals. They cannot expand your account's access.",
     "edit": "\n/{command} group <group> <permission> sets group policy. Try /{command} group files manual.\n/{command} <tool> <permission> sets tool policy. Try /{command} file_read inherit.\n/{command} risk <level> <permission> sets policy for safe, normal, sensitive or dangerous actions.\n/{command} preset strict|balanced|autonomous switches presets.\n/{command} reset removes overrides.\n\nPermissions are deny (block), manual (human review), auto (model review) or allow (no review). Use inherit to remove a tool or group override.",
     "fullAccess": "/{command} preset full_access skips approval for authorized tools. Role permissions and workspace isolation still apply.",
-    "owner": "/{command} mode agent|chat switches modes."
+    "session": "Approval changes apply only to the current session."
   },
   "ownerOnlyModelPersona": "Only the owner can switch models or personas.",
   "ownerPrivateOnly": "This command is only available in the owner's private chat or the WebUI.",

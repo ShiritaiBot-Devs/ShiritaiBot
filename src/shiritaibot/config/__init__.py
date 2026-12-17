@@ -908,14 +908,14 @@ class ToolPolicy(Model):
     @property
     def full_access(self) -> bool:
         """沿用预设的四档风险矩阵，兼容旧配置、会话覆盖及后台快照。"""
-        return all(
+        return not (self.tools or self.categories or self.rules) and all(
             self.risks.for_risk(level) == permission
             for level, permission in PERMISSION_PRESETS["full_access"].items()
         )
 
     def upgrade_legacy_access(self) -> bool:
         """仅在读取旧存档时调用，绝不把旧的四档免审解释为新版完全放行。"""
-        if "access_version" in self.model_fields_set or not self.full_access:
+        if "access_version" in self.model_fields_set or self.matched_preset() != "full_access":
             return False
         self.risks = RiskPolicy.model_validate(PERMISSION_PRESETS["autonomous"])
         # 清除可跳过自动审批的授权，保留明确拒绝、审批要求、会话模式和工作区隔离。

@@ -17,6 +17,7 @@ import {
   inheritedPermission,
   matchingPolicyRule,
   matchPreset,
+  policyPreset,
   normalizeCategories,
   presetRisks,
 } from "../lib/permissions";
@@ -71,7 +72,7 @@ export function usePolicyTarget({
   const preset: PermissionPreset | "custom" =
     PERMISSION_PRESETS.find(({ value }) => {
       if (value === "full_access")
-        return matchPreset(profile.risks) === "full_access";
+        return policyPreset(profile) === "full_access";
       const candidate = template(value);
       const same = (
         a: Record<string, ToolPermission> = {},
@@ -89,7 +90,7 @@ export function usePolicyTarget({
           JSON.stringify(candidate.rules ?? [])
       );
     })?.value ?? "custom";
-  const fullAccess = matchPreset(profile.risks) === "full_access";
+  const fullAccess = preset === "full_access";
   const restricted = !!editing;
   const mode = "mode" in profile ? (profile as SessionPolicy).mode : "agent";
   const tools = (refreshingConfig ? undefined : catalog.data?.tools) ?? [];

@@ -157,6 +157,7 @@
     "alias": "别名 /{alias}",
     "listTools": "/tools 列出本会话可用的工具及说明。",
     "syntax": {
+      "access": "/access <用户 ID> <工具或分组> on|off|inherit\n由主人或管理员开放、关闭或恢复继承。例如 /access u_… shell on。用户可发 /id 查看用户 ID。审批偏好由本人用 /permissions 设置。",
       "help": "/help 查看命令列表\n/help <命令名> 查看用法，例如 /help permissions。也可用 /help /permissions 或 /help 插件命令 子命令。",
       "link": "/link 在私聊中获取一次性绑定码\n/link <绑定码> 关联另一端的账号\n/link confirm 1 确认本人请求，/link confirm 2 拒绝。请勿转交绑定码。",
       "linkWeb": "/link 生成一次性绑定码，在自己的另一端发送 /link <绑定码>。请勿转交绑定码。",
@@ -199,7 +200,6 @@
   "tools": {
     "unavailable": "（当前不可用）",
     "saved": "\n已保存。模式从下一轮生效，工具权限立即应用。",
-    "ownerOnly": "只有主人可以修改 Main 会话的模式和工具权限。",
     "invalid": "工具、分组、模式、预设或权限值无效。发送 /help {command} 查看用法。",
     "unknownGroup": "未找到工具分组「{category}」。发送 /{command} 查看分组，/help {command} 查看用法。",
     "groupInherit": "跟随风险预设",
@@ -248,14 +248,20 @@
     "description": "停止当前任务及自己的排队消息",
     "sent": "已发送停止请求；仅会停止你有权控制的任务。"
   },
+  "access": {
+    "description": "管理用户可用的工具（主人或管理员）",
+    "adminOnly": "只有主人或管理员可以调整用户的工具授权。",
+    "saved": "已保存用户 {user} 的工具授权：{tool} → {action}。个人审批偏好保持不变。"
+  },
   "permissions": {
-    "description": "查看工具权限与审批要求，发送 /help permissions 查看用法",
+    "description": "调整本人已获授权工具的执行与审批策略（别名 /permission）",
     "view": "/{command} 查看当前权限和分组\n/{command} <分组名> 展开工具列表，例如 /{command} files",
     "readOnly": "当前会话只能查看权限。",
+    "groupPersonal": "审批设置仅对你在本群发起的操作生效，不能扩大账号授权范围。reset 恢复继承。",
     "personal": "以下设置只调整个人审批偏好，不能扩大账号授权范围。",
     "edit": "\n/{command} group <分组名> <权限> 设置整组，例如 /{command} group files manual\n/{command} <工具名> <权限> 设置单个工具，例如 /{command} file_read inherit\n/{command} risk <等级> <权限> 设置风险等级，等级可选 safe、normal、sensitive、dangerous\n/{command} preset strict|balanced|autonomous 切换预设\n/{command} reset 清除自定义设置\n\n权限可选 deny 禁止、manual 人工审批、auto 模型审批、allow 免审。工具和分组还可用 inherit 取消单独设置。",
     "fullAccess": "/{command} preset full_access 对已授权的工具全部免审，保留角色权限和工作区隔离。",
-    "owner": "/{command} mode agent|chat 切换会话模式"
+    "session": "审批设置仅对当前会话生效。"
   },
   "ownerOnlyModelPersona": "只有主人可以切换模型或人格。",
   "ownerPrivateOnly": "此命令仅限主人私聊或 WebUI 使用。",

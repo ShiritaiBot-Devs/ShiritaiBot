@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from shiritaibot.core import Context, PublicError
+from shiritaibot.i18n import t
 
 DM_COMMANDS = {"sessions", "switch", "rename", "archive", "delete"}
 PRIVATE_COMMANDS = {"tasks", "memory", "grants"}
@@ -21,6 +22,8 @@ def can_manage_dm(ctx: Context) -> bool:
 def permitted_command(ctx: Context, name: str, settings) -> bool:
     # 会话管理命令需要实际存在的私聊线程，其余命令复用工具授权。
     owner_private = ctx.owner and not ctx.group and not ctx.background
+    if name == "access":
+        return ctx.access.foreground and (ctx.owner or bool(ctx.user_id and ctx.channel_ref and ctx.user_tier == "admin"))
     if name == "permissions":
         return not ctx.background and (ctx.owner or bool(ctx.user_id))
     if name in PRIVATE_COMMANDS | {"mode"}:
@@ -41,6 +44,8 @@ def permitted_command(ctx: Context, name: str, settings) -> bool:
 
 def command_error(ctx, name, settings, argument=""):
     if not permitted_command(ctx, name, settings):
+        if name == "access":
+            return "commands.access.adminOnly"
         return "commands.dm.unavailable" if name in DM_COMMANDS else "commands.ownerPrivateOnly"
     if not can_manage_context(ctx):
         if name == "lang" and argument:
@@ -67,3 +72,19 @@ async def authorize(ctx, name, argument, settings, registry):
         if tool is None:
             raise PublicError("tools.missing")
         await registry.permissions.check(ctx, tool, {})
+
+
+async def manage_access(runtime, ctx: Context, argument: str) -> str:
+    parts = argument.split()
+    if not parts:
+        return t("commands.help.syntax.access")
+    if len(parts) != 3 or parts[2] not in {"on", "off", "inherit"}:
+        raise PublicError("commands.help.syntax.access")
+    user, key, action = parts
+    tools = runtime.registry.tools
+    virtual = {"job", "subagent", "subagent_cli", "memory_forget:personal", "memory_forget:team"}
+    if key not in tools and key not in virtual and key not in {tool.category for tool in tools.values()}:
+        raise PublicError("commands.help.syntax.access")
+    await runtime.store.dm.set_user_grant(ctx, user, key, action)
+    await runtime.cancel_user_turns(user)
+    return t("commands.access.saved", user=user, tool=key, action=action)
