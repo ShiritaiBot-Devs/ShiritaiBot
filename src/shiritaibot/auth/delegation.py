@@ -77,5 +77,5 @@ def require_cli(ctx: Context) -> None:
 def require_dynamic(ctx: Context, settings, model: str) -> None:
     if not settings.policy.dynamic_subagent:
         raise PublicError("subagent.dynamicDisabled")
-    if model and not ctx.access.allows(settings.policy.dynamic_subagent_model_override):
+    if model and not settings.policy.dynamic_subagent_model_override:
         raise PublicError("subagent.noModelOverride")

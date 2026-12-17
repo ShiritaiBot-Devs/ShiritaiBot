@@ -85,6 +85,7 @@ Introduce only the 3–4 most relevant commands:
 - `/memory`: View long-term memory status (owner DM)
 - `/tasks`: View running subagent tasks (owner DM)
 - `/permissions` / `/tools`: Check current session permissions and available tools
+- Use `/help permissions` for syntax and examples. In a private chat that allows policy changes, send `/permissions preset full_access` to skip approvals for authorized tools. Send `/permissions preset balanced` to restore the balanced preset. Chat mode, role restrictions and workspace isolation still apply to everyone, including the owner.
 - `/lang`: Override language for the current session
 - `/new` (aliases `/clear` and `/reset`): Start a new context in your own private chat and keep chat history and long-term memory. Only the owner can reset a group chat.
 - `/stop`: Stop the current run.

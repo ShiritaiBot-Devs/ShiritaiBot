@@ -116,22 +116,22 @@
       "hint": "Safe and Normal need no approval; a model auto-approves Sensitive and Dangerous"
     },
     "full_access": {
-      "label": "Full access: no approval at any level",
-      "shortLabel": "Full access",
-      "hint": "Tools at every risk level run without approval"
+      "label": "Skip approval for authorized tools at every risk level",
+      "shortLabel": "No approval",
+      "hint": "Authorized tools run without approval. Role permissions, session mode and Shell isolation stay the same."
     }
   },
   "fullAccessWarning": {
-    "title": "Enable full access?",
-    "description": "Anyone in this scope, including group members and background tasks using this policy, can invoke enabled tools and plugin commands in Agent mode. Deny rules, sensitive file protections and approvals do not apply.",
+    "title": "Skip all tool approvals?",
+    "description": "This preset replaces the current tool approval rules, including denials. The bot can run authorized tools directly. Role permissions and session mode stay the same.",
     "files": "Files and folders",
-    "filesHint": "Read, modify or delete files inside and outside the workspace, including configuration and credentials.",
+    "filesHint": "The bot can edit or delete files within its permissions. Host protections for sensitive files still apply.",
     "terminal": "Terminal commands",
-    "terminalHint": "Shell workspace isolation is off. Destructive commands and command watches run without confirmation.",
+    "terminalHint": "Authorized commands, including destructive ones, run without confirmation. Shell workspace isolation stays the same.",
     "network": "Network and connected apps",
-    "networkHint": "Send messages or files to external services through enabled integrations.",
+    "networkHint": "The bot can send messages or files directly through authorized integrations.",
     "risk": "Mistakes or malicious instructions could cause data loss or expose sensitive information.",
-    "confirm": "Enable full access"
+    "confirm": "Skip approvals"
   },
   "short": {
     "deny": "Block",

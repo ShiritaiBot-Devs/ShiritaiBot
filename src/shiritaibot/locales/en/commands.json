@@ -153,7 +153,31 @@
     "description": "Show background subagent tasks (owner's private chat only)"
   },
   "help": {
-    "description": "Show command help",
+    "description": "List commands or use /help <command> for usage",
+    "unavailable": "Unknown command or unavailable in this chat. Use /help to list available commands.",
+    "alias": "Alias /{alias}",
+    "listTools": "/tools lists the available tools and their descriptions in this chat.",
+    "syntax": {
+      "help": "/help lists commands.\n/help <command> shows usage. Try /help permissions, /help /permissions or /help <plugin command> <subcommand>.",
+      "link": "/link gets a one-time code in a private chat.\n/link <code> links your other account.\n/link confirm 1 accepts your request. Use /link confirm 2 to reject it. Never share your code.",
+      "linkWeb": "/link generates a one-time code. Send /link <code> from your own other account. Never share your code.",
+      "model": "/model shows the current model.\n/model <model ID> switches models. Use /models to list IDs.\n/model default restores default routing.",
+      "persona": "/persona shows the current persona.\n/persona <persona ID> switches personas. Use /personas to list IDs.\n/persona default restores the default persona.",
+      "lang": "/lang shows the current language.\n/lang en switches to English, /lang zh-CN to Chinese.\n/lang default restores the default language.",
+      "viewLanguage": "/lang shows the current language of this chat.",
+      "newDm": "/new [title] creates and opens a new private chat. Try /new Travel plans.",
+      "switch": "/switch <number or title> opens a private chat. Try /switch 2. Use /sessions to list numbers.",
+      "rename": "/rename <new title> renames this chat. Try /rename Travel plans.",
+      "archive": "/archive [number or title] archives a chat. Omit the argument to archive this chat.",
+      "delete": "/delete <number or title> removes a chat from the list. Use /sessions to list numbers.",
+      "clear": "/clear clears the current context and keeps history and long-term memory.",
+      "goal": "/goal <objective> starts a long-running goal.\n/goal status shows progress.\n/goal pause pauses, /goal resume continues and /goal clear clears the goal.\n/goal resume steps=50 seconds=600 tokens=50000 continuations=2 adds budget and resumes.",
+      "mode": "/mode shows the current mode.\n/mode agent switches to Agent mode, /mode chat to Chat mode.",
+      "memory": "/memory lists long-term memories.\n/memory <keyword> searches memories. Try /memory travel.",
+      "approve": "/approve <approval ID> approves the operation once.",
+      "deny": "/deny <approval ID> [reason] rejects the operation with an optional reason.",
+      "grants": "/grants lists grants and active leases.\n/grants revoke <tool, rule ID or lease ID> [session] revokes a grant."
+    },
     "empty": "No commands are available in this session.",
     "title": "ShiritaiBot command help\n\n{body}",
     "imageTitle": "Command help"
@@ -177,8 +201,8 @@
     "unavailable": " (not available now)",
     "saved": "\nSaved. The mode applies from the next turn; tool permissions apply now.",
     "ownerOnly": "Only the owner can change a Main session's mode and tool permissions.",
-    "invalid": "Invalid tool, group, mode, preset, or permission. Use /tools to see the groups.",
-    "unknownGroup": "Unknown tool group: {category}. Use /tools to list all groups.",
+    "invalid": "Invalid tool, group, mode, preset or permission. Use /help {command} for usage.",
+    "unknownGroup": "Unknown tool group “{category}”. Use /{command} to list groups or /help {command} for usage.",
     "groupInherit": "Follow risk preset",
     "groupHeader": "Group {category} · {policy}",
     "groupRow_one": "{category} ({count} tool) · {policy}",
@@ -187,12 +211,11 @@
     "groupCustom_other": ", {count} custom overrides",
     "groupUnavailable": ", {count} unavailable",
     "groupEmpty": "No loaded tools in this group.",
-    "groupHint": "\nDetails: /tools <group>; group policy: /tools group <group> deny|manual|auto|allow|inherit",
-    "fullAccess": "\nFull access is active. Available tools and commands run without approval, overrides or shell isolation. Choose another preset to restore restrictions. /mode chat switches to Balanced.",
+    "groupHint": "/{command} <group> shows details. Use /help {command} for full usage.",
+    "fullAccess": "\nNo approval is active for authorized tools. Chat mode, Shell isolation and system safeguards still apply.",
     "chatHint": "\nChat mode only offers basic conversation tools; switch to Agent for the rest.",
     "summary": "Session: {session}\nMode: {mode}\nPreset: {preset_name} ({risk_summary})",
-    "description": "List tool permissions by group; /tools <group> for details; /tools group <group> <permission>; /tools <tool> <permission>; /tools preset <preset>",
-    "usage": "Usage: /tools [<group>]; /tools group <group> deny|manual|auto|allow|inherit; /tools <tool> deny|manual|auto|allow|inherit; /tools risk safe|normal|sensitive|dangerous deny|manual|auto|allow; /tools mode agent|chat; /tools preset strict|balanced|autonomous|full_access; /tools reset"
+    "description": "List tools. Use /help tools for usage."
   },
   "memory": {
     "title": "Long-term memory:\n",
@@ -229,7 +252,13 @@
     "sent": "Stop requested; only tasks you're allowed to control will stop."
   },
   "permissions": {
-    "description": "Show the current tools' permissions and approval requirements"
+    "description": "Show tool permissions and approvals. Use /help permissions for usage.",
+    "view": "/{command} lists permissions and tool groups.\n/{command} <group> shows its tools. Try /{command} files.",
+    "readOnly": "Permissions are read-only in this chat.",
+    "personal": "These preferences only affect your own approvals. They cannot expand your account's access.",
+    "edit": "\n/{command} group <group> <permission> sets group policy. Try /{command} group files manual.\n/{command} <tool> <permission> sets tool policy. Try /{command} file_read inherit.\n/{command} risk <level> <permission> sets policy for safe, normal, sensitive or dangerous actions.\n/{command} preset strict|balanced|autonomous switches presets.\n/{command} reset removes overrides.\n\nPermissions are deny (block), manual (human review), auto (model review) or allow (no review). Use inherit to remove a tool or group override.",
+    "fullAccess": "/{command} preset full_access skips approval for authorized tools. Role permissions and workspace isolation still apply.",
+    "owner": "/{command} mode agent|chat switches modes."
   },
   "ownerOnlyModelPersona": "Only the owner can switch models or personas.",
   "ownerPrivateOnly": "This command is only available in the owner's private chat or the WebUI.",

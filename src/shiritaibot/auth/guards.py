@@ -157,21 +157,17 @@ def is_sensitive(home: Path, path: Path) -> bool:
 class FileAccess:
     """工具共享的路径授权。文件格式、大小、设备类型和打开后的完整性由读写方检查。"""
 
-    full_access: bool = False
-
     def workspace_denied(self, root: Path, path: Path) -> bool:
-        return not self.full_access and (
-            not path.is_relative_to(root) or bool(is_sensitive_relative(path.relative_to(root)))
-        )
+        return not path.is_relative_to(root) or bool(is_sensitive_relative(path.relative_to(root)))
 
     def outside(self, path: Path, roots: tuple[Path, ...] | list[Path]) -> bool:
-        return not self.full_access and not any(path.is_relative_to(root.resolve()) for root in roots)
+        return not any(path.is_relative_to(root.resolve()) for root in roots)
 
     def sensitive(self, home: Path, path: Path) -> bool:
-        return not self.full_access and is_sensitive(home, path)
+        return is_sensitive(home, path)
 
     def probe_denied(self, path: Path, workspace: Path, home: Path) -> bool:
-        return not self.full_access and bool(is_sensitive_path(path, home=home, workspace=workspace))
+        return bool(is_sensitive_path(path, home=home, workspace=workspace))
 
     def request_denied(self, workspace: Path, value: str) -> bool:
         """只读预览先做词法检查，实际 I/O 前还须验证解析后的文件身份。"""
@@ -181,7 +177,7 @@ class FileAccess:
 
     def workspace_path(self, workspace: Path, value: str, error: str = "tools.fileRead.denied") -> Path:
         root = workspace.absolute()
-        if not self.full_access and root.resolve() != root:
+        if root.resolve() != root:
             raise PublicError("tools.workspaceRedirected")
         raw = root / value
         if self.request_denied(root, value):
@@ -192,7 +188,7 @@ class FileAccess:
         return path
 
     def listable(self, item: os.DirEntry[str]) -> bool:
-        return self.full_access or not (
+        return not (
             is_sensitive_relative(Path(item.name)) or item.is_symlink() or os.path.isjunction(item.path)
         )
 
@@ -206,7 +202,7 @@ class FileAccess:
             info = os.fstat(stream.fileno())
             if (
                 not stat.S_ISREG(info.st_mode)
-                or (not self.full_access and not allow_links and info.st_nlink != 1)
+                or (not allow_links and info.st_nlink != 1)
                 or path.resolve() != path
                 or not os.path.samestat(info, path.stat())
             ):
@@ -219,7 +215,7 @@ class FileAccess:
         return data
 
     def probe_path(self, value: str, workspace: Path, home: Path) -> Path:
-        if not self.full_access and workspace.resolve() != workspace.absolute():
+        if workspace.resolve() != workspace.absolute():
             raise ValueError("session workspace has been redirected")
         raw = workspace / Path(value).expanduser()
         path = raw.resolve()

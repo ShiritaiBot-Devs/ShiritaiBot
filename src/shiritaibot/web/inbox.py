@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
+from shiritaibot.agent.commands import slash_command
 from shiritaibot.api.event import MessageEvent
 from shiritaibot.app import Application
 from shiritaibot.core import Context, PublicError
@@ -29,8 +30,7 @@ class WebInbox:
             text = web_input_text(payload)
             hooks = self.app.plugins.hooks
             control = builtin_control(text)
-            command = text.strip().startswith("/")
-            if not row.get("hooks_done") and not control and (command or hooks.has("message")):
+            if not row.get("hooks_done") and not control and (text.lstrip().startswith("/") or hooks.has("message")):
                 # A process may stop while a plugin is performing an external action.
                 await self.save(row, "executing")
                 event = MessageEvent(
@@ -47,7 +47,7 @@ class WebInbox:
                     await self.save(row, "plugin", terminal=True)
                     return "plugin"
                 row = {**row, "hooks_done": True}
-            effect = command or (control and len(text.split()) == 1)
+            effect = slash_command(text.strip()) or (control and len(text.split()) == 1)
             # Write before submit: the actor may archive this ID as soon as it wakes.
             await self.save(row, "executing" if effect else "queued")
             try:

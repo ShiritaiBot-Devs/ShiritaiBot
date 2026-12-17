@@ -20,8 +20,6 @@ def can_manage_dm(ctx: Context) -> bool:
 
 def permitted_command(ctx: Context, name: str, settings) -> bool:
     # 会话管理命令需要实际存在的私聊线程，其余命令复用工具授权。
-    if ctx.full_access and not ctx.background and name not in DM_COMMANDS:
-        return True
     owner_private = ctx.owner and not ctx.group and not ctx.background
     if name == "permissions":
         return not ctx.background and (ctx.owner or bool(ctx.user_id))

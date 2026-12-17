@@ -91,10 +91,7 @@ export function usePolicyTarget({
     })?.value ?? "custom";
   const fullAccess = matchPreset(profile.risks) === "full_access";
   const restricted = !!editing;
-  const mode =
-    fullAccess || !("mode" in profile)
-      ? "agent"
-      : (profile as SessionPolicy).mode;
+  const mode = "mode" in profile ? (profile as SessionPolicy).mode : "agent";
   const tools = (refreshingConfig ? undefined : catalog.data?.tools) ?? [];
   function update(next: ToolPolicy | SessionPolicy) {
     if (editing) {
@@ -107,14 +104,6 @@ export function usePolicyTarget({
         },
       });
       return;
-    }
-    if (matchPreset(next.risks) === "full_access") {
-      if (target !== "proactive_default")
-        next = {
-          ...next,
-          mode: "agent",
-          shell_workspace_isolation: false,
-        } as SessionPolicy;
     }
     setConfig({ ...config, policy: { ...policy, [target]: next } });
   }
@@ -152,10 +141,10 @@ export function usePolicyTarget({
   }
 
   function resolvedStatus(name: string, tool?: ToolInfo): string {
-    if (fullAccess && tool) return PERMISSIONS.allow;
     if (!tool || (mode === "chat" && !tool.chat)) {
       return i18n.t("approvals:unavailableInMode");
     }
+    if (fullAccess) return PERMISSIONS.allow;
     const perm =
       matchingPolicyRule(profile, name, tool)?.effect ??
       profile.tools[name] ??

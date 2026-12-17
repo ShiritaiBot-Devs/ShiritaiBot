@@ -28,7 +28,12 @@ from shiritaibot.adapters.qq_official import (
     QQOfficialSendError,
     QQReplyStream,
 )
-from shiritaibot.agent.commands import builtin_slash, collaboration_text, identity_text
+from shiritaibot.agent.commands import (
+    builtin_slash,
+    collaboration_text,
+    identity_text,
+    slash_command,
+)
 from shiritaibot.api.event import MessageEvent
 from shiritaibot.config import is_feishu_session, is_qq_official_session
 from shiritaibot.core import (
@@ -811,8 +816,10 @@ class AdapterHub:
                 not group
                 and settings.private_require_keyword
                 and not keyword
-                and not (text.startswith("/") or text.lower() in STOP_WORDS)
+                and not (slash_command(text) or text.lower() in STOP_WORDS)
             ):
+                if text.startswith("/") and self.hooks is not None:
+                    await self.hooks.dispatch_command(event)
                 return
             if group and not wake:
                 if self.hooks is not None and await self.hooks.dispatch_command(event):
@@ -821,7 +828,7 @@ class AdapterHub:
                     return
             elif self.hooks is not None and await self.hooks.dispatch(event):
                 return
-            if not group and cfg.qq_input_notify and not text.startswith("/") and text.lower() not in STOP_WORDS:
+            if not group and cfg.qq_input_notify and not slash_command(text) and text.lower() not in STOP_WORDS:
                 sequence = await self.reserve_qq_reply(bot, "private", anchor)
                 if sequence:
                     try:
@@ -1093,6 +1100,14 @@ class AdapterHub:
             return
         if first and not resolved.owner and settings.dm_access.welcome_message:
             await self.enqueue(session, settings.dm_access.welcome_message, decorate=False)
+        if (
+            not group and settings.private_require_keyword and not keyword
+            and text.startswith("/") and not slash_command(text)
+        ):
+            # A plugin may own a non-ASCII alias. Prose still requires a wake word.
+            if self.hooks is not None:
+                await self.hooks.dispatch_command(message(True))
+            return
         wake = flow.wake(session) if flow and not passive_group else ""
         if passive_group:
             if text.startswith("/"):

@@ -22,7 +22,7 @@ class WatchAccess:
             raise PublicError("watch.ownerOnly")
         if sampling and ctx.session.startswith(("private:", "group:")) and not any(
             adapter.enabled
-            and ctx.access.allows(adapter.owner_id == ctx.actor)
+            and adapter.owner_id == ctx.actor
             and (
                 ctx.session == adapter.session(ctx.actor)
                 or ctx.group and any(
@@ -58,7 +58,7 @@ class WatchAccess:
         return ctx
 
     def private_http(self, ctx):
-        return ctx.access.allows(self.app.config.value.watch.allow_private_http)
+        return self.app.config.value.watch.allow_private_http
 
     def verify_command(self, ctx, row, tool):
         if (row.get("approval") or {}).get("hash") != fingerprint(row["probe"]) or (
@@ -69,7 +69,7 @@ class WatchAccess:
     async def command(self, ctx, argv, cwd, workspace):
         from shiritaibot.tools.shell_workspace import isolated_shell
 
-        if ctx.full_access or not self.permissions.session_policy(ctx).shell_workspace_isolation:
+        if not self.permissions.session_policy(ctx).shell_workspace_isolation:
             return argv
         if not cwd.is_relative_to(workspace):
             raise ValueError("command must run inside its session workspace")

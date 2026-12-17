@@ -17,15 +17,11 @@ type PresetProps = Props & { selectPreset: (p: PermissionPreset) => void };
 
 export function ModeRow({ state }: Props) {
   const { t } = useTranslation("approvals");
-  const { fullAccess, mode, update, profile } = state;
+  const { mode, update, profile } = state;
   return (
-    <SettingRow
-      label={t("mode.label")}
-      description={t(fullAccess ? "fullAccessHint" : "chatHint")}
-    >
+    <SettingRow label={t("mode.label")} description={t("chatHint")}>
       <SegmentedControl
         label={t("mode.label")}
-        disabled={fullAccess}
         value={mode === "chat" ? "chat" : "agent"}
         onChange={(v) => update({ ...profile, mode: v } as SessionPolicy)}
         options={[
@@ -39,15 +35,12 @@ export function ModeRow({ state }: Props) {
 
 export function IsolationRow({ state }: Props) {
   const { t } = useTranslation(["approvals", "permissions"]);
-  const { fullAccess, update, profile } = state;
+  const { update, profile } = state;
   return (
     <SettingRow label={t("sandbox.label")} description={t("sandbox.help")}>
       <Switch
         label={t("sandbox.label")}
-        disabled={fullAccess}
-        value={
-          !fullAccess && !!(profile as SessionPolicy).shell_workspace_isolation
-        }
+        value={!!(profile as SessionPolicy).shell_workspace_isolation}
         onChange={(v) =>
           update({
             ...profile,

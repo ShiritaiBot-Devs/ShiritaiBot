@@ -919,7 +919,7 @@ def create_app(
     @api.put("/api/users/{user_id}", dependencies=protected)
     async def update_user(user_id: str, body: UserTierInput):
         changes = body.model_dump(exclude_none=True, exclude_unset=True)
-        if not changes or (user_id == "owner" and body.tier is not None) or (body.autonomy and body.autonomy.full_access):
+        if not changes or (user_id == "owner" and body.tier is not None):
             raise HTTPException(400, t("identity.invalidSettings"))
         async with runtime.store.dm.transaction() as db:
             if body.preferred_channel and not await db.execute_fetchall(

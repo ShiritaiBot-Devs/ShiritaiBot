@@ -69,27 +69,23 @@ class SessionAccess:
     def team_agent(self) -> bool:
         return self.collaborative and self.ctx.mode == "agent"
 
-    def allows(self, condition: bool) -> bool:
-        """普通策略下的操作约束。不能用于身份校验、数据有效性或平台能力检查。"""
-        return self.ctx.full_access or condition
-
     @property
     def account(self) -> bool:
-        return self.allows(self.ctx.owner)
+        return self.ctx.owner
 
     @property
     def account_agent(self) -> bool:
-        return self.allows(self.ctx.owner and self.ctx.mode == "agent")
+        return self.ctx.owner and self.ctx.mode == "agent"
 
     @property
     def private(self) -> bool:
         ctx = self.ctx
-        return self.allows(ctx.owner and not ctx.group and not ctx.session.startswith("group:"))
+        return ctx.owner and not ctx.group and not ctx.session.startswith("group:")
 
     @property
     def foreground(self) -> bool:
         ctx = self.ctx
-        return self.allows(not (ctx.background or ctx.subagent_run or ctx.routine_event))
+        return not (ctx.background or ctx.subagent_run or ctx.routine_event)
 
     def visible(self, visibility: Visibility) -> bool:
         match visibility:
@@ -106,18 +102,18 @@ class SessionAccess:
 
     @property
     def files(self) -> FileAccess:
-        return FileAccess(self.ctx.full_access)
+        return FileAccess()
 
     @property
     def skills(self) -> tuple[str, ...] | None:
-        return None if self.ctx.full_access else self.ctx.allowed_skills
+        return self.ctx.allowed_skills
 
     @property
     def history(self) -> bool:
         ctx = self.ctx
         if self.collaborative:
             return not (ctx.background or ctx.interject) and ctx.memory_profile.startswith("team:")
-        return self.allows(ctx.mode == "agent" and not ctx.group and (ctx.owner or ctx.personal_memory))
+        return ctx.mode == "agent" and not ctx.group and (ctx.owner or ctx.personal_memory)
 
     @property
     def dm_routine(self) -> bool:
@@ -126,8 +122,6 @@ class SessionAccess:
 
     def memory(self, settings: Settings, *, write: bool = False) -> bool:
         ctx = self.ctx
-        if ctx.full_access:
-            return True
         if self.collaborative:
             return not ctx.interject and settings.context_memory(ctx) == ctx.memory_profile
         if not write and (ctx.group or ctx.user_id) and not ctx.interject and settings.shared_memory(ctx.memory_profile):

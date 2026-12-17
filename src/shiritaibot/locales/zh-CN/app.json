@@ -1,6 +1,6 @@
 {
   "log": {
-    "permissionsUpgraded": "已将 {count} 份旧版完全放行策略切换为高自治。若要完全放行，请重新选择该预设。",
+    "permissionsUpgraded": "已将 {count} 份旧版免审策略切换为高自治。若要全部免审，请重新选择该预设。",
     "stopped": "已关闭",
     "stopping": "正在关闭…",
     "keepAdapters": "保持现有协议端连接",

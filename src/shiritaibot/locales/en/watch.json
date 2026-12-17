@@ -17,7 +17,7 @@
     "create": "Report to this session when an external condition matches. Run watch_test first. Use routine_create for time-only reminders.",
     "list": "List this session’s watches, probe health, pending semantic counts and ten most recent check entries.",
     "query": "Check an existing watch in this session by id or unique exact title. Reads its source once, even when paused. Command and push-only probes return the last stored sample. Never advances the baseline or sends alerts.",
-    "update": "Edit, pause or resume a watch. Command changes require fresh approval unless full access is active.",
+    "update": "Edit, pause or resume a watch. Command changes require fresh approval.",
     "delete": "Cancel a watch in this session."
   }
 }

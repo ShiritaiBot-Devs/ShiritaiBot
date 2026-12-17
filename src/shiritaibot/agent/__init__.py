@@ -14,7 +14,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from shiritaibot.adapters.qq_official import QQReplyStream
-from shiritaibot.agent.commands import cancel_web_queue, command
+from shiritaibot.agent.commands import cancel_web_queue, command, slash_command
 from shiritaibot.agent.context import (
     ContextManager,
     ReviewHistory,
@@ -513,7 +513,7 @@ class AgentRuntime:
             )
             if not self.config.value.adapter_context_valid(ctx):
                 return "ignored"
-        if not ctx.routine_event and text.strip().startswith("/"):
+        if not ctx.routine_event and slash_command(text.strip()):
             shown = "/link" if text.strip().split(maxsplit=1)[0].lower() == "/link" else brief(text, 80)
             loop_logger(ctx, self.store).log(Text("agent.log.command", value=prompt_text("ROLE_OWNER") if ctx.owner else ctx.actor, brief=shown))
             locale, _ = await self.session_locale(ctx.session)

@@ -72,7 +72,7 @@ Vector search is brute force with numpy, and all vectors stay in memory: 100,000
 | `kb_import` | normal | Not available | Import a QQ file reference, a file in the session folder, or plain text |
 | `kb_delete` | sensitive | Not available | Delete a document |
 
-Ordinary policies restrict `kb_import` and `kb_delete` to the owner's private chat and imports to session workspaces or downloads. Full access allows files outside the workspace and uses the default library when no binding exists. Disabled libraries, format and size limits still apply.
+The owner in a private chat and authorized users in team sessions can use `kb_import` and `kb_delete`. Imports by path must stay within the session workspace or downloads directory. The `full_access` preset only changes approval requirements for authorized tools. Library bindings, enablement, path, format and size restrictions still apply.
 
 In a QQ private chat: the owner sends a file and says "save it to the knowledge base". The message contains `[QQ file ref <ref>: file name]`, and the model passes the ref to `kb_import`. Nothing is imported automatically; if the owner only sends a file without saying what it's for, the model asks or decides.
 

@@ -612,7 +612,7 @@ class GitHubPlugin(Plugin):
     async def check_owner(self, ctx, owner: str) -> str:
         if not OWNER.fullmatch(owner or ""):
             raise PublicError("githubPlugin.ownerInvalid")
-        if not ctx.full_access and owner.lower() not in await self.allowed():
+        if owner.lower() not in await self.allowed():
             raise PublicError("githubPlugin.ownerNotAllowed", owner=owner)
         return owner
 
@@ -632,7 +632,7 @@ class GitHubPlugin(Plugin):
 
     @staticmethod
     def require_owner(ctx) -> None:
-        if not ctx.full_access and (not ctx.owner or ctx.group or ctx.mode != "agent"):
+        if not ctx.owner or ctx.group or ctx.mode != "agent":
             raise PublicError("githubPlugin.ownerOnly")
 
     # ---- github_read ---------------------------------------------------------------------
@@ -647,7 +647,7 @@ class GitHubPlugin(Plugin):
                 "login": me["login"],
                 "name": me.get("name"),
                 "url": me.get("html_url"),
-                "allowed_owners": ["*"] if ctx.full_access else sorted(await self.allowed()),
+                "allowed_owners": sorted(await self.allowed()),
             }
         if action == "repos":
             owner = await self.check_owner(ctx, args.get("owner") or (await self.me())["login"])
@@ -905,7 +905,7 @@ class GitHubPlugin(Plugin):
             return {"dispatched": True}
         if action == "branch_delete":
             branch = ref_name(need(args, "branch")[0])
-            if not ctx.full_access and branch == await self.default_branch(repo):
+            if branch == await self.default_branch(repo):
                 raise PublicError("githubPlugin.defaultBranch")
             await self.api("DELETE", f"/repos/{repo}/git/refs/heads/{quote(branch, safe='/')}")
             return {"deleted": branch}
@@ -976,7 +976,7 @@ class GitHubPlugin(Plugin):
             base = self.context.session_workspace(ctx.session)
         base = base.resolve()
         source = (base / args.get("path", ".")).resolve()
-        if not ctx.full_access and not source.is_relative_to(base):
+        if not source.is_relative_to(base):
             raise PublicError("githubPlugin.pathOutside")
         if not (source / ".git").exists():
             raise PublicError("githubPlugin.notRepo")
@@ -1024,7 +1024,7 @@ class GitHubPlugin(Plugin):
         target = ref_name(args.get("target") or branch, "target")
         force = bool(args.get("force"))
         source = await asyncio.to_thread(self.source_repo, ctx, args)
-        if not ctx.full_access and force and target == await self.default_branch(repo):
+        if force and target == await self.default_branch(repo):
             raise PublicError("githubPlugin.forcePushDefault")
         url = f"{self.git_url}{repo}.git"
         mirror = self.context.data_dir / "mirrors" / (repo.lower().replace("/", "__") + ".git")

@@ -474,7 +474,6 @@ export interface PolicyRule {
 export interface ToolPolicy {
   access_version?: 2;
   risks: RiskPolicy;
-  /** 完全放行时始终关闭。其他预设默认开启。 */
   /** 按分组覆盖权限（支持内置分类、plugin:<id>、mcp:<server> 及 mcp/plugin 总分组）。 */
   categories?: Record<string, ToolPermission>;
   tools: Record<string, ToolPermission>;

@@ -19,7 +19,7 @@ from shiritaibot.adapters.feishu_transport import (
     FeishuTransport,
     ResourceTooLarge,
 )
-from shiritaibot.agent.commands import builtin_slash
+from shiritaibot.agent.commands import builtin_slash, slash_command
 from shiritaibot.api.event import MessageEvent
 from shiritaibot.config import AdapterConfig, ConfigService
 from shiritaibot.core import ApprovalPort, Context, PublicError, RuntimePort, now, uid
@@ -320,6 +320,7 @@ class Feishu:
         if prefix:
             text = text[len(prefix) :].lstrip(" ，,：:！!、\t\n") or prefix  # i18n: ok (separators in either language)
         settings = self.settings.value
+        keyword = settings.matches_wake_keyword(text)
         if not group:
             rest = settings.strip_wake_prefix(text)
             if rest != text and (
@@ -342,7 +343,7 @@ class Feishu:
         if (
             not group
             and settings.private_require_keyword
-            and not settings.matches_wake_keyword(text)
+            and not keyword
             and not text.startswith("/")
             and text.lower() not in STOP_WORDS
         ):
@@ -364,8 +365,11 @@ class Feishu:
                                      message.attachment_name, message.message_id),
             raw=message.raw,
         )
-        if group and not (prefix or mentioned_command):
-            if not self.group_command_allowed(message):
+        if (group and not (prefix or mentioned_command)) or (
+            not group and settings.private_require_keyword and not keyword
+            and text.startswith("/") and not slash_command(text)
+        ):
+            if group and not self.group_command_allowed(message):
                 # Group chatter without a wake word (attachments included) still reaches
                 # plugin listeners, as on OneBot, but never the model.
                 if self.hooks is not None:

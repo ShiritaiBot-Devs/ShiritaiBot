@@ -300,22 +300,15 @@ class Permissions:
         team = self._collaborative(ctx)
         if team and source.endswith("_default"):
             result = result.model_copy(update={"mode": "agent"})
-        # A team policy cannot switch off the sandbox or host guards, even when
-        # an older session carried the full-access preset.
-        if result.full_access and (team or (ctx.user_id and not ctx.owner)):
-            result = result.model_copy(update={"risks": ToolPolicy.model_validate({"preset": "autonomous"}).risks})
-        if ctx.user_autonomy and not result.full_access:
+        # User preferences affect approval only. Mode and isolation belong to the session.
+        if ctx.user_autonomy:
             preferences = ToolPolicy.model_validate(ctx.user_autonomy)
-            if not preferences.full_access:
-                result = result.model_copy(update={
-                    key: getattr(preferences, key) for key in preferences.model_fields_set
-                })
-        if team or (ctx.user_id and not ctx.owner and not result.full_access and ctx.access.granted("shell")):
+            result = result.model_copy(update={
+                key: getattr(preferences, key) for key in preferences.model_fields_set
+            })
+        if team or (ctx.user_id and not ctx.owner and ctx.access.granted("shell")):
             result = result.model_copy(update={"shell_workspace_isolation": True})
-        if result.full_access:
-            if result.mode != "agent" or result.shell_workspace_isolation:
-                result = result.model_copy(update={"mode": "agent", "shell_workspace_isolation": False})
-        elif ctx.session.startswith("group:") and self.caps(ctx.channel).force_chat_in_group:
+        if ctx.session.startswith("group:") and self.caps(ctx.channel).force_chat_in_group:
             result = result.model_copy(update={"mode": "chat"})
         return result, source
 
@@ -350,8 +343,6 @@ class Permissions:
         if not ctx.user_id or ctx.owner or ctx.group or not ctx.channel_ref or not await self.context_valid(ctx):
             raise PublicError("approvals.bindingChanged")
         updated = update(self.session_policy(ctx))
-        if updated and updated.full_access:
-            raise PublicError("approvals.policyDenied")
         data = updated.model_dump(include=set(ToolPolicy.model_fields)) if updated else {}
         if not await self.store.execute(
             "UPDATE users SET autonomy=?,updated=? WHERE id=? AND tier<>'blocked' "
@@ -412,11 +403,8 @@ class Permissions:
 
     def tool_policy(self, ctx: Context) -> ToolPolicy:
         if ctx.background:
-            profile = (ToolPolicy.model_validate(ctx.tool_policy) if ctx.tool_policy
-                       else self.config.value.policy.proactive_default)
-            if self._collaborative(ctx) and profile.full_access:
-                return profile.model_copy(update={"risks": ToolPolicy.model_validate({"preset": "autonomous"}).risks})
-            return profile
+            return (ToolPolicy.model_validate(ctx.tool_policy) if ctx.tool_policy
+                    else self.config.value.policy.proactive_default)
         return self.session_policy(ctx)
 
     @staticmethod
@@ -590,14 +578,7 @@ class Permissions:
                 or (tool.available and not tool.available(ctx))
             )
 
-        if profile.full_access:
-            if unavailable():
-                return PermissionTrace("deny", "available", effective_risk=tool.risk, reason="unavailable")
-            return PermissionTrace(
-                "allow", "full_access", effective_risk=tool.risk, reason="preset:full_access"
-            )
-
-        # L1：普通策略的身份、模式、作用域及运行环境检查。
+        # L1 applies to every approval preset, including full_access.
         if not ctx.access.granted(tool.name, tool.category):
             return PermissionTrace("deny", "capability", effective_risk=tool.risk, reason="capability_denied")
         isolation = ctx.collaborative or isinstance(profile, SessionPolicy) and profile.shell_workspace_isolation
@@ -1581,8 +1562,6 @@ class Permissions:
     def can_review(self, scope: str, approver: Context | None) -> bool:
         if approver is None:
             return True  # 已鉴权的 WebUI 审批 API。
-        if scope == approver.session and self.full_access(approver):
-            return self.config.value.adapter_context_valid(approver)
         if not approver.owner or approver.group or approver.background:
             return False
         approver_caps = self.caps(approver.session)

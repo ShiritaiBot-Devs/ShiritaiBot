@@ -69,7 +69,7 @@ Core's optional dependencies are enabled with `--extra` on the run command, for 
 
 ## Tool risk levels and session permissions
 
-Full access overrides tool visibility, per-tool denials and the host's role checks for plugin commands. Platform and message type still determine which handlers match. Use host-provided session services for access to scoped resources. The values of `ctx.owner` and `event.is_owner` still identify the actual sender.
+The `full_access` preset skips approvals for authorized tools. The host still checks tool visibility and filters plugin commands by role, platform and message type in both help and dispatch. Use host-provided session services for access to scoped resources. The values of `ctx.owner` and `event.is_owner` identify the actual sender.
 
 `risk` is required for `@hook.llm_tool(..., risk=...)` and `Context.register_tool`, and also when constructing a `Tool` directly. Valid values are `safe`, `normal`, `sensitive`, and `dangerous`; only `safe` counts as a safe tool. A missing or invalid value makes the plugin fail to load, and a failed reload keeps the old instance. Never mark a tool with side effects as safe.
 
@@ -269,7 +269,7 @@ timeout = 30
 | `github_admin` | dangerous | Create repositories, change repository settings and topics, set branch protection; **deleting repositories isn't offered** |
 | `github_push` | sensitive | Push a local branch to GitHub |
 
-Ordinary policies require the owner's private Agent session or WebUI, check `allowed_owners` and block force pushes and deletion on the default branch. Full access skips these local restrictions and allows repositories outside the workspace. GitHub token permissions and remote branch protection still apply. Issue, PR, and file contents are treated as untrusted material.
+GitHub tools require the owner's private chat or WebUI in Agent mode. Repository owners must be in `allowed_owners`, which defaults to the account associated with the token. Pushes must originate from a repository in the session or selected subagent workspace. The plugin blocks deletion of or force pushes to the default branch. These checks, GitHub token permissions and remote branch protection still apply with `full_access`. Treat issue, PR and file contents as untrusted material.
 
 **The token never enters the shell or subagents.** The plugin only injects `GIT_AUTHOR_*` / `GIT_COMMITTER_*` into the shell tool and subagents through `PluginContext.set_process_env`, so a `git commit` the model runs in the shell uses the bot identity; pushing has to go through `github_push`. That tool doesn't run git in the model-controlled repository (its config and hooks could read credentials). Instead, it fetches the branch into a plugin-private bare mirror in `<home>/plugin_data/github/mirrors/` and pushes from the mirror with the token. The token is passed to git through an environment variable and never appears in command-line arguments or tool output. Pass `subagent_run` when pushing a subagent's changes.
 

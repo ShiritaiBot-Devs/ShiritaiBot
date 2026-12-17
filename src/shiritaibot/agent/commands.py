@@ -12,7 +12,7 @@ from shiritaibot.agent.help_menu import HelpSection, render_help_menu
 from shiritaibot.auth import commands as command_policy
 from shiritaibot.auth.commands import DM_COMMANDS, can_manage_dm
 from shiritaibot.auth.menu import RISK_LABELS
-from shiritaibot.config import SessionPolicy, Settings, preset_risks
+from shiritaibot.config import SessionPolicy, Settings
 from shiritaibot.core import PublicError, uid
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
@@ -68,11 +68,21 @@ COMMAND_GROUPS = {
 log = get_logger("commands.log.source")
 
 
-def builtin_slash(text: str) -> bool:
+def slash_command(text: str, *, builtin_only: bool = False) -> bool:
+    """A question like /stop怎么用 is prose. Plugins match their own exact aliases."""
     if not text.startswith("/"):
         return False
     parts = text[1:].split(maxsplit=1)
-    return bool(parts) and parts[0].lower() in BUILTIN_COMMANDS
+    if not parts:
+        return not builtin_only  # A bare slash opens help in an active chat.
+    name = parts[0].lower()
+    if name in {"stop", "cancel", "clear", "reset"} and len(parts) > 1:
+        return False
+    return name in BUILTIN_COMMANDS if builtin_only else bool(re.fullmatch(r"[a-z0-9_-]+", name))
+
+
+def builtin_slash(text: str) -> bool:
+    return slash_command(text, builtin_only=True)
 
 
 def collaboration_text(ctx, settings: Settings) -> str:
@@ -122,6 +132,63 @@ def help_sections(runtime, ctx) -> list[HelpSection]:
         for key in dict.fromkeys((*configured, *titles))
         if configured.get(key, True) and entries.get(key)
     ]
+
+
+def permission_usage(ctx, name: str) -> str:
+    private = ctx.access.private and not ctx.background
+    if name == "tools" and not private:
+        return t("commands.help.listTools")
+    lines = [t("commands.permissions.view", command=name)]
+    if private or (not ctx.owner and can_manage_dm(ctx) and ctx.channel_ref):
+        if not private:
+            lines.append(t("commands.permissions.personal"))
+        lines.append(t("commands.permissions.edit", command=name))
+        lines.append(t("commands.permissions.fullAccess", command=name))
+        if private:
+            lines.append(t("commands.permissions.owner", command=name))
+    else:
+        lines.append(t("commands.permissions.readOnly"))
+    return "\n".join(lines)
+
+
+def command_help(runtime, ctx, argument: str) -> str:
+    from shiritaibot.plugin.core.hooks import usage
+
+    tokens = argument.removeprefix("/").split()
+    if len(tokens) == 1:
+        key = tokens[0].lower()
+        name = ALIASES.get(key, key)
+        if name in visible_builtin_commands(ctx, runtime.registry):
+            if name in {"permissions", "tools"}:
+                return permission_usage(ctx, name)
+            if name == "new" and can_manage_dm(ctx):
+                answer = t("commands.help.syntax.newDm")
+            elif name == "lang" and not command_policy.can_manage_context(ctx):
+                answer = t("commands.help.syntax.viewLanguage")
+            elif name == "link" and ctx.session.startswith("web:"):
+                answer = t("commands.help.syntax.linkWeb")
+            elif name in {
+                "help", "link", "model", "persona", "lang", "switch", "rename", "archive", "delete",
+                "clear", "goal", "mode", "memory", "approve", "deny", "grants",
+            }:
+                answer = t(f"commands.help.syntax.{name}")
+            else:
+                answer = f"/{name} · {t(COMMANDS[name])}"
+            for alias, target in ALIASES.items():
+                if target == name:
+                    answer += "\n" + t("commands.help.alias", alias=alias)
+            return answer
+    hooks = getattr(runtime, "hooks", None)
+    if tokens and hooks is not None:
+        lines = [
+            f"{usage(handler)} · {t(handler.description)}" if handler.description else usage(handler)
+            for handler in hooks.commands_for_context(ctx)
+            if len(tokens) <= len(handler.path)
+            and all(token in handler.path[i] for i, token in enumerate(tokens))
+        ]
+        if lines:
+            return "\n".join(lines)
+    return t("commands.help.unavailable")
 
 
 async def cancel_web_queue(runtime, ctx):
@@ -179,7 +246,9 @@ async def command(runtime, ctx, text):
         await command_policy.authorize(ctx, name, argument, cfg, runtime.registry)
         allowed_models = None if ctx.access.account else cfg.tier_for(ctx.user_tier).allowed_models
         allowed_personas = None if ctx.access.account else cfg.public_personas
-        if name == "help":
+        if name == "help" and argument:
+            answer = command_help(runtime, ctx, argument)
+        elif name == "help":
             sections = help_sections(runtime, ctx)
             body = "\n\n".join(
                 title + "\n" + "\n".join(
@@ -414,7 +483,7 @@ async def command(runtime, ctx, text):
                     if target_cat in known_categories or has_prefix:
                         expand_category = target_cat
                     else:
-                        raise PublicError("commands.tools.unknownGroup", category=target_cat)
+                        raise PublicError("commands.tools.unknownGroup", category=target_cat, command=name)
                 else:
                     if not private and (ctx.group or args[0] == "mode"):
                         raise PublicError("commands.ownerPrivateOnly")
@@ -422,7 +491,7 @@ async def command(runtime, ctx, text):
                         profile = await save_policy(ctx, lambda _: None)
                         mutated = True
                     else:
-                        usage = t("commands.tools.usage")
+                        usage = permission_usage(ctx, name) if name != "mode" else t("commands.help.syntax.mode")
                         if len(args) not in {2, 3}:
                             raise PublicError(usage)
 
@@ -460,13 +529,11 @@ async def command(runtime, ctx, text):
                                     else:
                                         data["categories"][cat] = value
                                 else:
-                                    raise PublicError("commands.tools.invalid")
+                                    raise PublicError("commands.tools.invalid", command=name)
                             elif len(args) == 2:
                                 target, value = args
                                 if target == "mode" and value in {"agent", "chat"}:
                                     data["mode"] = value
-                                    if current.full_access and value == "chat":
-                                        data["risks"] = preset_risks("balanced")
                                 elif target == "preset" and (template := cfg.policy.execution_preset(value)) is not None:
                                     data.update(template.model_dump())
                                 elif target in runtime.registry.tools and value in {
@@ -481,14 +548,10 @@ async def command(runtime, ctx, text):
                                     else:
                                         data["tools"][target] = value
                                 else:
-                                    raise PublicError("commands.tools.invalid")
+                                    raise PublicError("commands.tools.invalid", command=name)
                             else:
                                 raise PublicError(usage)
-                            updated = SessionPolicy.model_validate(data)
-                            if updated.full_access and not current.full_access:
-                                updated.mode = "agent"
-                                updated.shell_workspace_isolation = False
-                            return updated
+                            return SessionPolicy.model_validate(data)
 
                         profile = await save_policy(ctx, update)
                         mutated = True
@@ -594,7 +657,8 @@ async def command(runtime, ctx, text):
                             line += t("commands.tools.groupUnavailable", count=unavailable_count)
                         lines.append(line)
                     if lines:
-                        answer += "\n" + "\n".join(lines) + t("commands.tools.groupHint")
+                        answer += "\n" + "\n".join(lines)
+                answer += "\n" + t("commands.tools.groupHint", command=name)
             if profile.full_access:
                 answer += t("commands.tools.fullAccess")
             if profile.mode == "chat":

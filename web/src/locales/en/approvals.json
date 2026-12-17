@@ -90,13 +90,13 @@
   "riskMatrix": "Execution by risk level",
   "preset": {
     "configure": "Configure execution presets",
-    "editHint": "Changes apply the next time this preset is selected. Existing policies stay as they are. Full access is a separate option.",
+    "editHint": "Changes apply the next time this preset is selected. Existing policies stay as they are. No approval is a separate preset.",
     "changed": "Custom risk levels or tool rules",
     "help": "Selecting a preset copies its risk levels, tool groups and individual rules into the current default policy.",
     "custom": "Custom (risk levels below were changed)",
     "label": "Execution preset"
   },
-  "fullAccessHint": "Full access uses Agent mode and overrides tool restrictions, sensitive file protections and shell isolation. Choose another preset to configure these limits.",
+  "fullAccessHint": "Authorized tools available in the current mode run without approval. Choose another preset to set approval rules for tools and groups.",
   "sandbox": {
     "help": "When on, only this session's directory and temporary directories are writable. Requires Linux and bubblewrap.",
     "label": "Shell workspace isolation"

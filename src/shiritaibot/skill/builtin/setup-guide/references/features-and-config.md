@@ -85,6 +85,7 @@
 - `/memory`：查看长期记忆状态（主人私聊）
 - `/tasks`：查看运行中的子代理任务（主人私聊）
 - `/permissions` / `/tools`：查看当前会话权限策略与可用工具
+- `/help permissions` 查看权限命令的用法和示例。在允许调整策略的私聊中，发送 `/permissions preset full_access` 让已授权的工具免审，发送 `/permissions preset balanced` 恢复平衡预设。对主人和其他角色，免审都保留会话模式、角色授权及工作区隔离。
 - `/lang`：单独切换当前会话的语言（中文 / 英文）
 - `/new`（别名 `/clear`、`/reset`）：在自己的私聊里开始新上下文，保留聊天记录和长期记忆。群聊仅限主人。
 - `/stop`：中止当前运行。

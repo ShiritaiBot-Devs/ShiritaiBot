@@ -77,7 +77,7 @@
     "description": "用 subagent_instances 返回的 id 异步启动已配置实例。prompt 写明完整任务，启动后结束本轮，结果自动送达。"
   },
   "subagent_spawn": {
-    "description": "异步启动免配置内置子代理并返回 ID。默认继承权限。普通策略下 read_only、tools、skills 可收紧范围，完全放行时忽略这些限制；用 subagent_send 续接。写明完整任务，启动后结束本轮，结果自动送达。"
+    "description": "异步启动免配置内置子代理并返回 ID。默认继承权限，可用 read_only、tools、skills 收紧范围，用 subagent_send 续接。写明完整任务，启动后结束本轮，结果自动送达。"
   },
   "subagent_instances": {
     "description": "列出已启用的子代理实例、模型和权限，返回的 id 可用于 subagent_start。"
@@ -94,7 +94,7 @@
       "messageId": "QQ 消息 ID",
       "adapter": "OneBot 实例 id（可选）",
       "image": "当前会话的本地图片路径。主人在 Agent 模式下也可以使用 HTTPS 链接或插件数据目录中的图片。",
-      "file": "会话工作目录内的相对路径或 qq_file_download 返回的路径。主人在 Agent 模式下也可使用插件数据目录（plugin_data/...）内的绝对路径。完全放行时可指定其他本机路径。",
+      "file": "会话工作目录内的相对路径或 qq_file_download 返回的路径。主人在 Agent 模式下也可使用插件数据目录（plugin_data/...）内的绝对路径。",
       "fileRef": "QQ 文件引用的 32 位十六进制 ID。聊天中的附件标记里，ID 在冒号前。",
       "wakeup": "使用 QQ 官方单聊互动召回，受平台周期和权限限制",
       "dualTarget": "OneBot 使用数字 ID，QQ 官方使用 OpenID。"
@@ -205,7 +205,7 @@
     "recursion": "tool_call 不能代理元工具。"
   },
   "fileRead": {
-    "description": "读取文本、图片或文档，列出目录。相对路径基于工作区，完全放行时可访问工作区外路径。文本可按行分页。",
+    "description": "在工作区内读取文本、图片或文档，列出目录。文本可按行分页。",
     "denied": "只能读取工作区内的普通文件和目录，敏感路径已屏蔽。",
     "tooLarge": "文件超过 20 MiB，可使用 shell 分段处理。",
     "badImage": "无法读取此图片。",

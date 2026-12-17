@@ -724,6 +724,7 @@ function traceBadgeFromServer(trace: PermissionTrace): TraceBadge {
 // 不可被策略草稿解除的 L1 硬底线层（mode 仍可由用户草稿实时切换并预览）。
 export const HARD_L1_LAYERS = new Set([
   "capability",
+  "guard",
   "adapter",
   "visibility",
   "available",
@@ -733,15 +734,7 @@ export const HARD_L1_LAYERS = new Set([
 ]);
 
 /** 判断后端返回的 trace 是否属于不可被策略草稿解除的 L1 硬拒绝。 */
-export function isHardL1Deny(
-  trace?: PermissionTrace,
-  fullAccess = false,
-): boolean {
-  if (fullAccess)
-    return (
-      trace?.decision === "deny" &&
-      (trace.layer === "adapter" || trace.layer === "capability")
-    );
+export function isHardL1Deny(trace?: PermissionTrace): boolean {
   return Boolean(
     trace && trace.decision === "deny" && HARD_L1_LAYERS.has(trace.layer),
   );
@@ -789,8 +782,7 @@ export function deriveTraceBadge({
     target === "session" &&
     hasEffectiveCatalog &&
     tool?.trace &&
-    (!dirtyPolicy ||
-      isHardL1Deny(tool.trace, matchPreset(profile.risks) === "full_access"))
+    (!dirtyPolicy || isHardL1Deny(tool.trace))
   ) {
     return traceBadgeFromServer(tool.trace);
   }
@@ -801,17 +793,17 @@ export function deriveTraceBadge({
       tone: "warn",
     };
   }
-  if (matchPreset(profile.risks) === "full_access") {
-    return {
-      layer: "full_access",
-      label: TRACE_LAYER_META.full_access.label(),
-      tone: "warn",
-    };
-  }
   if (mode === "chat" && !tool.chat) {
     return {
       layer: "mode",
       label: i18n.t("permissions:trace.layer.mode"),
+      tone: "warn",
+    };
+  }
+  if (matchPreset(profile.risks) === "full_access") {
+    return {
+      layer: "full_access",
+      label: TRACE_LAYER_META.full_access.label(),
       tone: "warn",
     };
   }

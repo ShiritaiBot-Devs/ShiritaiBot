@@ -152,7 +152,31 @@
     "description": "查看后台子代理任务（仅主人私聊）"
   },
   "help": {
-    "description": "查看命令帮助",
+    "description": "查看命令列表，发送 /help 命令名 查看用法",
+    "unavailable": "找不到这个命令，或当前会话无法使用它。发送 /help 查看可用命令。",
+    "alias": "别名 /{alias}",
+    "listTools": "/tools 列出本会话可用的工具及说明。",
+    "syntax": {
+      "help": "/help 查看命令列表\n/help <命令名> 查看用法，例如 /help permissions。也可用 /help /permissions 或 /help 插件命令 子命令。",
+      "link": "/link 在私聊中获取一次性绑定码\n/link <绑定码> 关联另一端的账号\n/link confirm 1 确认本人请求，/link confirm 2 拒绝。请勿转交绑定码。",
+      "linkWeb": "/link 生成一次性绑定码，在自己的另一端发送 /link <绑定码>。请勿转交绑定码。",
+      "model": "/model 查看当前模型\n/model <模型标识> 切换模型，用 /models 查看可选标识\n/model default 恢复默认路由",
+      "persona": "/persona 查看当前人设\n/persona <人设标识> 切换人设，用 /personas 查看可选标识\n/persona default 恢复默认人设",
+      "lang": "/lang 查看当前语言\n/lang zh-CN 切换为中文，/lang en 切换为英语\n/lang default 恢复默认语言",
+      "viewLanguage": "/lang 查看本会话的当前语言。",
+      "newDm": "/new [标题] 新建并切换到私聊会话，例如 /new 旅行计划",
+      "switch": "/switch <编号或标题> 切换私聊会话，例如 /switch 2。用 /sessions 查看编号。",
+      "rename": "/rename <新标题> 重命名当前会话，例如 /rename 旅行计划",
+      "archive": "/archive [编号或标题] 归档指定会话。省略参数时归档当前会话。",
+      "delete": "/delete <编号或标题> 从列表删除指定会话。用 /sessions 查看编号。",
+      "clear": "/clear 清空当前上下文，保留历史记录和长期记忆。",
+      "goal": "/goal <目标> 启动长程目标\n/goal status 查看进度\n/goal pause 暂停，/goal resume 继续，/goal clear 清除目标\n/goal resume steps=50 seconds=600 tokens=50000 continuations=2 追加预算并继续",
+      "mode": "/mode 查看当前模式\n/mode agent 切换到 Agent 模式，/mode chat 切换到聊天模式",
+      "memory": "/memory 查看长期记忆\n/memory <关键词> 搜索记忆，例如 /memory 旅行",
+      "approve": "/approve <审批编号> 同意这一次操作",
+      "deny": "/deny <审批编号> [原因] 拒绝这一次操作，可附上原因",
+      "grants": "/grants 查看免问授权与活跃租约\n/grants revoke <工具名、规则 ID 或租约 ID> [会话] 撤销授权"
+    },
     "empty": "当前会话没有可显示的命令。",
     "title": "ShiritaiBot 命令帮助\n\n{body}",
     "imageTitle": "命令帮助"
@@ -176,20 +200,19 @@
     "unavailable": "（当前不可用）",
     "saved": "\n已保存。模式从下一轮生效，工具权限立即应用。",
     "ownerOnly": "只有主人可以修改 Main 会话的模式和工具权限。",
-    "invalid": "工具、分组、模式、预设或权限值无效。使用 /tools 查看分组。",
-    "unknownGroup": "未找到工具分组：{category}。使用 /tools 查看所有分组。",
+    "invalid": "工具、分组、模式、预设或权限值无效。发送 /help {command} 查看用法。",
+    "unknownGroup": "未找到工具分组「{category}」。发送 /{command} 查看分组，/help {command} 查看用法。",
     "groupInherit": "跟随风险预设",
     "groupHeader": "分组 {category} · {policy}",
     "groupRow": "{category}（{count} 个工具）· {policy}",
     "groupCustom": "，{count} 项单独覆写",
     "groupUnavailable": "，{count} 项不可用",
     "groupEmpty": "该分组当前没有已加载的工具。",
-    "groupHint": "\n查看分组详情：/tools 分组名；按组设置：/tools group 分组名 deny|manual|auto|allow|inherit",
-    "fullAccess": "\n完全放行已启用。所有可用工具和命令免审，忽略单独限制及 Shell 隔离。切换其他预设可恢复限制，/mode chat 将切换到平衡。",
+    "groupHint": "/{command} <分组名> 查看详情，/help {command} 查看完整用法。",
+    "fullAccess": "\n已启用全部免审。仅对已授权的工具生效，保留当前模式、Shell 隔离和系统安全限制。",
     "chatHint": "\nChat 模式仅开放基础对话工具，扩展功能需切换为 Agent。",
     "summary": "当前会话：{session}\n模式：{mode}\n预设：{preset_name}（{risk_summary}）",
-    "description": "按分组查看工具权限；/tools 分组名 展开详情；/tools group 分组名 权限；/tools 工具名 权限；/tools preset 预设",
-    "usage": "用法：/tools [分组名]；/tools group 分组名 deny|manual|auto|allow|inherit；/tools 工具名 deny|manual|auto|allow|inherit；/tools risk safe|normal|sensitive|dangerous deny|manual|auto|allow；/tools mode agent|chat；/tools preset strict|balanced|autonomous|full_access；/tools reset"
+    "description": "查看当前工具，发送 /help tools 查看用法"
   },
   "memory": {
     "title": "长期记忆：\n",
@@ -226,7 +249,13 @@
     "sent": "已发送停止请求；仅会停止你有权控制的任务。"
   },
   "permissions": {
-    "description": "查看当前工具的权限与审批要求"
+    "description": "查看工具权限与审批要求，发送 /help permissions 查看用法",
+    "view": "/{command} 查看当前权限和分组\n/{command} <分组名> 展开工具列表，例如 /{command} files",
+    "readOnly": "当前会话只能查看权限。",
+    "personal": "以下设置只调整个人审批偏好，不能扩大账号授权范围。",
+    "edit": "\n/{command} group <分组名> <权限> 设置整组，例如 /{command} group files manual\n/{command} <工具名> <权限> 设置单个工具，例如 /{command} file_read inherit\n/{command} risk <等级> <权限> 设置风险等级，等级可选 safe、normal、sensitive、dangerous\n/{command} preset strict|balanced|autonomous 切换预设\n/{command} reset 清除自定义设置\n\n权限可选 deny 禁止、manual 人工审批、auto 模型审批、allow 免审。工具和分组还可用 inherit 取消单独设置。",
+    "fullAccess": "/{command} preset full_access 对已授权的工具全部免审，保留角色权限和工作区隔离。",
+    "owner": "/{command} mode agent|chat 切换会话模式"
   },
   "ownerOnlyModelPersona": "只有主人可以切换模型或人格。",
   "ownerPrivateOnly": "此命令仅限主人私聊或 WebUI 使用。",
