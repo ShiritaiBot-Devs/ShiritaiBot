@@ -270,7 +270,9 @@ timeout = 30
 | `github_admin` | dangerous | 创建仓库、修改仓库设置和 topics、设置分支保护；**不提供删除仓库** |
 | `github_push` | sensitive | 把本地分支推送到 GitHub |
 
-GitHub 工具仅供主人在私聊或 WebUI 的 Agent 模式下使用。仓库 owner 须在 `allowed_owners` 内，留空时仅允许令牌所属账号。推送的源仓库须在当前会话或指定子代理的工作区内，禁止删除或强推默认分支。即使选择 `full_access`，这些限制、GitHub 令牌权限和远端分支保护仍然生效。Issue、PR 和文件内容视为不可信资料。
+主人默认可在 Agent 模式的群聊、私聊和 WebUI 使用这五个工具。其他用户需要角色或个人授权。例如，管理员用 `/access <用户 ID> github_read on` 单独开放读取，不会同时开放写入、发布、管理或推送。审批由发起人用 `/permissions` 设置。GitHub CI 监听还需 `github_read` 授权。
+
+仓库 owner 须在 `allowed_owners` 内，留空时仅允许令牌所属账号。推送的源仓库须在当前会话或有权访问的子代理工作区内，禁止删除或强推默认分支。即使选择 `full_access`，这些限制、GitHub 令牌权限和远端分支保护仍然生效。Issue、PR 和文件内容视为不可信资料。
 
 **token 不进入 shell 和子代理。** 插件只通过 `PluginContext.set_process_env` 向 shell 工具和子代理注入 `GIT_AUTHOR_*` / `GIT_COMMITTER_*`，模型在 shell 里 `git commit` 即使用 bot 身份；推送必须调用 `github_push`。该工具不在模型控制的仓库里运行 git（其配置和 hooks 可能读取凭据），而是把分支 fetch 到插件私有的裸镜像 `<home>/plugin_data/github/mirrors/`，再从镜像带 token 推送；token 经环境变量传给 git，不出现在命令行参数和工具输出中。推送子代理的改动时传 `subagent_run`。
 

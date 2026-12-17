@@ -40,7 +40,6 @@
   "runInvalid": "subagent_run isn't a valid subagent run ID",
   "reviewBody": "COMMENT / REQUEST_CHANGES need a body",
   "connectFailed": "GitHub connection failed ({name})",
-  "ownerOnly": "Only the owner, in Agent mode in a private chat or the WebUI, can use GitHub",
   "argsRequired": "{action} needs arguments: {fields}",
   "proxyInvalid": "Invalid proxy URL: it must start with http(s):// or socks5(h)://",
   "httpError": "GitHub returned {status_code}: {message}",

@@ -384,7 +384,7 @@ class GitHubPlugin(Plugin):
             self.read,
             read_only=True,
             risk="safe",
-            visibility="owner_private",
+            visibility="owner_any",
             assess=make_github_assess("github_read"),
         )
         register(
@@ -411,7 +411,7 @@ class GitHubPlugin(Plugin):
             ),
             self.write,
             risk="normal",
-            visibility="owner_private",
+            visibility="owner_any",
             assess=make_github_assess("github_write"),
         )
         register(
@@ -444,7 +444,7 @@ class GitHubPlugin(Plugin):
             ),
             self.publish,
             risk="sensitive",
-            visibility="owner_private",
+            visibility="owner_any",
             assess=make_github_assess("github_publish"),
         )
         register(
@@ -473,7 +473,7 @@ class GitHubPlugin(Plugin):
             ),
             self.admin,
             risk="dangerous",
-            visibility="owner_private",
+            visibility="owner_any",
             assess=make_github_assess("github_admin"),
         )
         register(
@@ -493,16 +493,15 @@ class GitHubPlugin(Plugin):
             self.push,
             risk="sensitive",
             timeout=300,
-            visibility="owner_private",
+            visibility="owner_any",
             assess=make_github_assess("github_push"),
         )
 
-    @hook.watch_probe("ci", min_interval=60, schema={
+    @hook.watch_probe("ci", read_tool="github_read", min_interval=60, schema={
         **schema({"repo": REPO_ARG, "run_id": INT, "pr": NUMBER}, ["repo"]),
         "oneOf": [{"required": ["run_id"]}, {"required": ["pr"]}],
     })
     async def watch_ci(self, ctx, params):
-        self.require_owner(ctx)
         repo = await self.repo(ctx, params)
         if "run_id" in params:
             run = await self.api("GET", f"/repos/{repo}/actions/runs/{params['run_id']}")
@@ -630,15 +629,9 @@ class GitHubPlugin(Plugin):
         await self.check_owner(ctx, repo.split("/")[0])
         return repo
 
-    @staticmethod
-    def require_owner(ctx) -> None:
-        if not ctx.owner or ctx.group or ctx.mode != "agent":
-            raise PublicError("githubPlugin.ownerOnly")
-
     # ---- github_read ---------------------------------------------------------------------
 
     async def read(self, ctx, args):
-        self.require_owner(ctx)
         action = args["action"]
         limit = {"per_page": args.get("limit", 20)}
         if action == "whoami":
@@ -785,7 +778,6 @@ class GitHubPlugin(Plugin):
     # ---- github_write --------------------------------------------------------------------
 
     async def write(self, ctx, args):
-        self.require_owner(ctx)
         action = args["action"]
         repo = await self.repo(ctx, args)
         if action == "issue_create":
@@ -860,7 +852,6 @@ class GitHubPlugin(Plugin):
         return ""
 
     async def publish(self, ctx, args):
-        self.require_owner(ctx)
         action = args["action"]
         repo = await self.repo(ctx, args)
         if action == "pr_merge":
@@ -914,7 +905,6 @@ class GitHubPlugin(Plugin):
     # ---- github_admin --------------------------------------------------------------------
 
     async def admin(self, ctx, args):
-        self.require_owner(ctx)
         action = args["action"]
         if action == "repo_create":
             (name,) = need(args, "name")
@@ -965,15 +955,22 @@ class GitHubPlugin(Plugin):
 
     # ---- github_push ---------------------------------------------------------------------
 
-    def source_repo(self, ctx, args) -> Path:
-        root = self.context.workspaces
+    async def source_workspace(self, ctx, args) -> Path:
+        host = self.context._require_host()
         run = args.get("subagent_run")
         if run:
+            from shiritaibot.auth.delegation import require_run
+
             if not RUN.fullmatch(run):
                 raise PublicError("githubPlugin.runInvalid")
-            base = root / run
-        else:
-            base = self.context.session_workspace(ctx.session)
+            row = require_run(ctx, await host.store.get("subagent_run", run))
+            return Path(row["workspace"])
+        return ctx.files(host.home).workspace
+
+    @staticmethod
+    def source_repo(base: Path, args: dict) -> Path:
+        if base.resolve() != base.absolute():
+            raise PublicError("tools.workspaceRedirected")
         base = base.resolve()
         source = (base / args.get("path", ".")).resolve()
         if not source.is_relative_to(base):
@@ -1018,12 +1015,12 @@ class GitHubPlugin(Plugin):
         return output
 
     async def push(self, ctx, args):
-        self.require_owner(ctx)
         repo = await self.repo(ctx, args)
         branch = ref_name(args["branch"])
         target = ref_name(args.get("target") or branch, "target")
         force = bool(args.get("force"))
-        source = await asyncio.to_thread(self.source_repo, ctx, args)
+        workspace = await self.source_workspace(ctx, args)
+        source = await asyncio.to_thread(self.source_repo, workspace, args)
         if force and target == await self.default_branch(repo):
             raise PublicError("githubPlugin.forcePushDefault")
         url = f"{self.git_url}{repo}.git"

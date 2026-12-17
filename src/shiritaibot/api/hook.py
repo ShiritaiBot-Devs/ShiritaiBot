@@ -151,14 +151,20 @@ class _Hook:
 
     # Model tools ---------------------------------------------------------------------
 
-    def watch_probe(self, name: str, *, schema: dict, min_interval: int = 60):
-        """Register an async snapshot(ctx, params) returning data, default_triggered and event_id."""
+    def watch_probe(self, name: str, *, schema: dict, min_interval: int = 60, read_tool: str = ""):
+        """Register an async snapshot(ctx, params) returning data, default_triggered and event_id.
+
+        Set read_tool to apply this plugin's read-only tool policy to the probe. The host
+        evaluates its parameters with the probe name as the action.
+        """
         from jsonschema import Draft202012Validator
 
         if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or min_interval < 1:
             raise ValueError("invalid watch probe name or interval")
         Draft202012Validator.check_schema(schema)
         options = {"name": name, "schema": schema, "min_interval": min_interval}
+        if read_tool:
+            options["read_tool"] = read_tool
         return lambda func: _register(func, Registration("watch_probe", 0, options))
 
     def llm_tool(

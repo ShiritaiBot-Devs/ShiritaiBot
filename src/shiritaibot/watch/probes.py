@@ -287,6 +287,36 @@ class ProbeRegistry:
         Draft202012Validator(tool.schema).validate(params.get("arguments", {}))
         return tool
 
+    def plugin_target(self, kind, params, ctx):
+        """A plugin snapshot runs outside ToolRegistry, but can require the same read permission."""
+        if not kind.startswith("plugin:"):
+            return None
+        handler = self.plugins().get(kind)
+        if not handler:
+            raise ValueError("unknown watch probe")
+        name = handler.options.get("read_tool")
+        if not name:
+            return None
+        tool = self.app.registry.tools.get(name)
+        if not self.access.permits_probe(ctx, tool) or tool.plugin != handler.plugin:
+            raise ValueError("probe requires a permitted read-only tool")
+        return tool, {**params, "action": handler.options["name"]}
+
+    async def check_plugin(self, row, ctx):
+        probe = row["probe"]
+        target = self.plugin_target(probe["type"], probe["params"], ctx)
+        if target:
+            tool, args = target
+            approval = row.get("approval")
+            if not approval:
+                # Existing plugin watches predate per-tool grants. Never approve on a timer.
+                if not await self.app.permissions.context_valid(ctx) or (
+                    self.app.permissions.evaluate(ctx, tool, args)[0] != "allow"
+                ):
+                    raise ValueError("reauthorize this plugin probe")
+                return
+            await self.app.permissions.authorize(ctx, tool, args, watch_grant=approval)
+
     def describe(self, ctx):
         result = {
             k: {
@@ -298,12 +328,12 @@ class ProbeRegistry:
             }
             for k, v in SCHEMAS.items()
         }
-        result.update(
-            {
-                k: {**h.options, "snapshot": True, "push": True, "risk": "normal"}
-                for k, h in self.plugins().items()
-            }
-        )
+        for kind, handler in self.plugins().items():
+            try:
+                self.plugin_target(kind, {}, ctx)
+            except ValueError:
+                continue
+            result[kind] = {**handler.options, "snapshot": True, "push": True, "risk": "normal"}
         result["tool"]["tools"] = [
             {
                 "name": t.name,
@@ -341,6 +371,8 @@ class ProbeRegistry:
             http_params(p)
         if kind == "tool":
             self.target(p, ctx)
+        if kind.startswith("plugin:"):
+            self.plugin_target(kind, p, ctx)
         if kind == "event" and p.get("source") == "watch":
             raise ValueError("recursive watch event")
         access = self.access.context(ctx).access.files
@@ -427,6 +459,7 @@ class ProbeRegistry:
             return Observation(data=data if isinstance(data, dict) else {"result": data})
         if kind in self.plugins():
             handler = self.plugins()[kind]
+            await self.check_plugin(row, ctx)
             async with asyncio.timeout(60):
                 return Observation.model_validate(await handler.func(ctx, p))
         raise ValueError("push probe requires a sample event")

@@ -39,7 +39,6 @@
   "runInvalid": "subagent_run 不是有效的子代理运行 ID",
   "reviewBody": "COMMENT / REQUEST_CHANGES 需要 body",
   "connectFailed": "GitHub 连接失败（{name}）",
-  "ownerOnly": "仅限主人在私聊或 WebUI 的 Agent 模式下操作 GitHub",
   "argsRequired": "{action} 需要参数：{fields}",
   "proxyInvalid": "代理地址无效：需为 http(s):// 或 socks5(h):// 开头的 URL",
   "httpError": "GitHub 返回 {status_code}：{message}",

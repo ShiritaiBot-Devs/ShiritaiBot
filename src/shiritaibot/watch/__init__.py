@@ -205,6 +205,8 @@ class WatchManager:
         if probe.type == "tool":
             target = self.probes.target(probe.params, ctx)
             return await self.probes.access.grant(ctx, target, probe.params.get("arguments", {}))
+        if target := self.probes.plugin_target(probe.type, probe.params, ctx):
+            return await self.probes.access.grant(ctx, *target)
         return None
 
     def next_check(self, row):
@@ -444,7 +446,8 @@ class WatchManager:
         if mode == "replay" and data is None and not push:
             raise ValueError("replay requires sample data")
         approval = await self.authorize(item, ctx) if mode == "live" else None
-        row = stored if stored is not None else self.initial(item, ctx, approval, workspace)
+        # A live test uses the grant just issued for this invocation, without editing the saved watch.
+        row = {**stored, "approval": approval} if stored is not None else self.initial(item, ctx, approval, workspace)
         async with self.slot():
             if mode == "replay":
                 if (
@@ -667,6 +670,8 @@ class WatchManager:
                 row["needs_baseline"] = True
                 baseline = True
             incoming = self.storage.decode(job) if job else None
+            if incoming is not None and row["probe"]["type"].startswith("plugin:"):
+                await self.probes.check_plugin(row, self.probes.access.observation(ctx, row))
             obs = (
                 Observation.model_validate(incoming)
                 if incoming is not None
@@ -788,7 +793,9 @@ class WatchManager:
                 rebuild = changed_probe or any(
                     row[k] != definition[k] for k in ("script", "semantic")
                 )
-                if changed_probe or ("probe" in changes and item.probe.type in {"command", "tool"}):
+                if changed_probe or ("probe" in changes and (
+                    item.probe.type in {"command", "tool"} or item.probe.type.startswith("plugin:")
+                )):
                     row["approval"] = await self.authorize(item, ctx)
                 if changed_probe:
                     row.pop("token_hash", None)

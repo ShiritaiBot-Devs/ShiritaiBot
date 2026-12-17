@@ -1,4 +1,5 @@
 name: github
+multi_user: true
 display_name: GitHub
 desc:
   zh-CN: 以专用 bot 账号读写 GitHub 仓库；token 只在插件进程内使用，不进入模型上下文
