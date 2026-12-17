@@ -7,8 +7,13 @@ import {
   Plus,
   Search,
   Settings,
+  X,
 } from "lucide-react";
-import type { SessionGroupKey } from "../lib/sessions";
+import {
+  sessionTitle,
+  type SessionItem,
+  type SessionGroupKey,
+} from "../lib/sessions";
 import type { useThreadDirectory } from "../features/chat/threadDirectory";
 import { ChatSessionActions } from "../components/ChatSessionActions";
 import { SessionGroupRows } from "../components/SessionGroupRows";
@@ -30,6 +35,8 @@ export function WorkspaceSidebar({
   onNew,
   onSearch,
   onBack,
+  hidden,
+  onClose,
   onDelete,
   dirty,
   pending,
@@ -40,11 +47,13 @@ export function WorkspaceSidebar({
   onNew: () => void;
   onSearch: () => void;
   onBack: () => void;
+  hidden: ReadonlySet<string>;
+  onClose: (id: string) => void;
   onDelete: (id: string) => Promise<void>;
   dirty: ReadonlySet<string>;
   pending: number;
 }) {
-  const { t } = useTranslation(["chat", "shell"]);
+  const { t } = useTranslation(["chat", "shell", "common"]);
   const FooterIcon = route.settings ? ArrowLeft : Settings;
   const footerLabel = t(
     route.settings ? "shell:workspace.back" : "shell:pages.settings.label",
@@ -58,6 +67,12 @@ export function WorkspaceSidebar({
         "feishu-group",
         "background",
       ]),
+  );
+  // A legacy deep link may have no matching row in the latest user directory.
+  const dismissed = Array.from(
+    hidden,
+    (id): SessionItem =>
+      directory.titles.get(id) ?? { id, title: sessionTitle(id) },
   );
   return (
     <aside className="studio-sidebar">
@@ -109,7 +124,12 @@ export function WorkspaceSidebar({
           className="work-scroll-area studio-threads"
           aria-label={t("sidebar.list")}
         >
-          {directory.groups.map((group) => {
+          {directory.groups.map((source) => {
+            const group = {
+              ...source,
+              items: source.items.filter((item) => !hidden.has(item.id)),
+            };
+            if (!group.items.length) return null;
             const folded = closed.has(group.key);
             return (
               <section key={group.key}>
@@ -119,7 +139,7 @@ export function WorkspaceSidebar({
                   onClick={() =>
                     setClosed((prev) => {
                       const next = new Set(prev);
-                      if (folded) next.delete(group.key);
+                      if (next.has(group.key)) next.delete(group.key);
                       else next.add(group.key);
                       return next;
                     })
@@ -158,6 +178,17 @@ export function WorkspaceSidebar({
                             <small aria-label={t("sidebar.pending")}>!</small>
                           )}
                         </button>
+                        {["private", "unresolved", "background"].includes(
+                          group.key,
+                        ) && (
+                          <IconButton
+                            className="chat-more"
+                            label={t("common:close") + " · " + item.title}
+                            onClick={() => onClose(item.id)}
+                          >
+                            <X size={15} />
+                          </IconButton>
+                        )}
                         {item.id.startsWith("web:") && (
                           <ChatSessionActions
                             item={item}
@@ -172,6 +203,23 @@ export function WorkspaceSidebar({
               </section>
             );
           })}
+          {dismissed.length > 0 && (
+            <details>
+              <summary className="studio-group">
+                {t("sidebar.closed")} ({dismissed.length})
+              </summary>
+              {dismissed.map((item) => (
+                <div className="studio-thread" key={item.id}>
+                  <button title={item.id} onClick={() => go(chatPath(item.id))}>
+                    <span>
+                      {item.user && item.user.label + " · "}
+                      {item.title}
+                    </span>
+                  </button>
+                </div>
+              ))}
+            </details>
+          )}
         </nav>
       )}
       <button

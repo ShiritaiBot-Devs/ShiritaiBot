@@ -58,6 +58,7 @@
     "allowed": "Allowed."
   },
   "sidebar": {
+    "closed": "Closed sessions",
     "pending": "Awaiting approval",
     "running": "Running",
     "pinned": "Pinned",

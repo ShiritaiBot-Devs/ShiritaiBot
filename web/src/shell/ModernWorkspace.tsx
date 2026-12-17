@@ -18,12 +18,13 @@ import { ThreadView } from "../features/chat/ThreadView";
 import { useThreadDirectory } from "../features/chat/threadDirectory";
 import { settingsIndex } from "../features/settings/settingsSearch";
 import { tx } from "../i18n";
-import { sessionTitle } from "../lib/sessions";
+import { readValue, writeValue } from "../lib/composer";
+import { sessionRole, sessionTitle } from "../lib/sessions";
 import {
   chatPath,
   features,
   settingsGroups,
-  type workspaceRoute,
+  workspaceRoute,
 } from "../router/workspaceNavigation";
 import { IconButton, WorkspaceActionsHost, WorkspaceUI } from "../ui/workspace";
 import { SegmentedControl } from "../ui/SegmentedControl";
@@ -32,6 +33,18 @@ import { CommandPalette } from "../ui/CommandPalette";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import "./studio.css";
 import "../features/settings/settings.css";
+
+const hiddenKey = "shiritaibot-hidden-threads";
+function readHidden(): Set<string> {
+  try {
+    const ids = JSON.parse(readValue(hiddenKey) || "[]");
+    if (Array.isArray(ids))
+      return new Set(ids.filter((id) => typeof id === "string"));
+  } catch {
+    // Ignore malformed preferences.
+  }
+  return new Set();
+}
 
 interface ThreadProps extends PageProps {
   session: string;
@@ -70,6 +83,31 @@ export function ModernWorkspace({
   const { bindings } = useShortcuts();
   const directory = useThreadDirectory(client, draftSessions, session);
   const { data: threads, isFetching, isError } = directory.chats;
+  const [hidden, setHidden] = useState(readHidden);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Only explicit navigation can restore a closed thread. Directory polling cannot.
+  useEffect(() => {
+    const id = route.session;
+    if (!id) return;
+    setHidden((previous) => {
+      if (!previous.has(id)) return previous;
+      const next = new Set(previous);
+      next.delete(id);
+      return next;
+    });
+  }, [route.session]);
+  useEffect(() => {
+    writeValue(hiddenKey, hidden.size ? JSON.stringify([...hidden]) : "");
+  }, [hidden]);
+  function closeThread(id: string) {
+    setHidden((previous) => new Set(previous).add(id));
+    if (workspaceRoute(location.hash).session === id) {
+      history.replaceState(history.state, "", "#/chat");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      setDrawer(false);
+    }
+  }
+  const role = sessionRole(directory.titles.get(session)?.channel ?? session);
   const [newChatKey, setNewChatKey] = useState(0);
   const [rail, setRail] = useState(false),
     [drawer, setDrawer] = useState(false),
@@ -149,6 +187,8 @@ export function ModernWorkspace({
   const go = (path: string) => {
     setPalette(false);
     setDrawer(false);
+    if (route.session && path === chatPath(route.session))
+      heading.current?.focus();
     location.hash = "/" + path;
   };
   function newThread() {
@@ -269,6 +309,8 @@ export function ModernWorkspace({
     <WorkspaceSidebar
       route={route}
       directory={directory}
+      hidden={hidden}
+      onClose={closeThread}
       dirty={dirtyGroups}
       pending={pending}
       go={go}
@@ -307,7 +349,7 @@ export function ModernWorkspace({
               <Menu size={17} />
             </button>
             {!about && (
-              <h1>
+              <h1 ref={heading} tabIndex={-1}>
                 {route.settings
                   ? t("pages.settings.label")
                   : route.group
@@ -318,6 +360,15 @@ export function ModernWorkspace({
                         : t("chat:workspace.newChat"))}
               </h1>
             )}
+            {route.session &&
+              ["private", "unresolved", "background"].includes(role) && (
+                <IconButton
+                  label={t("common:close")}
+                  onClick={() => closeThread(session)}
+                >
+                  <X size={16} />
+                </IconButton>
+              )}
             {route.group?.id === "library" && (
               <IconButton
                 label={t("workspace.storage")}
