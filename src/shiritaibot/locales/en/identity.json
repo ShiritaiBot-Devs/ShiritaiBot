@@ -1,4 +1,8 @@
 {
+  "lookup": "Look up linked identities across adapters, DMs and groups by known ID. actor_id identifies the user in that chat. group_id identifies the group. For mentions use the target group's actor_id, never a DM OpenID. On ambiguous, specify the source and retry. Never guess missing IDs. Results do not guarantee delivery or notifications.",
+  "lookupId": "Internal ShiritaiBot user_id, QQ number, official QQ DM or group member OpenID, or Feishu user ID. Accepts qqofficial.AppID/OpenID.",
+  "lookupAdapter": "Source adapter instance ID to disambiguate the input. Results still include other adapters.",
+  "lookupSession": "Source session or channel key where the ID is known, to distinguish identical IDs in different groups.",
   "description": "Get a private code or use /link <code> to link your current identity",
   "invalidMerge": "Cannot merge or unlink this identity. Check the accounts and configured owner.",
   "unavailable": "No verification channel is available for this account.",

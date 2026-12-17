@@ -1,4 +1,8 @@
 {
+  "lookup": "凭已知 ID 查询同一用户在不同实例、私聊和群聊中的已关联身份。actor_id 是该会话中的用户 ID，group_id 是群 ID。群内提及时只用目标群的 actor_id，勿套用私聊 OpenID。ambiguous 时限定来源后重查，未找到时不要猜测。结果不保证当前可发送或能触发提醒。",
+  "lookupId": "ShiritaiBot 内部 user_id、QQ 号、QQ 官方私聊或群成员 OpenID、飞书用户 ID。支持 qqofficial.AppID/OpenID。",
+  "lookupAdapter": "来源适配器实例 ID，仅用于区分同名 ID，不限制返回的目标实例。",
+  "lookupSession": "已知 ID 所属的来源会话或通道标识，用于区分不同群里的相同 ID。",
   "description": "私聊生成绑定码，或输入 /link 绑定码 关联当前身份",
   "invalidMerge": "无法合并或解绑该身份，请检查账号与主人配置。",
   "unavailable": "该账号当前没有可用的验证通道。",

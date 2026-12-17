@@ -39,6 +39,26 @@ async def register_builtin(app) -> None:
     services = Services(app)
     registry.remove_plugin("builtin")
 
+    async def user_identity_lookup(ctx, args):
+        return await app.store.dm.lookup_ids(
+            str(args["id"]), adapter=args.get("adapter", ""),
+            source_session=args.get("source_session", ""), offset=args.get("offset", 0),
+        )
+
+    registry.add(Tool(
+        "user_identity_lookup", "identity.lookup",
+        schema({
+            "id": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 256},
+                             {"type": "integer", "minimum": 1}], "description": "identity.lookupId"},
+            "adapter": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "identity.lookupAdapter"},
+            "source_session": {"type": "string", "minLength": 1, "maxLength": 512,
+                               "description": "identity.lookupSession"},
+            "offset": {"type": "integer", "minimum": 0, "maximum": 1000000},
+        }, ["id"]),
+        user_identity_lookup, "safe", read_only=True, category="identity", tier="deferred",
+        available=lambda ctx: ctx.mode == "agent",
+    ))
+
     async def identity_link_request(ctx, args):
         if not ctx.channel_ref or not await app.permissions.context_valid(ctx):
             raise PublicError("identity.unavailable")

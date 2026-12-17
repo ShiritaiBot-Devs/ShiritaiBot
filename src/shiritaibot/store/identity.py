@@ -302,6 +302,65 @@ class IdentityResolver:
             await self.load_labels("" if union or group else channel)
         return decode_user(result), first
 
+    async def lookup_ids(
+        self, identifier: str, *, adapter: str = "", source_session: str = "", offset: int = 0,
+    ) -> dict:
+        """Resolve the source and its linked endpoints in the same SQLite snapshot."""
+        page_size = 20
+        identifier = identifier.strip()
+        binding = ""
+        if identifier.startswith("qqofficial.") and "/" in identifier:
+            binding, _, identifier = identifier.partition("/")
+        # Group activity is scoped to an actual channel. A union ID alone is never a recipient.
+        rows = await self.store.query(
+            """
+            WITH endpoints(user_id, channel, session, platform, actor_id, last_seen) AS (
+                SELECT user_id, channel_ref, active_session, platform, platform_user_id, last_seen
+                FROM user_identities
+                UNION ALL
+                SELECT p.user_id, a.session, a.session,
+                       CASE WHEN p.binding='onebot11' THEN 'onebot11'
+                            WHEN p.binding LIKE 'qqofficial.%' THEN 'qq_official' ELSE 'feishu' END,
+                       a.actor_id, a.last_seen
+                FROM identity_group_activity a JOIN user_pointers p USING(binding,scope,actor_id)
+            ), matched AS (
+                SELECT DISTINCT user_id FROM endpoints
+                WHERE (actor_id=?1 OR (user_id=?1 AND ?4=''))
+                  AND (?2='' OR instr(channel, ':'||?2||':')>0)
+                  AND (?3='' OR channel=?3 OR session=?3)
+                  AND (?4='' OR (platform='qq_official' AND instr(channel, ':'||?4||'/')>0))
+                LIMIT 2
+            )
+            SELECT e.*, (SELECT count(*) FROM matched) AS matches,
+                   json_extract(r.data,'$.name') AS group_name
+            FROM endpoints e JOIN matched USING(user_id)
+            LEFT JOIN records r ON r.kind='qq_official_chat' AND r.id=e.channel AND e.channel LIKE 'group:%'
+            ORDER BY e.last_seen DESC, e.channel, e.actor_id
+            LIMIT ?5 OFFSET ?6
+            """,
+            (identifier, adapter, source_session, binding, page_size + 1, offset),
+        )
+        if not rows:
+            return {"status": "not_found", "identities": []}
+        if rows[0]["matches"] > 1:
+            return {"status": "ambiguous", "identities": []}
+        identities = []
+        for row in rows[:page_size]:
+            kind, instance, target = row["channel"].split(":", 2)
+            item = {
+                "adapter": instance, "platform": row["platform"], "target": kind,
+                "session": row["session"], "actor_id": row["actor_id"],
+            }
+            if kind == "group":
+                item["group_id"] = target.rsplit("/", 1)[-1]
+                if row["group_name"]:
+                    item["group_name"] = row["group_name"]
+            identities.append(item)
+        return {
+            "status": "ok", "user_id": rows[0]["user_id"], "identities": identities,
+            "next_offset": offset + page_size if len(rows) > page_size else None,
+        }
+
     async def identity_valid(self, ctx) -> bool:
         if ctx.group:
             rows = await self.store.query(
