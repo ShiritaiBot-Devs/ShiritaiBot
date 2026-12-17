@@ -485,6 +485,18 @@ export interface ToolPolicy {
 export interface SessionPolicy extends ToolPolicy {
   mode: "agent" | "chat";
   shell_workspace_isolation?: boolean;
+  collaboration?: "inherit" | "collaborative" | "isolated";
+}
+
+export type MemberRole = "admin" | "maintainer" | "member";
+
+export interface CollaborationConfig {
+  boundaries?: Record<string, "isolated" | "collaborative">;
+  paradigm: "pragmatism" | "resurrection";
+  member_roles: MemberRole[];
+  include_enabled_groups: boolean;
+  unified_memory_profile: string;
+  unified_knowledge_library: string;
 }
 
 /** 记忆库中的长期免问授权（工具级或规则级）。 */
@@ -554,7 +566,9 @@ export interface ToolCatalog {
   active?: boolean;
 }
 
+export type ExecutionPreset = Exclude<PermissionPreset, "full_access">;
 export interface Policy {
+  execution_presets?: Partial<Record<ExecutionPreset, ToolPolicy>>;
   owner_default: SessionPolicy;
   private_default: SessionPolicy;
   group_default: SessionPolicy;
@@ -619,7 +633,8 @@ export interface SessionLocale {
   locale: "zh-CN" | "en";
 }
 
-export type DirectUserTier = "trusted" | "standard" | "guest" | "blocked";
+export type DirectUserTier =
+  MemberRole | "trusted" | "standard" | "guest" | "blocked";
 export interface AccessRow {
   adapter_id: string;
   kind: "private" | "group";
@@ -691,8 +706,36 @@ export interface UserTierConfig {
   personal_memory: boolean;
   quota: DmQuota;
 }
-export interface DirectUser {
+export interface UserPointer {
+  binding: string;
+  scope: string;
+  actor_id: string;
+  user_id: string;
+  nickname: string;
+  source: string;
+  last_seen: number;
+}
+
+export type GrantRole = MemberRole | "guest";
+export interface UserCapability {
+  scope: "user" | "role" | null;
+  granted: boolean;
+  builtin: boolean;
+  name: string;
+  category: string;
+  description: string;
+  source: string | null;
+}
+
+export interface UserPreferences {
+  preferred_channel: string;
+  grants: Record<string, boolean>;
+  autonomy: Partial<ToolPolicy>;
+}
+
+export interface DirectUser extends UserPreferences {
   id: string;
+  pointers: UserPointer[];
   display_name: string;
   tier: DirectUserTier | "owner";
   tokens_today: number;
@@ -707,6 +750,7 @@ export interface DirectUser {
   identities: {
     channel_ref: string;
     adapter_id: string;
+    reachable: boolean;
     platform_user_id: string;
     nickname_cache: string;
   }[];
@@ -755,6 +799,7 @@ export interface WatchConfig {
 }
 
 export interface Settings {
+  role_grants?: Partial<Record<GrantRole, Record<string, boolean>>>;
   limits: RuntimeLimits;
   watch: WatchConfig;
   public_personas: string[];
@@ -767,7 +812,10 @@ export interface Settings {
   adapters: AdapterConfig[];
   access: AccessConfig;
   dm_access: DmAccess;
-  tiers: Record<"owner" | "trusted" | "standard" | "guest", UserTierConfig>;
+  tiers: Partial<
+    Record<Exclude<DirectUser["tier"], "blocked">, UserTierConfig>
+  >;
+  collaboration: CollaborationConfig;
   subagents: SubagentConfig[];
   plugins: PluginConfig[];
   skills: SkillsConfig;

@@ -46,6 +46,7 @@
   "feishuOwner": "The Feishu owner ID must be an open_id starting with ou_",
   "feishuAppId": "The Feishu App ID must start with cli_",
   "memoryProfiles": {
+    "team": "Team · {name}",
     "default": "Default memory",
     "feishu": "Feishu memory"
   }

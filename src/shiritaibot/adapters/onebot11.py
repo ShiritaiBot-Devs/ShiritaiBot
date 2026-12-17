@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
-from shiritaibot.adapters.dm import register_dm, rejection_text, thread_context
+from shiritaibot.adapters.dm import link_reply, register_dm, rejection_text, thread_context
 from shiritaibot.adapters.feishu import Feishu
 from shiritaibot.adapters.feishu_transport import FeishuSendError
 from shiritaibot.adapters.qq_official import (
@@ -28,7 +28,7 @@ from shiritaibot.adapters.qq_official import (
     QQOfficialSendError,
     QQReplyStream,
 )
-from shiritaibot.agent.commands import builtin_slash, identity_text
+from shiritaibot.agent.commands import builtin_slash, collaboration_text, identity_text
 from shiritaibot.api.event import MessageEvent
 from shiritaibot.config import is_feishu_session, is_qq_official_session
 from shiritaibot.core import (
@@ -243,11 +243,11 @@ def approval_reply(text: str) -> re.Match | None:
     return match
 
 
-async def file_ref(store, adapter: str, group_id: str, data: dict, session: str) -> str:
+async def file_ref(store, adapter: str, group_id: str, data: dict, session: str, *, team: bool = False) -> str:
     """A session-bound handle for qq_file_download; platform IDs never leave the store."""
     ref = uid()
     await store.put(
-        "qq_file", ref, {"adapter": adapter, "group_id": group_id, "data": data}, session
+        "qq_file", ref, {"adapter": adapter, "group_id": group_id, "data": data, "team": team}, session
     )
     return ref
 
@@ -534,6 +534,7 @@ class AdapterHub:
     def __init__(self, config, vault, store):
         self.config, self.vault, self.store = config, vault, store
         self.dm = getattr(store, "dm", None)
+        self.team: Any = None
         self.instances: dict[str, OneBot | Feishu | QQOfficial] = {}
         self.tasks: list[asyncio.Task] = []
         self.runtime: RuntimePort | None = None
@@ -585,6 +586,7 @@ class AdapterHub:
                     self.enqueue,
                     self.hooks,
                     settings=self.config,
+                    identity_notice=self.identity_notice,
                     active_context=lambda ctx: self.config.value.feishu_context_valid(ctx),
                 )
             elif cfg.type == "qq_official":
@@ -627,6 +629,21 @@ class AdapterHub:
             return None
         return allow, key, feedback
 
+    async def _identity_reply(self, cfg, session, user, target, group, name, union_id=""):
+        text = identity_text(user, session)
+        if self.dm is None or self.permissions is None:
+            return text
+        settings = self.config.value
+        if group and not settings.access.group_allowed(cfg, target):
+            return text
+        if not group and not settings.dm_allowed(cfg, user):
+            return text
+        identity, _ = await register_dm(
+            self.store, settings, cfg, user, name, group=target if group else "", union_id=union_id,
+        )
+        ctx = thread_context(Context(session, user, group=group, owner=not group and user == cfg.owner_id), identity)
+        return text + "\n" + collaboration_text(self.permissions.context(ctx), settings)
+
     async def receive_qq_official(self, bot: QQOfficial, incoming: QQMessage) -> None:
         assert self.runtime is not None
         # Replies sent before the agent runs (approvals, plugin commands) use the chat's
@@ -654,7 +671,11 @@ class AdapterHub:
                 return
             token = current_reply.set(anchor)
             try:
-                await self._enqueue(session, identity_text(user, session), qq_id_reply=True)
+                text = await self._identity_reply(
+                    cfg, session, user, target, group, incoming.name,
+                    (incoming.raw.get("author") or {}).get("union_openid", ""),
+                )
+                await self._enqueue(session, text, qq_id_reply=True)
             finally:
                 current_reply.reset(token)
             return
@@ -674,17 +695,33 @@ class AdapterHub:
         ):
             return
         channel = session
-        identity, first = ({}, False) if group else await register_dm(
-            self.store, settings, cfg, user, incoming.name,
+        identity, first = await register_dm(
+            self.store, settings, cfg, user, incoming.name, group=target if group else "",
+            union_id=(incoming.raw.get("author") or {}).get("union_openid", ""),
         )
         if identity.get("tier") == "blocked":
             return
         session = identity.get("active_session", channel)
         text = incoming.text
-        owner = not group and user == cfg.owner_id
+        owner = identity.get("user_id") == "owner" if identity else not group and user == cfg.owner_id
         keyword = settings.matches_wake_keyword(text)
         wake = incoming.mentioned or keyword
-        profile = settings.session_memory(session, channel)
+        resolved = thread_context(Context(channel, user, group=group, owner=owner), identity)
+        rest = settings.strip_wake_prefix(text)
+        if not group or wake or not settings.group_command_require_wake:
+            reply = await link_reply(
+                self.dm, resolved, rest, busy=rest in {"1", "2"} and self.permissions.menu.accepts(channel, rest),
+            )
+            if reply is not None:
+                token = current_reply.set(anchor)
+                try:
+                    await self.identity_notice(session, reply)
+                finally:
+                    current_reply.reset(token)
+                return
+        if re.match(r"(?i)^/link\b", rest):
+            return
+        profile = settings.context_memory(resolved)
         flow = (
             self.heartflow if group and settings.group_context.enabled
             and settings.group_context.interject_mode == "heartflow" else None
@@ -699,7 +736,10 @@ class AdapterHub:
                 continue
             data = part["data"]
             if data.get("url"):
-                ref = await file_ref(self.store, cfg.id, target if group else "", data, session)
+                ref = await file_ref(
+                    self.store, cfg.id, target if group else "", data, session,
+                    team=bool(self.permissions and self.permissions.context(resolved).collaborative),
+                )
                 marker = "imageRef" if part["type"] == "image" else "fileRef"
                 attachments.append(t(f"markers.{marker}", ref=ref, name=data.get("name") or part["type"]))
             else:
@@ -735,6 +775,8 @@ class AdapterHub:
             session, text or summary, user, sender_name=incoming.name, platform="qq_official",
             adapter=cfg.id, group_id=target if group else "", message_id=incoming.message_id,
             user_id=ctx.user_id, user_tier=ctx.user_tier, channel_ref=channel,
+            user_grants=ctx.user_grants.copy(), user_autonomy=ctx.user_autonomy.copy(),
+            user_name=ctx.user_name, verified_owner=ctx.verified_owner,
             is_owner=owner, is_wake=not group or wake or direct_command, segments=parts, raw=incoming.raw,
         )
         if observer := getattr(self.hooks, "watch_message", None):
@@ -861,6 +903,11 @@ class AdapterHub:
                 row.pop("full_messages", None)
                 row.pop("group_info_checked", None)
         await self.store.put("qq_official_chat", session, row, cfg.id)
+        if not group and self.dm is not None:
+            await self.store.execute(
+                "UPDATE user_identities SET reachable=? WHERE channel_ref=?",
+                (bool(row.get("active_messages", True) and row.get("present", True)), session),
+            )
         settings = self.config.value
         if event == "FRIEND_ADD" and settings.access.uses_friends(cfg, settings.dm_access):
             await register_dm(self.store, settings, cfg, target, seen=False)
@@ -918,7 +965,8 @@ class AdapterHub:
         mentioned = mentions_bot(parts, bot.self_id)
         group_enabled = group and settings.access.group_allowed(cfg, target)
         if text.lower() == "/id" and (not group or mentioned or group_enabled):
-            await self.enqueue(session, identity_text(user, session), decorate=False)
+            reply = await self._identity_reply(cfg, session, user, target, group, str(sender.get("nickname") or ""))
+            await self.enqueue(session, reply, decorate=False)
             return
         friend = False
         if not group and not settings.dm_allowed(cfg, user):
@@ -940,13 +988,30 @@ class AdapterHub:
                 bot.log.debug(Text("adapters.log.ignoredGroup", target=target), speaker)
             return
         channel = session
-        identity, first = ({}, False) if group else await register_dm(
-            self.store, settings, cfg, user, str(sender.get("nickname") or ""),
+        identity, first = await register_dm(
+            self.store, settings, cfg, user, str(sender.get("nickname") or ""), group=target if group else "",
         )
         if identity.get("tier") == "blocked":
             return
         session = identity.get("active_session", channel)
         keyword = settings.matches_wake_keyword(text)
+        resolved = thread_context(Context(channel, user, group=group, owner=user == cfg.owner_id, dm_friend=friend), identity)
+        rest = settings.strip_wake_prefix(text)
+        message_id = f"{cfg.id}:{event.get('message_id')}"
+        seen = bool(re.match(r"(?i)^/link(?:\s|$)", rest) or (not group and rest in {"1", "2"}))
+        if seen:
+            if group and not (mentioned or keyword or not settings.group_command_require_wake):
+                return
+            if not await self.store.execute(
+                "INSERT OR IGNORE INTO seen_messages VALUES(?,?)", (message_id, now().timestamp())
+            ):
+                return
+            reply = await link_reply(
+                self.dm, resolved, rest, busy=rest in {"1", "2"} and self.permissions.menu.accepts(channel, rest),
+            )
+            if reply is not None:
+                await self.identity_notice(session, reply)
+                return
         flow = (
             self.heartflow
             if group
@@ -954,7 +1019,6 @@ class AdapterHub:
             and settings.group_context.interject_mode == "heartflow"
             else None
         )
-        message_id = f"{cfg.id}:{event.get('message_id')}"
         arrival = flow.arrival(session, wake=mentioned or keyword) if flow else None
         where = Text("adapters.where.group", target=target) if group else Text("adapters.where.private")
         # Untriggered group chatter is only context, so it stays at debug level.
@@ -969,7 +1033,10 @@ class AdapterHub:
             if index not in references:
                 if not qq_download_url(str(data.get("url") or "")):
                     return t("markers.imageNoUrl")
-                ref = await file_ref(self.store, cfg.id, target if group else "", data, session)
+                ref = await file_ref(
+                    self.store, cfg.id, target if group else "", data, session,
+                    team=bool(self.permissions and self.permissions.context(resolved).collaborative),
+                )
                 references[index] = t("markers.imageRef", ref=ref)
             return references[index]
 
@@ -986,7 +1053,7 @@ class AdapterHub:
                 str(sender.get("card") or sender.get("nickname") or user),
                 describe(parts, references),
                 mentioned or keyword,
-                memory_profile=settings.session_memory(session),
+                memory_profile=settings.context_memory(resolved),
             )
 
         def message(wake: bool) -> MessageEvent:
@@ -1000,7 +1067,9 @@ class AdapterHub:
                 group_id=target if group else "",
                 message_id=str(event.get("message_id", "")),
                 user_id=identity.get("user_id", ""), user_tier=identity.get("tier", ""),
-                channel_ref=channel, is_owner=user == cfg.owner_id,
+                channel_ref=channel, is_owner=resolved.owner,
+                user_grants=resolved.user_grants.copy(), user_autonomy=resolved.user_autonomy.copy(),
+                user_name=resolved.user_name, verified_owner=resolved.verified_owner,
                 is_wake=wake,
                 segments=parts,
                 raw=event,
@@ -1008,10 +1077,7 @@ class AdapterHub:
 
         if observer := getattr(self.hooks, "watch_message", None):
             await observer(message(not group or bool(mentioned or keyword)))
-        approver = (
-            thread_context(Context(channel, user, owner=user == cfg.owner_id, dm_friend=friend), identity)
-            if identity else None
-        )
+        approver = resolved if identity and not group else None
         if not group and settings.private_require_keyword and not keyword:
             owner_reply = approver is not None and (
                 self._match_approval(text, approver) is not None
@@ -1024,12 +1090,12 @@ class AdapterHub:
         direct_command = (
             passive_group and not settings.group_command_require_wake and text.startswith("/")
         )
-        if (not passive_group or direct_command) and not await self.store.execute(
+        if not seen and (not passive_group or direct_command) and not await self.store.execute(
             "INSERT OR IGNORE INTO seen_messages VALUES(?,?)", (message_id, now().timestamp())
         ):
             bot.log.debug("adapters.log.duplicate", speaker)
             return
-        if first and user != cfg.owner_id and settings.dm_access.welcome_message:
+        if first and not resolved.owner and settings.dm_access.welcome_message:
             await self.enqueue(session, settings.dm_access.welcome_message, decorate=False)
         wake = flow.wake(session) if flow and not passive_group else ""
         if passive_group:
@@ -1039,7 +1105,7 @@ class AdapterHub:
                         return
                     if builtin_slash(text):
                         await self.runtime.submit(
-                            Context(session, user, owner=user == cfg.owner_id, group=True, channel_ref=session), text
+                            resolved, text
                         )
                 return
             if self.hooks is not None and await self.hooks.dispatch(message(False)):
@@ -1099,13 +1165,19 @@ class AdapterHub:
         for index, part in enumerate(parts):
             data = part.get("data", {})
             if part.get("type") == "file":
-                ref = await file_ref(self.store, cfg.id, target if group else "", data, session)
+                ref = await file_ref(
+                    self.store, cfg.id, target if group else "", data, session,
+                    team=bool(self.permissions and self.permissions.context(resolved).collaborative),
+                )
                 text += "\n" + t("markers.fileRef", ref=ref, name=data.get("name") or data.get("file") or "file")
             elif part.get("type") == "image":
                 text += "\n" + await image_reference(index, data)
             elif part.get("type") == "video":
                 if data.get("url"):
-                    ref = await file_ref(self.store, cfg.id, target if group else "", data, session)
+                    ref = await file_ref(
+                        self.store, cfg.id, target if group else "", data, session,
+                        team=bool(self.permissions and self.permissions.context(resolved).collaborative),
+                    )
                     text += "\n" + t("markers.videoRef", ref=ref, name=data.get("file") or t("markers.videoName"))
                 else:
                     text += "\n" + t("markers.videoNoUrl")
@@ -1115,7 +1187,7 @@ class AdapterHub:
                 text = t("markers.quote", id=data["id"]) + text
         text = text.strip()
         if text:
-            owner = user == cfg.owner_id
+            owner = resolved.owner
             ctx = Context(
                     channel,
                     user,
@@ -1237,6 +1309,9 @@ class AdapterHub:
     async def deliver_group_reply(self, session: str, text: str, wake: str) -> None:
         await self.enqueue(session, text, group_wake=wake)
 
+    async def identity_notice(self, session: str, text: str, *, receipt: str = "") -> None:
+        await self._enqueue(session, text, decorate_origin=False, private_code=True, identity_receipt=receipt)
+
     async def enqueue(
         self,
         session: str,
@@ -1249,6 +1324,7 @@ class AdapterHub:
         image: bytes | None = None,
         media: Media | None = None,
         decorated: bool = False,
+        team_target: str = "",
     ) -> None:
         """Queue text for a session. ``media`` is a plugin's picture or file; ``text`` is
         then its caption. ``image`` is the /help menu picture, sent without its text.
@@ -1269,6 +1345,7 @@ class AdapterHub:
             image=image,
             media=media,
             decorate_origin=decorate,
+            team_target=team_target,
         )
         if self.hooks is not None:
             self.hooks.sent(session, text, media)
@@ -1285,6 +1362,9 @@ class AdapterHub:
         media: Media | None = None,
         qq_id_reply: bool = False,
         decorate_origin: bool = True,
+        identity_receipt: str = "",
+        private_code: bool = False,
+        team_target: str = "",
     ) -> None:
         injector = self.memes.injector if self.memes is not None else None
         if session.startswith(("web:", "background:")):
@@ -1329,6 +1409,11 @@ class AdapterHub:
             "channel_ref": channel,
             "user_id": thread.get("user_id", ""),
         }
+        if team_target:
+            delivery["team_target"] = team_target
+        if identity_receipt or private_code:
+            delivery["expires"] = now().timestamp() + 300
+            delivery["identity_notice"] = True
         if official:
             anchor = current_reply.get()
             if anchor is not None and anchor.session == channel:
@@ -1344,7 +1429,7 @@ class AdapterHub:
             delivery["memory_profile"] = observation.profile
 
         async def put(piece: dict):
-            key = uid()
+            key = identity_receipt or uid()
             if observation:
                 observation.rows.add(key)
             try:
@@ -1354,6 +1439,9 @@ class AdapterHub:
                     observation.rows.discard(key)
                 raise
 
+        if identity_receipt or private_code:
+            await put({"text": text})
+            return
         if image is not None:
             await put({"text": text, "image": base64.b64encode(image).decode("ascii")})
             return
@@ -1478,6 +1566,15 @@ class AdapterHub:
                 kind, adapter_id, target = channel.split(":", 2)
                 identity = await self.store.dm.for_channel(channel) if self.dm is not None and kind == "private" else {}
                 user_id = row.get("user_id")
+                if key := row.get("team_target"):
+                    try:
+                        valid = await self.team.route(key, file=bool(row.get("file"))) == row["scope"]
+                    except PublicError:
+                        valid = False
+                    if not valid:
+                        row["status"] = "failed"
+                        await self.store.put("outbox", row["id"], row, row["scope"])
+                        continue
                 if identity and (identity["tier"] == "blocked" or user_id and user_id != identity["user_id"]):
                     row["status"] = "failed"
                     await self.store.put("outbox", row["id"], row, row["scope"])
@@ -1593,6 +1690,8 @@ class AdapterHub:
             bot.log.warning(Text("adapters.log.unconfirmed", reason=reason), where)
         else:
             row.update(status="sent", receipt=receipt)
+            if row.get("identity_notice"):
+                row["text"] = "[identity]"
             row.pop("image", None)
             row.pop("file", None)
             await self.store.put("outbox", row["id"], row, row["scope"])
@@ -1732,6 +1831,8 @@ class AdapterHub:
             bot.log.warning(Text("adapters.log.officialUnconfirmed", name=describe_error(exc)), row["scope"])
         else:
             row.update(status="sent", receipt=receipt)
+            if row.get("identity_notice"):
+                row["text"] = "[identity]"
             row.pop("image", None)
             row.pop("file", None)
             await self.store.put("outbox", row["id"], row, row["scope"])
@@ -1807,6 +1908,8 @@ class AdapterHub:
             bot.log.warning(Text("adapters.log.feishuUnconfirmed", name=describe_error(exc)))
         else:
             row.update(status="sent", receipt=receipt)
+            if row.get("identity_notice"):
+                row["text"] = "[identity]"
             row.pop("image", None)
             row.pop("file", None)
             await self.store.put("outbox", row["id"], row, row["scope"])

@@ -6,6 +6,7 @@ import asyncio
 import inspect
 import json
 import re
+from dataclasses import replace
 from datetime import datetime
 from typing import Any, Awaitable, Callable, Literal
 from zoneinfo import ZoneInfo
@@ -360,7 +361,7 @@ class ProactiveEngine:
             return None
         channel = thread.get("channel_ref", session)
         group = channel.startswith("group:")
-        owner = cfg.is_owner_session(channel)
+        owner = thread.get("user_id") == "owner" or cfg.is_owner_session(channel)
         if group and not actor:
             saved = await self.store.get("session", session) or {}
             actor = saved.get("actor", "")
@@ -370,6 +371,8 @@ class ProactiveEngine:
             session, actor, "agent", owner, group, routine_event=key,
             actor_name=thread.get("nickname_cache", ""), channel_ref=thread.get("channel_ref", ""),
             user_id=thread.get("user_id", ""), user_tier=thread.get("tier", ""),
+            user_grants=thread.get("grants", {}), user_autonomy=thread.get("autonomy", {}),
+            verified_owner=thread.get("user_id") == "owner", user_name=thread.get("display_name", ""),
         )
         return ctx if cfg.adapter_context_valid(ctx) else None
 
@@ -636,6 +639,14 @@ class ProactiveEngine:
     async def task_context(self, row: dict) -> Context | None:
         key, event = row["id"], row["event"]
         if is_owned(event):
+            if event.get("payload", {}).get("team_routine"):
+                routine = await self.store.get("routine", event["payload"]["routine_id"])
+                if not routine or routine["scope"] != "team":
+                    return None
+                try:
+                    return replace(await self.team.creator(routine), routine_event=key)
+                except PublicError:
+                    return None
             session, actor = await self.routine_origin(row)
             if session != "owner":
                 return await self.routine_context(session, actor, key)
@@ -861,6 +872,23 @@ class ProactiveEngine:
         by_target: dict[tuple[str, str], list[dict]] = {}
         for note in pending:
             target = note.get("target_session", "")
+            if note["source"] == "routine":
+                row = await self.get_event(note["id"])
+                payload = row["event"].get("payload", {}) if row else {}
+                if payload.get("team_routine"):
+                    try:
+                        item = await self.store.get("routine", payload["routine_id"])
+                        if not item or item["scope"] != "team":
+                            raise PublicError("routine.missing")
+                        creator = await self.team.creator(item)
+                        target = await self.team.route(item["target"]) if item.get("target") else creator.session
+                        if item.get("target"):
+                            note["message"] = t("tools.team.from", name=creator.user_name or creator.actor,
+                                                sender=item["creator_id"], message=note["message"])
+                    except PublicError:
+                        note.update(status="failed", reason=t("tools.team.unavailable"))
+                        await self.store.put("notification", note["id"], note)
+                        continue
             if note["source"] in {"routine", "watch"} and not target:
                 event = await self.get_event(note["id"])
                 if event:

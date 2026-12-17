@@ -1,3 +1,149 @@
+.collaboration-notice {
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 16px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.collaboration-notice :is(p, ul) {
+  margin: 0;
+}
+.collaboration-notice ul {
+  list-style: disc;
+  padding-inline-start: 1.4em;
+}
+.collaboration-notice li + li {
+  margin-top: 6px;
+}
+.collaboration-switch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  container-type: inline-size;
+  padding-top: 6px;
+}
+.paradigm-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: clamp(12px, 5cqi, 40px);
+  row-gap: 6px;
+  width: 100%;
+}
+.paradigm-features {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 4;
+  margin: 0;
+  padding-inline-start: 1.25em;
+  list-style: disc;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.paradigm-features:first-child li::marker {
+  color: var(--pragmatism);
+}
+.paradigm-features:last-child li::marker {
+  color: var(--resurrection);
+}
+.collaboration-switch button.paradigm-toggle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(68px, 24cqi, 76px) minmax(0, 1fr);
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  user-select: none;
+  touch-action: pan-y;
+  cursor: pointer;
+  font-size: clamp(10px, 3.6cqi, 14px);
+  font-weight: 700;
+  letter-spacing: 0.025em;
+}
+.paradigm-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.paradigm-left {
+  justify-self: center;
+  color: color-mix(in srgb, var(--pragmatism) 80%, var(--text));
+}
+.paradigm-right {
+  justify-self: center;
+  color: color-mix(in srgb, var(--resurrection) 80%, var(--text));
+}
+.paradigm-left,
+.paradigm-right {
+  text-align: center;
+  line-height: 1.35;
+}
+.paradigm-caption {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: clamp(11px, 3.4cqi, 13px);
+  font-weight: 400;
+  letter-spacing: normal;
+  white-space: normal;
+}
+.paradigm-toggle[aria-checked="false"] .paradigm-left .paradigm-caption,
+.paradigm-toggle[aria-checked="true"] .paradigm-right .paradigm-caption {
+  color: var(--text);
+  font-weight: 500;
+}
+.paradigm-track {
+  display: block;
+  position: relative;
+  height: clamp(38px, 13cqi, 42px);
+  cursor: grab;
+  background: color-mix(in srgb, currentColor 17%, var(--bg));
+  border-radius: 999px;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, currentColor 32%, transparent),
+    inset 0 1px 3px #0001;
+}
+.paradigm-toggle:active .paradigm-track {
+  cursor: grabbing;
+}
+.paradigm-thumb {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  padding: 2px;
+  aspect-ratio: 1;
+  filter: drop-shadow(
+    0 1px 2px color-mix(in srgb, currentColor 34%, transparent)
+  );
+}
+.paradigm-thumb svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .paradigm-track[data-dragging="false"] {
+    transition: color 460ms cubic-bezier(0.45, 0, 0.18, 1);
+  }
+  .paradigm-track[data-dragging="false"] .paradigm-thumb {
+    transition-property: transform, left;
+    transition-duration: 460ms;
+    transition-timing-function: cubic-bezier(0.45, 0, 0.18, 1);
+  }
+}
+@container (max-width:300px) {
+  .collaboration-switch button.paradigm-toggle {
+    letter-spacing: 0;
+    font-size: clamp(9px, 3.9cqi, 11px);
+  }
+}
 .policy-presets {
   padding-top: 16px;
 }
@@ -250,4 +396,53 @@
 }
 .policy-grant-empty[role="alert"] {
   color: var(--danger);
+}
+.grant-actions,
+.grant-filter,
+.grant-filter label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.grant-actions {
+  justify-content: flex-end;
+}
+.grant-state {
+  color: var(--muted);
+  font-size: 13px;
+}
+.grant-state[data-open="true"] {
+  color: var(--accent);
+}
+.grant-filter {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding-block: 16px 4px;
+}
+.grant-filter label {
+  position: relative;
+  color: var(--muted);
+  flex: 1 1 170px;
+  max-width: 280px;
+}
+.grant-filter svg {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+}
+.grant-filter input[type="search"] {
+  width: 100%;
+  padding-inline-start: 34px;
+}
+@container (max-width:540px) {
+  .grant-filter label {
+    max-width: none;
+  }
+  .setting-row:has(.grant-actions) {
+    gap: 10px;
+  }
+  .grant-actions {
+    gap: 6px;
+  }
 }

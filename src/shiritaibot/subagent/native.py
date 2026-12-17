@@ -113,7 +113,9 @@ class NativeRunner:
         while True:
             settings = self.config.value
             if not settings.adapter_context_valid(ctx) or (
-                not ctx.background and ctx.memory_profile != settings.session_memory(ctx.session)
+                not ctx.background and ctx.memory_profile != settings.context_memory(ctx)
+            ) or (
+                ctx.user_id and ctx.channel_ref and not await self.store.dm.context_valid(ctx)
             ):
                 raise PublicError("subagent.sourceChanged")
             bundle = execution.tool_bundle

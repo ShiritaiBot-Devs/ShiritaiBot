@@ -46,6 +46,7 @@
   "feishuOwner": "飞书主人 ID 必须是 ou_ 开头的 open_id",
   "feishuAppId": "飞书 App ID 必须以 cli_ 开头",
   "memoryProfiles": {
+    "team": "团队 · {name}",
     "default": "默认记忆库",
     "feishu": "飞书记忆库"
   }

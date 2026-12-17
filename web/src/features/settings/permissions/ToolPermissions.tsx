@@ -35,8 +35,6 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
     profile,
     target,
     mode,
-    effective,
-    dirtyPolicy,
     updateTool,
     updateCategory,
     resolvedStatus,
@@ -252,8 +250,8 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
                           profile,
                           target,
                           mode,
-                          hasEffectiveCatalog: Boolean(effective),
-                          dirtyPolicy,
+                          hasEffectiveCatalog: false,
+                          dirtyPolicy: false,
                         });
                         return (
                           <li className="ui-record" key={name}>

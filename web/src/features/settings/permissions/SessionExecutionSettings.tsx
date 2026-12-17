@@ -5,32 +5,24 @@ import {
   ArrowLeft,
   Bot,
   LockKeyhole,
-  RotateCcw,
   ShieldCheck,
   ShieldOff,
 } from "lucide-react";
 import type { ConfigPageProps } from "../../../pages/common";
 import type { ConfigSnapshot } from "../../../api/types";
 import { usePolicyTarget, type Target } from "../../../hooks/usePolicyTarget";
-import { PERMISSION_PRESETS, matchPreset } from "../../../lib/permissions";
+import { PERMISSION_PRESETS } from "../../../lib/permissions";
 import { ModeRow, IsolationRow, PresetRow, RiskRows } from "./PolicyRows";
 import { POLICY_FIELDS } from "../../../config/schema";
 import { useFullAccessConfirmation } from "../../../components/FullAccessConfirmation";
 import { ChoiceMenu } from "../../../ui/ChoiceMenu";
-import { sessionOptions } from "../../../components/SessionPicker";
-import { useSessionDirectory } from "../../../hooks/useSessionDirectory";
 import { SectionHeader } from "../../../ui/primitives";
-import {
-  SettingRow,
-  IconButton,
-  OpenSettingsButton,
-} from "../../../ui/workspace";
+import { SettingRow, OpenSettingsButton } from "../../../ui/workspace";
 import { SettingsFields, SettingSection } from "../SettingsFields";
 import { ToolPermissions } from "./ToolPermissions";
 import { PolicyGrants } from "./PolicyGrants";
 import "./permissions.css";
 const scopes = {
-  session: "scopeSession",
   owner_default: "scopeOwner",
   private_default: "scopePrivate",
   group_default: "scopeGroup",
@@ -42,8 +34,8 @@ const presetIcons = {
   autonomous: Bot,
   full_access: ShieldOff,
 };
-export function PermissionSettings(
-  props: ConfigPageProps & { saved?: ConfigSnapshot; initialSession: string },
+export function SessionExecutionSettings(
+  props: ConfigPageProps & { saved?: ConfigSnapshot },
 ) {
   const { t } = useTranslation(["approvals", "permissions", "shell"]);
   const [detail, setDetail] = useState(false);
@@ -52,40 +44,58 @@ export function PermissionSettings(
     queryFn: () => props.client.shells(),
   });
   const state = usePolicyTarget(props);
-  const { directory, names } = useSessionDirectory(props.client);
-  const {
-    target,
-    setTarget,
-    profile,
-    policy,
-    session,
-    setSession,
-    fullAccess,
-    applyPreset,
-    knownSessions,
-  } = state;
-  const preset = matchPreset(profile.risks);
+  const { target, setTarget, profile, policy, fullAccess, applyPreset } = state;
+  const { editing, setEditing, resetTemplate } = state;
+  const configured = policy.execution_presets;
+  const { preset } = state;
   const { selectPreset, warningDialog } = useFullAccessConfirmation(
-    target + ":" + session,
+    target,
     applyPreset,
   );
-  if (detail)
+  if (detail || editing)
     return (
       <div className="settings-stack">
         {warningDialog}
-        <button className="collection-back" onClick={() => setDetail(false)}>
+        <button
+          className="collection-back"
+          onClick={() => {
+            setDetail(false);
+            setEditing(undefined);
+          }}
+        >
           <ArrowLeft size={14} />
           {t("shell:workspace.backList", {
             title: t("shell:workspace.capabilities"),
           })}
         </button>
-        <SettingSection title={t("riskMatrix")}>
-          <PresetRow state={state} selectPreset={selectPreset} />
+        <SettingSection
+          title={
+            editing
+              ? t(`permissions:preset.${editing}.shortLabel`)
+              : t(scopes[target])
+          }
+          actions={
+            editing && configured?.[editing] ? (
+              <button
+                type="button"
+                className="ui-quiet"
+                onClick={resetTemplate}
+              >
+                {t("resetDefault")}
+              </button>
+            ) : undefined
+          }
+        >
+          {editing ? (
+            <p className="muted">{t("preset.editHint")}</p>
+          ) : (
+            <PresetRow state={state} selectPreset={selectPreset} />
+          )}
           <RiskRows state={state} selectPreset={selectPreset} />
         </SettingSection>
         {fullAccess && <p role="status">{t("fullAccessHint")}</p>}
-        <ToolPermissions key={target + session} state={state} />
-        <PolicyGrants state={state} client={props.client} />
+        <ToolPermissions key={target} state={state} />
+        <PolicyGrants state={state} />
       </div>
     );
   return (
@@ -110,35 +120,6 @@ export function PermissionSettings(
             onChange={(value) => setTarget(value as Target)}
           />
         </SettingRow>
-        {target === "session" && (
-          <>
-            <SettingRow label={t("session")} description={names.get(session)}>
-              <div className="policy-session-choice">
-                <ChoiceMenu
-                  value={session}
-                  label={t("session")}
-                  onChange={setSession}
-                  options={sessionOptions({
-                    ids: [...knownSessions, ...directory.keys()],
-                    directory,
-                    showOwner: false,
-                  })}
-                />
-                {policy.sessions[session] && (
-                  <IconButton
-                    label={t("resetDefault")}
-                    onClick={state.restoreSessionDefaults}
-                  >
-                    <RotateCcw size={15} />
-                  </IconButton>
-                )}
-              </div>
-            </SettingRow>
-            <SettingRow label={t("sourceLabel")}>
-              {t(`accessSource.${state.source}`)}
-            </SettingRow>
-          </>
-        )}
         {target !== "proactive_default" && (
           <>
             <ModeRow state={state} />
@@ -146,11 +127,6 @@ export function PermissionSettings(
           </>
         )}
       </SettingSection>
-      {state.sessions.error && (
-        <p role="alert">
-          {t("sessionsFailed", { error: state.sessions.error.message })}
-        </p>
-      )}
       <section className="settings-group">
         <SectionHeader title={t("preset.label")} />
         <div className="setting-options policy-presets">
@@ -161,8 +137,13 @@ export function PermissionSettings(
                 type="button"
                 key={p.value}
                 aria-pressed={preset === p.value}
-                title={p.hint}
+                title={
+                  p.value !== "full_access" && configured?.[p.value]
+                    ? t("preset.changed")
+                    : p.hint
+                }
                 data-preset={p.value}
+                disabled={state.restricted && p.value === "full_access"}
                 onClick={() => selectPreset(p.value)}
               >
                 <Icon size={18} />
@@ -171,31 +152,40 @@ export function PermissionSettings(
             );
           })}
         </div>
+        <p className="setting-description">
+          {preset === "custom"
+            ? t("preset.custom")
+            : preset !== "full_access" && configured?.[preset]
+              ? t("preset.changed")
+              : PERMISSION_PRESETS.find((p) => p.value === preset)?.hint}
+        </p>
+        <SettingRow
+          label={t("shell:workspace.toolPolicy")}
+          description={t(scopes[target])}
+        >
+          <OpenSettingsButton
+            name={t("shell:workspace.toolPolicy")}
+            onClick={() => setDetail(true)}
+          />
+        </SettingRow>
       </section>
-      <div className="settings-rows">
-        {[
-          {
-            name: t("shell:workspace.toolPolicy"),
-            open: () => setDetail(true),
-          },
-          {
-            name: t("shell:capabilities.mcp"),
-            open: () => {
-              location.hash = "/settings/mcp";
-            },
-          },
-          {
-            name: t("shell:capabilities.skills"),
-            open: () => {
-              location.hash = "/settings/skills";
-            },
-          },
-        ].map(({ name, open }) => (
-          <SettingRow key={name} label={name}>
-            <OpenSettingsButton name={name} onClick={open} />
-          </SettingRow>
-        ))}
-      </div>
+      <SettingSection title={t("preset.configure")} help={t("preset.editHint")}>
+        {PERMISSION_PRESETS.map(({ value, shortLabel, hint }) => {
+          if (value === "full_access") return null;
+          return (
+            <SettingRow
+              key={value}
+              label={shortLabel}
+              description={configured?.[value] ? t("preset.changed") : hint}
+            >
+              <OpenSettingsButton
+                name={shortLabel}
+                onClick={() => setEditing(value)}
+              />
+            </SettingRow>
+          );
+        })}
+      </SettingSection>
       <SettingSection
         title={t("approvalSettings")}
         help={t("approvalSettingsHint")}

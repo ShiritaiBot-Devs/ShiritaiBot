@@ -61,4 +61,10 @@ export function validAccessId(
   return /^[1-9][0-9]{0,19}$/.test(id);
 }
 
-export const tiers = ["standard", "trusted", "guest", "blocked"] as const;
+export const tiers = [
+  "admin",
+  "maintainer",
+  "member",
+  "guest",
+  "blocked",
+] as const;

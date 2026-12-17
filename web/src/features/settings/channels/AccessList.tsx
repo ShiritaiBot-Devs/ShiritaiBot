@@ -23,7 +23,6 @@ import {
   updateMembership,
   type Membership,
 } from "./access";
-import { resolveAccessPolicy } from "../permissions/AccessPolicyEditor";
 import { SettingsCollection } from "../../../ui/SettingsCollection";
 import { AddAccess } from "./AddAccess";
 import { AccessDetail, UserAccount } from "./AccessDetail";
@@ -68,7 +67,7 @@ export function AccessList(props: ListProps) {
     queryKey: ["dm-users"],
     queryFn: () => client.directUsers(),
     refetchInterval: 30000,
-    enabled: !group,
+    enabled: !group || !!detail,
   });
   const data = preview ? (pending.data ?? directory.data) : directory.data;
   const accounts = new Map(users.data?.map((user) => [user.id, user]));
@@ -96,6 +95,7 @@ export function AccessList(props: ListProps) {
                 user.display_name,
                 user.id,
                 ...user.identities.map((i) => i.platform_user_id),
+                ...(user.pointers ?? []).map((p) => p.actor_id),
               ].join(" "),
             ),
         )
@@ -116,6 +116,8 @@ export function AccessList(props: ListProps) {
         row.name,
         row.id,
         row.adapter_id,
+        row.user_id,
+        ...(accounts.get(row.user_id)?.pointers ?? []).map((p) => p.actor_id),
         accounts.get(row.user_id)?.display_name,
       ].join(" "),
     );
@@ -145,7 +147,7 @@ export function AccessList(props: ListProps) {
         try {
           for (const user of new Set(targets)) {
             if (user.tier !== "owner" && user.tier !== tier)
-              await client.updateDirectUser(user.id, tier);
+              await client.updateDirectUser(user.id, { tier });
           }
           setSelected([]);
         } finally {
@@ -166,20 +168,14 @@ export function AccessList(props: ListProps) {
   });
   const title = t(group ? "dm.tabs.group" : "dm.tabs.private");
   const error =
-    directory.error || (preview && pending.error) || (!group && users.error);
+    directory.error ||
+    (preview && pending.error) ||
+    ((!group || !!detail) && users.error);
 
   const items = (current ? [current] : visible).map((row) => {
     const user = accounts.get(row.user_id);
     const tier = user?.tier || row.tier;
     const name = row.name || user?.display_name || row.id;
-    const { profile, source } = resolveAccessPolicy(config, {
-      channel: row.channel,
-      session: row.session,
-      group,
-      owner: row.owner,
-      tier: tier && tier !== "owner" ? tier : undefined,
-      dmPolicies: data?.dm_policies,
-    });
 
     const reason = t(`dm.reasons.${row.reason}`);
     return {
@@ -197,8 +193,6 @@ export function AccessList(props: ListProps) {
         label: t(row.allowed ? "dm.allowed" : "dm.denied") + " · " + reason,
       },
       row,
-      source,
-      mode: profile.mode,
       tier,
       user,
     };
@@ -380,22 +374,18 @@ export function AccessList(props: ListProps) {
             </>
           }
           rowActions={(i) => {
-            const { name, row, mode, source, tier, user } = items[i];
+            const { name, row, tier, user } = items[i];
             const a = rules.get(row.adapter_id)!;
             return (
               <>
                 <div className="access-summary">
                   <span>
-                    {[
-                      tier && t(`dm.tiers.${tier}`),
-                      mode === "chat" ? "Chat" : "Agent",
-                    ]
+                    {[tier && t(`dm.tiers.${tier}`), user?.id]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
                   <small>
                     {[
-                      t(`approvals:accessSource.${source}`),
                       user &&
                         t("dm.daily", {
                           tokens: user.tokens_today.toLocaleString(),
@@ -438,9 +428,10 @@ export function AccessList(props: ListProps) {
             <AccessDetail
               {...props}
               key={current.channel}
+              accounts={accounts}
               row={current}
               rules={rules.get(current.adapter_id)!}
-              policies={data?.dm_policies}
+
               user={accounts.get(current.user_id)}
               disabled={updating}
               changeTier={(tier) => {
@@ -469,6 +460,9 @@ export function AccessList(props: ListProps) {
               {user.display_name || user.id} · {t("dm.unlinked")}
             </summary>
             <UserAccount
+              accounts={accounts}
+              client={client}
+              act={act}
               user={user}
               disabled={updating}
               changeTier={(tier) => void setTiers([user], tier)}

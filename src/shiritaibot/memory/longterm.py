@@ -248,6 +248,50 @@ async def tokenize(text: str) -> list[str]:
     return await asyncio.to_thread(tokenize_sync, text)
 
 
+async def merge_user_entities(db, target_uid: str, source_uid: str) -> None:
+    """Follow an authenticated account merge inside the caller's transaction."""
+    if target_uid == source_uid:
+        return
+    if source_uid == "owner":
+        raise PublicError("memory.longterm.ownerMerge")
+    source, target = f"user:{source_uid}", f"user:{target_uid}"
+    schemas = ["main"]
+    if not getattr(db, "merge_schemas", None):
+        db.merge_schemas = []
+        for i, manager in enumerate(getattr(db, "team_managers", ())):
+            # ATTACH after BEGIN cannot reserve this WAL until its first write.
+            # Keep the manager's own writer out until the identity commit finishes.
+            await manager.store.lock.acquire()
+            db.merge_locks.append(manager.store.lock)
+            path = manager.store.home / "state.sqlite3"
+            schema = f"team_memory_{i}"
+            await db.execute(f"ATTACH DATABASE ? AS {schema}", (str(path),))
+            db.merge_schemas.append(schema)
+    schemas.extend(db.merge_schemas)
+    for schema in schemas:
+        rows = await db.execute_fetchall(
+            f"SELECT identity,entity FROM {schema}.mem_identity WHERE identity IN (?,?)",
+            (source, target),
+        )
+        ids = {row["identity"]: row["entity"] for row in rows}
+        if source not in ids:
+            continue
+        if target not in ids:
+            await db.execute(
+                f"UPDATE {schema}.mem_identity SET identity=? WHERE identity=?", (target, source)
+            )
+            continue
+        if ids[source] != ids[target]:
+            await MemoryManager.merge_entities(
+                db, ids[target], ids[source], now().timestamp(), schema=schema, verified=True,
+            )
+            if schema != "main":
+                manager = db.team_managers[db.merge_schemas.index(schema)]
+                manager.pending_reindex.update(ids.values())
+                manager.wake.set()
+        await db.execute(f"DELETE FROM {schema}.mem_identity WHERE identity=?", (source,))
+
+
 class MemoryManager:
     def __init__(self, store, config, llm=None, *, history_store=None, subject_name: str = ""):
         self.store, self.config, self.llm = store, config, llm
@@ -257,6 +301,7 @@ class MemoryManager:
         self.vectors = VectorIndex(store, llm)
         self.judge = MemoryJudge(llm, config, store)
         self.aliases: dict[str, set[int]] = {}
+        self.pending_reindex: set[int] = set()
         self.entity_kinds: dict[int, str] = {}
         self.wake = asyncio.Event()
 
@@ -307,6 +352,8 @@ class MemoryManager:
             await self.store.execute(
                 "UPDATE mem_entity SET name=?,updated=? WHERE id=?", (name, stamp, owner[0]["id"])
             )
+        if not self.subject_name:
+            await self.bind_identity("user:owner", await self.owner_id(), name)
         # Names first: the tokenizer keeps known names whole, and the reindex below must
         # tokenize them the same way searches will.
         await self.load_aliases()
@@ -362,6 +409,32 @@ class MemoryManager:
 
     async def owner_id(self) -> int:
         return (await self.rows("SELECT id FROM mem_entity WHERE role='owner'"))[0]["id"]
+
+    async def anchor_user(self, ctx: Context) -> int | None:
+        """Bind by verified internal id only. Duplicate display names are harmless."""
+        if ctx.owner:
+            return await self.owner_id()
+        if not ctx.user_id or ctx.user_id == "owner" or not ctx.access.collaborative:
+            return None
+        identity = f"user:{ctx.user_id}"
+        name = " ".join((ctx.user_name or ctx.actor_name or ctx.user_id).split())[:80]
+        stamp = now().timestamp()
+        async with self.tx() as db:
+            rows = await db.execute_fetchall(
+                "SELECT entity FROM mem_identity WHERE identity=?", (identity,)
+            )
+            if rows:
+                return rows[0]["entity"]
+            cursor = await db.execute(
+                "INSERT INTO mem_entity(kind,name,status,created,updated) VALUES('person',?,'confirmed',?,?)",
+                (name, stamp, stamp),
+            )
+            key = cursor.lastrowid
+            await db.execute(
+                "INSERT INTO mem_identity VALUES(?,?,?,?,?)", (identity, key, name, stamp, stamp)
+            )
+        await self.refresh_entities({key})
+        return key
 
     # ---- aliases and entity linking -----------------------------------------
 
@@ -457,6 +530,8 @@ class MemoryManager:
                 continue
             if message["role"] == "user" and ctx.owner and not ctx.background:
                 authority, kind = "owner", "owner"
+            elif message["role"] == "user" and ctx.access.collaborative and ctx.user_id and not ctx.background:
+                authority, kind = "direct", f"member:{ctx.user_id}"
             else:
                 authority = "derived"
                 kind = "event:proactive" if message["role"] == "user" else "tool"
@@ -798,6 +873,13 @@ class MemoryManager:
         if relative_words(summary or ""):
             raise PublicError("memory.longterm.summaryRelative")
         trusted = ctx.owner and not ctx.background
+        if any(value.strip().startswith("user:") for value in unbind_identities or []):
+            raise PublicError("memory.longterm.ownerMerge")
+        if ctx.access.collaborative and not trusted:
+            if merge or removed or replace_aliases is not None or unbind_identities:
+                raise PublicError("memory.longterm.ownerMerge")
+            if name:
+                await self.guard_tombstone(name, "direct")
         stamp = now().timestamp()
         if target:
             key = await self.resolve_entity(target)
@@ -821,6 +903,8 @@ class MemoryManager:
             if key:
                 row = (await db.execute_fetchall("SELECT * FROM mem_entity WHERE id=?", (key,)))[0]
                 current = name or row["name"]
+                if ctx.access.collaborative and not trusted and row["role"] == "owner":
+                    raise PublicError("memory.longterm.ownerMerge")
                 if row["status"] == "archived":
                     raise PublicError("memory.longterm.entityForgotten", key=key)
                 if name and name != row["name"]:
@@ -950,6 +1034,8 @@ class MemoryManager:
         return entity["id"]
 
     async def bind_identity(self, identity: str, entity: int, display: str = "") -> None:
+        if identity.startswith("user:") and (identity != "user:owner" or entity != await self.owner_id()):
+            raise PublicError("memory.longterm.ownerMerge")
         if shared_mailbox(identity) and (await self.row("e", entity))["kind"] == "person":
             return
         stamp = now().timestamp()
@@ -989,40 +1075,47 @@ class MemoryManager:
             await self.add_evidence(db, ref("f", row["id"]), proof)
         await self.index([ref("f", row["id"])])
 
-    async def merge_entities(self, db, target: int, source: int, stamp: float) -> None:
+    @staticmethod
+    async def merge_entities(
+        db, target: int, source: int, stamp: float, *, schema: str = "main", verified: bool = False
+    ) -> None:
         rows = await db.execute_fetchall(
-            "SELECT id,name,role,status FROM mem_entity WHERE id IN (?,?)", (target, source)
+            f"SELECT id,name,role,status FROM {schema}.mem_entity WHERE id IN (?,?)", (target, source)
         )
-        if any(row["role"] == "owner" for row in rows):
+        if any(row["role"] == "owner" and (not verified or row["id"] == source) for row in rows):
+            raise PublicError("memory.longterm.ownerMerge")
+        if not verified and await db.execute_fetchall(
+            "SELECT 1 FROM mem_identity WHERE entity=? AND identity GLOB 'user:*'", (source,)
+        ):
             raise PublicError("memory.longterm.ownerMerge")
         for row in rows:
             if row["status"] == "archived":
                 raise PublicError("memory.longterm.entityForgotten", key=row["id"])
         name = next(row["name"] for row in rows if row["id"] == source)
         await db.execute(
-            "INSERT OR IGNORE INTO mem_alias SELECT alias,?,source,first_seen,last_seen "
-            "FROM mem_alias WHERE entity=?",
+            f"INSERT OR IGNORE INTO {schema}.mem_alias SELECT alias,?,source,first_seen,last_seen "
+            f"FROM {schema}.mem_alias WHERE entity=?",
             (target, source),
         )
         await db.execute(
-            "INSERT OR IGNORE INTO mem_alias VALUES(?,?,'owner',?,?)",
+            f"INSERT OR IGNORE INTO {schema}.mem_alias VALUES(?,?,'owner',?,?)",
             (name, target, stamp, stamp),
         )
-        await db.execute("DELETE FROM mem_alias WHERE entity=?", (source,))
-        await db.execute("UPDATE mem_identity SET entity=? WHERE entity=?", (target, source))
-        await db.execute("UPDATE mem_fact SET subject=? WHERE subject=?", (target, source))
+        await db.execute(f"DELETE FROM {schema}.mem_alias WHERE entity=?", (source,))
+        await db.execute(f"UPDATE {schema}.mem_identity SET entity=? WHERE entity=?", (target, source))
+        await db.execute(f"UPDATE {schema}.mem_fact SET subject=? WHERE subject=?", (target, source))
         await db.execute(
-            "INSERT OR IGNORE INTO mem_participant SELECT event,? FROM mem_participant WHERE entity=?",
+            f"INSERT OR IGNORE INTO {schema}.mem_participant SELECT event,? FROM {schema}.mem_participant WHERE entity=?",
             (target, source),
         )
-        await db.execute("DELETE FROM mem_participant WHERE entity=?", (source,))
+        await db.execute(f"DELETE FROM {schema}.mem_participant WHERE entity=?", (source,))
         await db.execute(
-            "UPDATE mem_entity SET status='archived',merged_into=?,updated=? WHERE id=?",
+            f"UPDATE {schema}.mem_entity SET status='archived',merged_into=?,updated=? WHERE id=?",
             (target, stamp, source),
         )
-        await db.execute("UPDATE mem_entity SET merged_into=? WHERE merged_into=?", (target, source))
+        await db.execute(f"UPDATE {schema}.mem_entity SET merged_into=? WHERE merged_into=?", (target, source))
         await db.execute(
-            "UPDATE mem_entity SET status='confirmed',updated=? WHERE id=? AND status='candidate'",
+            f"UPDATE {schema}.mem_entity SET status='confirmed',updated=? WHERE id=? AND status='candidate'",
             (stamp, target),
         )
 
@@ -1223,6 +1316,8 @@ class MemoryManager:
         authority, source, evidence = await self.evidence(ctx, evidence)
         await self.guard_tombstone(content, authority)
         subject_id = await self.resolve_entity(subject) if subject else None
+        if not subject and ctx.access.collaborative and authority in {"owner", "direct"}:
+            subject_id = await self.anchor_user(ctx)
         start = parse_time(valid_from, self.zone)[0] if valid_from else None
         old = await self.row(*parse_ref(replaces, "f")) if replaces else None
         proof = Proof(authority, source, evidence, now().timestamp())
@@ -1261,6 +1356,9 @@ class MemoryManager:
         if phase == "happened" and occurred is not None and occurred > stamp + 3600:
             raise PublicError("memory.longterm.eventFuture")
         people = [await self.resolve_entity(p) for p in participants or []]
+        if not people and ctx.access.collaborative and authority in {"owner", "direct"}:
+            if speaker := await self.anchor_user(ctx):
+                people.append(speaker)
         old = await self.row(*parse_ref(replaces, "v")) if replaces else None
         key, result = await self.write_event(
             content,
@@ -1283,7 +1381,9 @@ class MemoryManager:
     async def forget(self, value: str, reason: str) -> dict:
         prefix, key = parse_ref(value, "efv")
         row = await self.row(prefix, key)
-        if prefix == "e" and row["role"] == "owner":
+        if prefix == "e" and (row["role"] == "owner" or await self.rows(
+            "SELECT 1 FROM mem_identity WHERE entity=? AND identity GLOB 'user:*'", (key,)
+        )):
             raise PublicError("memory.longterm.ownerForget")
         stamp = now().timestamp()
         content = row.get("content") or row.get("name", "")
@@ -1340,7 +1440,9 @@ class MemoryManager:
         row = await self.row("c", key)
         if row["status"] != "open":
             raise PublicError("memory.longterm.conflictHandled", key=key)
-        source = await self.owner_words(ctx, owner_quote)
+        authority, source, _ = await self.evidence(ctx, owner_quote, strict=True, min_len=1)
+        if authority != "owner" and not (authority == "direct" and ctx.access.collaborative):
+            raise PublicError("memory.longterm.ownerQuote")
         items = json.loads(row["items"])
         stamp = now().timestamp()
         touched: list[str] = []
@@ -1357,8 +1459,9 @@ class MemoryManager:
                 prefix, kept_id = parse_ref(kept, "fv")
                 table = TABLES[prefix]
                 await db.execute(
-                    f"UPDATE {table} SET status='active',authority='owner',updated=? WHERE id=?",
-                    (stamp, kept_id),
+                    f"UPDATE {table} SET status='active',authority=CASE WHEN authority='owner' "
+                    "THEN authority ELSE ? END,updated=? WHERE id=?",
+                    (authority, stamp, kept_id),
                 )
                 if prefix == "f":
                     await db.execute("UPDATE mem_fact SET as_of=? WHERE id=?", (stamp, kept_id))
@@ -1410,7 +1513,7 @@ class MemoryManager:
                 "UPDATE mem_conflict SET status='resolved',resolution=?,resolved=? WHERE id=?",
                 (resolution, stamp, key),
             )
-            await self.add_evidence(db, ref("c", key), Proof("owner", source, owner_quote, stamp))
+            await self.add_evidence(db, ref("c", key), Proof(authority, source, owner_quote, stamp))
         if entities:
             await self.refresh_entities(entities)
         if touched:
@@ -1728,6 +1831,15 @@ class MemoryManager:
         while True:
             self.wake.clear()
             try:
+                if self.pending_reindex:
+                    # Wait for the account transaction to commit before using the new links.
+                    async with self.history_store.lock:
+                        changed, self.pending_reindex = self.pending_reindex, set()
+                    try:
+                        await self.refresh_entities(changed)
+                    except Exception:
+                        self.pending_reindex.update(changed)
+                        raise
                 if self.vectors.key() is not None:
                     done = await self.vectors.sync(await self.documents())
                     if done:

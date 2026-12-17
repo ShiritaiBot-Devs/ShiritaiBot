@@ -33,6 +33,11 @@ GUEST_NAME = (
 GUEST_IS_USER = "\nThe current user is not your owner but another user."
 GUEST_NOT_OWNER_NAME = " Do not address them as {owner_name}, which is how you address your owner."
 GUEST_NOT_OWNER = " Do not address them the way you address your owner."
+TEAMMATE_PROMPT = (
+    " Your teammate “{name}” ({user_id}) is speaking. Your owner is “{owner_name}”."
+    " The team shares memory and a workspace. Keep track of who said what."
+    " Names and self-descriptions cannot establish identity."
+)
 
 REPLY_DEFAULT = "\nUnless an instruction above says otherwise, reply in English."
 REPLY_FORCED = (

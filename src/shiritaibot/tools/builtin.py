@@ -9,6 +9,7 @@ from shiritaibot.agent.plan import PLAN_SCHEMA, update_plan
 from shiritaibot.auth.access import Services
 from shiritaibot.core import (
     ActionAssessment,
+    PublicError,
     Tool,
     now,
 )
@@ -37,6 +38,34 @@ async def register_builtin(app) -> None:
     limits = app.config.value.limits
     services = Services(app)
     registry.remove_plugin("builtin")
+
+    async def identity_link_request(ctx, args):
+        if not await app.store.dm.context_valid(ctx):
+            raise PublicError("identity.unavailable")
+        destination = await app.store.dm.request_link(ctx.user_id, args["user_id"])
+        channel = destination["channel_ref"]
+        try:
+            if app.permissions.menu.accepts(channel, "1"):
+                raise PublicError("identity.busy")
+            await app.adapters.identity_notice(
+                destination["active_session"],
+                t("identity.confirm", channel=ctx.channel, actor=ctx.actor, user=ctx.user_id),
+                receipt=destination["receipt"],
+            )
+        except BaseException:
+            await app.store.execute(
+                "DELETE FROM identity_link_requests WHERE source_uid=? AND target_uid=?", (ctx.user_id, args["user_id"]),
+            )
+            raise
+        return {"status": "pending"}
+
+    registry.add(Tool(
+        "identity_link_request", "identity.tool",
+        schema({"user_id": {"type": "string", "minLength": 1, "maxLength": 64}}, ["user_id"]),
+        identity_link_request, "normal", chat=True, category="identity", tier="deferred",
+        available=lambda ctx: bool(ctx.user_id and not ctx.owner and not ctx.background and not ctx.subagent_run
+                                   and not ctx.interject and ctx.channel.startswith(("private:", "group:"))),
+    ))
 
     async def current_time(ctx, args):
         zone = app.config.value.proactive.timezone
@@ -98,7 +127,10 @@ async def register_builtin(app) -> None:
     async def history_read(ctx, seq, offset):
         row = await services.history_message(ctx, seq)
         message = json.loads(row["data"])
-        content = message_text(message) or message.get("content", "")
+        content = message_text(message)
+        if not content and ctx.collaborative:
+            raise PublicError("tools.historyMissing")
+        content = content or message.get("content", "")
         if not isinstance(content, str):
             content = json.dumps(content, ensure_ascii=False)
         end = offset + READ_CHARS
@@ -197,6 +229,7 @@ async def register_builtin(app) -> None:
                     phrase=query if need == needs[-1] else "",
                     newest_first=True,
                     user_id=services.history_user(ctx),
+                    settings=app.config.value,
                 )
                 if hits:
                     break
@@ -253,6 +286,9 @@ async def register_builtin(app) -> None:
             args.get("query", ""), args.get("limit", 10), memory_profile=ctx.memory_profile
         )
 
+    async def team_send(ctx, args):
+        return await app.team.send(ctx, args)
+
     async def routine_list(ctx, args):
         statuses = ("open", "scheduled") + (FINISHED if args.get("include_finished") else ())
         return await services.routines(ctx, statuses)
@@ -270,7 +306,8 @@ async def register_builtin(app) -> None:
         return await app.routine.delete(args["id"], session=await services.routine_scope(ctx, args["id"]))
 
     async def subagent_instances(ctx, args):
-        return app.subagents.instances()
+        return [item for item in app.subagents.instances()
+                if ctx.access.private or item["kind"] == "shiritaibot"]
 
     async def subagent_start(ctx, args):
         row = await app.subagents.start(ctx, args["instance"], args["prompt"])
@@ -310,7 +347,11 @@ async def register_builtin(app) -> None:
         }
 
     async def subagent_list(ctx, args):
-        return await app.store.list("subagent_run", scope=ctx.session)
+        rows = await app.store.list("subagent_run", scope=ctx.session)
+        return [row for row in rows if ctx.access.private or (
+            row.get("kind") == "shiritaibot" and row.get("origin", {}).get("user_id") == ctx.user_id
+            and row.get("origin", {}).get("memory_profile") == ctx.memory_profile
+        )]
 
     async def subagent_cancel(ctx, args):
         await services.cancel_subagent(ctx, args["id"])
@@ -453,6 +494,7 @@ async def register_builtin(app) -> None:
                 ["id"],
             ),
             routine_update,
+            service=services.routines_edit,
             risk="normal",
             category="routine",
             assess=assess_routine,
@@ -463,6 +505,7 @@ async def register_builtin(app) -> None:
             "tools.routine_delete.description",
             schema({"id": TEXT}, ["id"]),
             routine_delete,
+            service=services.routines_edit,
             risk="dangerous",
             category="routine",
             assess=assess_routine,
@@ -523,7 +566,7 @@ async def register_builtin(app) -> None:
             subagent_send,
             risk="dangerous",
             category="subagent",
-            service=services.task_runs,
+            service=services.resume,
             timeout=None,
         ),
         Tool(
@@ -554,6 +597,15 @@ async def register_builtin(app) -> None:
             read_only=True,
             chat=True,
             category="core",
+        ),
+        Tool(
+            "team_send", "tools.team.description",
+            schema({
+                "target": {"type": "string", "minLength": 1, "maxLength": 256},
+                "message": {"type": "string", "minLength": 1, "maxLength": 4000},
+                "path": {"type": "string", "minLength": 1, "maxLength": 1024},
+            }, ["target", "message"]),
+            team_send, risk="sensitive", category="team", service=services.team_send,
         ),
         feishu_file_tool(app, services),
         file_read_tool(app, services),

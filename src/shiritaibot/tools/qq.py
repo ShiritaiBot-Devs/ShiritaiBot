@@ -24,7 +24,6 @@ from shiritaibot.adapters.onebot11 import (
     segments,
 )
 from shiritaibot.adapters.qq_official import OPEN_ID, QQ_TEXT_LIMIT, QQOfficial, cdn_url
-from shiritaibot.auth.access import scoped_record
 from shiritaibot.auth.guards import SENSITIVE_DIRS as SENSITIVE_DIRS
 from shiritaibot.auth.guards import is_sensitive as is_sensitive
 from shiritaibot.auth.qq import QQSession
@@ -129,16 +128,26 @@ async def qq_file_source(
     raise PublicError("tools.qq.noDownload")
 
 
-async def download_qq_file(app, session: str, ref: str, *, friend: bool = False) -> dict:
+async def download_qq_file(app, session: str, ref: str, *, friend: bool = False, ctx=None) -> dict:
     """Fetch a session-bound QQ file reference into the session's download folder."""
     ref = ref.strip()
     # The model can copy the filename along with the ID from the attachment marker.
     ref_with_name = re.match(r"([0-9a-f]{32})\s*:", ref)
     if ref_with_name:
         ref = ref_with_name[1]
-    row = await scoped_record(
-        app.store, "qq_file", ref, session, "tools.qq.fileRefMissing", outside="tools.qq.fileRefOtherSession",
-    )
+    row = await app.store.get("qq_file", ref)
+    if not row:
+        raise PublicError("tools.qq.fileRefMissing")
+    if bool(row.get("team")) != bool(ctx and ctx.collaborative):
+        raise PublicError("tools.qq.fileRefOtherSession")
+    if row["scope"] != session:
+        if not ctx or not ctx.collaborative:
+            raise PublicError("tools.qq.fileRefOtherSession")
+        source_ctx = await app.registry.permissions.stored_target_context(row["scope"])
+        if not app.registry.permissions.context(source_ctx).collaborative:
+            raise PublicError("tools.qq.fileRefOtherSession")
+        session = row["scope"]
+        friend = source_ctx.dm_friend
     thread = await app.store.dm.session(session) if session.startswith("sess:") else {}
     channel = thread.get("channel_ref", session)
     bot = app.adapters.instances.get(row["adapter"])
@@ -162,7 +171,8 @@ async def download_qq_file(app, session: str, ref: str, *, friend: bool = False)
         raise PublicError("tools.qq.adapterUnavailable")
     # Land downloads inside the session workspace so sandboxed main-loop
     # sessions (which mount only their workspace) can read them directly.
-    folder = session_dir(app.home, "workspaces", session) / "downloads"
+    workspace = ctx.files(app.home).workspace if ctx else session_dir(app.home, "workspaces", session)
+    folder = workspace / "downloads"
     if folder.resolve() != folder.absolute():
         raise PublicError("tools.workspaceRedirected")
     await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
@@ -238,7 +248,7 @@ def qq_tools(app) -> list[Tool]:
         for part in parts:
             data, kind = part.get("data", {}), part.get("type")
             if kind == "file" or (kind in {"image", "video"} and data.get("url")):
-                ref = await file_ref(app.store, bot.config.id, group_id, data, ctx.session)
+                ref = await file_ref(app.store, bot.config.id, group_id, data, ctx.session, team=ctx.collaborative)
                 files.append(
                     {"ref": ref, "kind": kind, "name": data.get("name") or data.get("file")}
                 )
@@ -644,7 +654,7 @@ def qq_tools(app) -> list[Tool]:
         return {"message_id": receipt.get("message_id")}
 
     async def file_download(ctx, args):
-        result = await download_qq_file(app, ctx.session, args["ref"], friend=ctx.dm_friend)
+        result = await download_qq_file(app, ctx.session, args["ref"], friend=ctx.dm_friend, ctx=ctx)
         return qq.download_result(ctx, result)
 
     group_id = {"group_id": ID}

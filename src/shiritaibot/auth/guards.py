@@ -239,10 +239,17 @@ class SessionFiles:
 
     @property
     def workspace(self) -> Path:
+        if self.ctx.collaborative:
+            root = self.home.resolve() / "workspaces" / "team"
+            if root.resolve() != root:
+                raise PublicError("tools.workspaceRedirected")
+            return root
         return session_dir(self.home, "workspaces", self.ctx.session)
 
     @property
     def downloads(self) -> Path:
+        if self.ctx.collaborative:
+            return self.workspace
         return session_dir(self.home, "files", self.ctx.session)
 
     @property
@@ -263,6 +270,10 @@ class SessionFiles:
 
     def import_path(self, value: str) -> Path:
         path = (self.workspace.resolve() / Path(value).expanduser()).resolve()
+        if self.ctx.collaborative:
+            path = self.access.workspace_path(self.workspace, value, "knowledge.tools.importPath")
+            if path.is_file() and path.stat().st_nlink != 1:
+                raise PublicError("knowledge.tools.importPath")
         if self.access.sensitive(self.home, path) or self.access.outside(path, (self.workspace, self.downloads)):
             raise PublicError("knowledge.tools.importPath")
         if not path.is_file():
@@ -271,7 +282,7 @@ class SessionFiles:
 
     def attachment(self, value: str, limit: int) -> tuple[Path, bytes]:
         roots = [self.workspace, self.downloads]
-        account = self.ctx.access.account_agent
+        account = self.ctx.access.account_agent and not self.ctx.collaborative
         if account:
             roots.append(self.home / "plugin_data")
         else:

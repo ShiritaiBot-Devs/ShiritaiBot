@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable
 
 from shiritaibot.auth.guards import FileAccess
-from shiritaibot.config import is_feishu_session
+from shiritaibot.config import ROLE_ALIASES, is_feishu_session
 from shiritaibot.core import Context, PublicError, Visibility, delegated_workspace
 
 if TYPE_CHECKING:
@@ -17,6 +17,57 @@ if TYPE_CHECKING:
 @dataclass(frozen=True, slots=True)
 class SessionAccess:
     ctx: Context
+
+    @property
+    def collaborative(self) -> bool:
+        return self.ctx.collaborative
+
+    @property
+    def role(self) -> str:
+        if self.ctx.owner:
+            return "owner"
+        tier = self.ctx.user_tier
+        return ROLE_ALIASES.get(tier, tier or "guest")
+
+    def grant_rule(self, name: str, category: str = "") -> tuple[str, str] | None:
+        """User rules outrank all role rules, including more specific role rules."""
+        if self.ctx.owner or self.ctx.user_tier == "blocked":
+            return None
+        keys = (name, category, category.partition(":")[0])
+        if name == "memory_forget":
+            # Preserve legacy tool-wide grants below the two resource-specific keys.
+            scope_key = "personal" if self.ctx.personal_memory and not self.collaborative else "team"
+            keys = (f"{name}:{scope_key}", *keys)
+        for scope, rules in (("user", self.ctx.user_grants), ("role", self.ctx.role_grants)):
+            for key in keys:
+                if key and key in rules:
+                    return scope, key
+        return None
+
+    def granted(self, name: str, category: str = "") -> bool:
+        if rule := self.grant_rule(name, category):
+            scope, key = rule
+            rules = self.ctx.user_grants if scope == "user" else self.ctx.role_grants
+            return rules[key] is True
+        return self.builtin_granted(name, category)
+
+    def builtin_granted(self, name: str, category: str = "") -> bool:
+        ctx = self.ctx
+        if ctx.user_tier == "blocked":
+            return False
+        if ctx.owner:
+            return True
+        if name == "team_send":
+            return self.collaborative
+        if category == "subagent" or name in {"shell", "job", "subagent", "memory_resolve", "memory_forget"}:
+            if name == "memory_forget" and ctx.personal_memory and not self.collaborative:
+                return True
+            return self.role in {"admin", "maintainer"}
+        return True
+
+    @property
+    def team_agent(self) -> bool:
+        return self.collaborative and self.ctx.mode == "agent"
 
     def allows(self, condition: bool) -> bool:
         """普通策略下的操作约束。不能用于身份校验、数据有效性或平台能力检查。"""
@@ -64,6 +115,8 @@ class SessionAccess:
     @property
     def history(self) -> bool:
         ctx = self.ctx
+        if self.collaborative:
+            return not (ctx.background or ctx.interject) and ctx.memory_profile.startswith("team:")
         return self.allows(ctx.mode == "agent" and not ctx.group and (ctx.owner or ctx.personal_memory))
 
     @property
@@ -75,6 +128,8 @@ class SessionAccess:
         ctx = self.ctx
         if ctx.full_access:
             return True
+        if self.collaborative:
+            return not ctx.interject and settings.context_memory(ctx) == ctx.memory_profile
         if not write and (ctx.group or ctx.user_id) and not ctx.interject and settings.shared_memory(ctx.memory_profile):
             return settings.context_memory(ctx) == ctx.memory_profile
         if ctx.personal_memory and not (ctx.group or ctx.background):
@@ -85,6 +140,8 @@ class SessionAccess:
 
     def library(self, settings: Settings) -> str | None:
         ctx, kb = self.ctx, settings.knowledge
+        if self.collaborative:
+            return settings.team_library if kb.enabled else None
         if ctx.mode != "agent" and not ctx.background and ctx.session not in kb.sessions and not kb.chat:
             return None
         return kb.library_for(ctx.session, owner=self.private)
@@ -96,6 +153,7 @@ class Service:
 
     available: Callable[[Context], bool] | None = None
     limit: Callable[[Context, dict], str | None] | None = None
+    preflight: Callable | None = None
     command: bool = False
     watchable: bool = True
     visibility: Visibility = "any"
@@ -109,7 +167,13 @@ def _skill(ctx: Context, args: dict) -> str | None:
 
 
 def _routine(ctx: Context, args: dict) -> str | None:
-    if ctx.access.dm_routine and args.get("kind") == "job":
+    if args.get("target") and (
+        args.get("kind") != "reminder" or not ctx.collaborative or not ctx.access.granted("team_send", "team")
+    ):
+        return "tools.team.unavailable"
+    if args.get("kind") == "job" and not (
+        ctx.access.private or ctx.access.team_agent and ctx.access.granted("job", "routine")
+    ):
         return "commands.ownerPrivateOnly"
     return None
 
@@ -121,33 +185,68 @@ class Services:
     plan = Service(available=lambda ctx: ctx.access.foreground)
     history = Service(available=lambda ctx: ctx.access.history)
     shell = Service(command=True)
-    routines_write = Service(limit=_routine)
-    task_runs = Service(visibility="owner_private")
+    task_runs = Service(lambda ctx: ctx.access.private or ctx.access.team_agent)
     proactive_memory = Service(visibility="owner_private")
 
     def __init__(self, app):
         self.app = app
         self.knowledge = Service(lambda ctx: self.library_id(ctx) is not None)
-        self.knowledge_edit = Service(self.knowledge.available, visibility="owner_private")
+
+        def shared(ctx):
+            return ctx.access.private or ctx.access.team_agent
+
+        self.knowledge_edit = Service(lambda ctx: shared(ctx) and self.library_id(ctx) is not None)
         self.skills = Service(lambda _: app.config.value.skills.enabled, visibility="owner_private")
-        self.skill_content = Service(self.skills.available, limit=_skill, visibility="owner_private")
+        self.skill_content = Service(lambda ctx: shared(ctx) and app.config.value.skills.enabled, limit=_skill)
         self.memory_read = Service(lambda ctx: ctx.access.memory(app.config.value))
         self.memory_write = Service(lambda ctx: ctx.access.memory(app.config.value, write=True))
-        self.memory_admin = Service(self.memory_write.available, visibility="owner_private")
+        self.memory_admin = Service(lambda ctx: shared(ctx) and ctx.access.memory(app.config.value, write=True))
         self.memes = Service(lambda ctx: app.config.value.meme.enabled and not is_feishu_session(ctx.channel))
         self.meme_edit = Service(self.memes.available, visibility="owner_private")
-        self.instances = Service(lambda _: any(row.enabled for row in app.config.value.subagents), visibility="owner_private")
-        self.dynamic = Service(lambda _: app.config.value.policy.dynamic_subagent, visibility="owner_private")
+        self.instances = Service(lambda ctx: shared(ctx) and any(
+            row.enabled and (ctx.access.private or row.kind == "shiritaibot") for row in app.config.value.subagents
+        ), limit=self._instance)
+        self.dynamic = Service(lambda ctx: shared(ctx) and app.config.value.policy.dynamic_subagent)
         self.group_history = Service(lambda ctx: (
             ctx.session.startswith("group:") and app.config.value.group_context_enabled(ctx.session)
             and app.config.value.group_context.query_tool
         ))
         self.workspace = Service(limit=self._workspace)
+        self.routines_write = Service(limit=_routine, preflight=self._routine_target)
+        self.routines_edit = Service(preflight=self._routine_edit)
+        self.resume = Service(self.task_runs.available, preflight=self._instance_send)
+        self.team_send = Service(
+            lambda ctx: ctx.access.team_agent, preflight=self._preflight_send, watchable=False,
+        )
         self.feishu_files = Service(
             lambda ctx: self._feishu(ctx) is not None,
             limit=lambda ctx, args: "tools.feishu.sendPathDenied" if self._workspace(ctx, args) else None,
         )
         self.watches = Service(lambda ctx: app.config.value.watch.enabled and ctx.access.foreground, visibility="owner_any")
+
+    async def _preflight_send(self, ctx, args):
+        args["target"] = await self.app.team.validate(ctx, args)
+
+    async def _routine_target(self, ctx, args):
+        if args.get("target"):
+            args["target"] = await self.app.team.resolve(args["target"])
+            await self.app.team.route(args["target"])
+
+    async def _routine_edit(self, ctx, args):
+        await self.routine_scope(ctx, args["id"])
+
+    async def _instance_send(self, ctx, args):
+        if not ctx.access.private:
+            from shiritaibot.auth.delegation import require_run
+            require_run(ctx, await self.app.store.get("subagent_run", args["id"]))
+
+    def _instance(self, ctx: Context, args: dict) -> str | None:
+        if "instance" in args and not ctx.access.private and not any(
+            row.enabled and row.id == args["instance"] and row.kind == "shiritaibot"
+            for row in self.app.config.value.subagents
+        ):
+            return "commands.ownerPrivateOnly"
+        return None
 
     def _workspace(self, ctx: Context, args: dict) -> str | None:
         value = args.get("path")
@@ -203,7 +302,7 @@ class Services:
             *self.app.config.value.policy.shell_command,
             self.app.plugins.filter_shell(text, ctx),
         ]
-        if ctx.background or not self.app.permissions.session_policy(ctx).shell_workspace_isolation:
+        if not ctx.collaborative and (ctx.background or not self.app.permissions.session_policy(ctx).shell_workspace_isolation):
             return workspace, command
         selected = delegated_workspace.get()
         expected = (
@@ -211,6 +310,8 @@ class Services:
             if selected and selected[0] == ctx.session and (ctx.session.startswith("web:") or ctx.user_id)
             else self.app.home.resolve() / "workspaces" / workspace.name
         )
+        if ctx.collaborative:
+            expected = self.app.home.resolve() / "workspaces" / "team"
         if workspace.resolve() != expected.absolute():
             raise PublicError("tools.workspaceRedirected")
         if not ctx.owner and any(self.app.home.resolve().is_relative_to(path) for path in SYSTEM_PATHS):
@@ -219,9 +320,22 @@ class Services:
         return workspace, wrapped
 
     async def history_message(self, ctx: Context, seq: int):
+        from shiritaibot.memory.history import team_history_sessions
         from shiritaibot.store import MEMORY_PROFILE_FILTER, owner_memory_scope
 
-        if ctx.owner:
+        if ctx.memory_profile.startswith("team:"):
+            import json
+
+            sessions = await team_history_sessions(self.app.store, self.app.config.value, ctx.memory_profile)
+            scope = (
+                "session IN (SELECT value FROM json_each(?)) "
+                "AND json_extract(data,'$.role') IN ('user','assistant') "
+                "AND COALESCE(json_extract(data,'$._command'),0)=0 "
+                "AND EXISTS (SELECT 1 FROM records t WHERE t.kind='turn' AND t.id=messages.turn "
+                "AND t.scope=messages.session AND json_extract(t.data,'$.memory_scope')=?)"
+            )
+            args = (json.dumps(sorted(sessions)), owner_memory_scope(ctx.memory_profile))
+        elif ctx.owner:
             scope = (
                 "(session=? OR ((session GLOB 'private:*' OR session GLOB 'web:*' OR session GLOB 'sess:*') "
                 "AND EXISTS (SELECT 1 FROM records t WHERE t.kind='turn' AND t.id=messages.turn "
@@ -244,18 +358,33 @@ class Services:
         return "" if ctx.owner else ctx.user_id
 
     async def routines(self, ctx: Context, statuses):
+        if ctx.collaborative:
+            return await self.app.store.with_status("routine", statuses, scope="team")
         if ctx.access.dm_routine:
             return await self.app.store.dm.user_routines(ctx.user_id, statuses)
         return await self.app.store.with_status("routine", statuses, scope=ctx.session)
 
     async def create_routine(self, ctx: Context, item):
-        user = ctx.user_id if ctx.access.dm_routine else ""
-        quota = self.app.config.value.tier_for(ctx.user_tier).quota.max_routines if user else 0
+        user = ctx.user_id if ctx.access.dm_routine or ctx.collaborative else ""
+        quota = self.app.config.value.tier_for(ctx.user_tier).quota.max_routines if user and not ctx.owner else 0
+        if ctx.collaborative:
+            if item.target:
+                item = item.model_copy(update={"target": await self.app.team.resolve(item.target)})
+            return await self.app.routine.create(
+                item, session="team", actor=ctx.actor, user_id=user or "owner", max_items=quota, origin=ctx.session,
+            )
         return await self.app.routine.create(
             item, session=ctx.session, actor=ctx.actor, user_id=user, max_items=quota,
         )
 
     async def routine_scope(self, ctx: Context, key: str) -> str:
+        if ctx.collaborative:
+            row = await scoped_record(self.app.store, "routine", key, "team", "routine.missing")
+            if row["kind"] == "job" and not ctx.access.granted("job", "routine"):
+                raise PublicError("approvals.policyDenied")
+            if row["kind"] == "job" and not ctx.owner and row.get("creator_id") != ctx.user_id:
+                raise PublicError("approvals.policyDenied")
+            return "team"
         if not ctx.access.dm_routine:
             return ctx.session
         row = await self.app.store.get("routine", key)
@@ -270,7 +399,9 @@ class Services:
         )
 
     async def cancel_subagent(self, ctx: Context, key: str):
-        await scoped_record(self.app.store, "subagent_run", key, ctx.session, "tools.subagentTaskMissing")
+        from shiritaibot.auth.delegation import require_run
+
+        require_run(ctx, await scoped_record(self.app.store, "subagent_run", key, ctx.session, "tools.subagentTaskMissing"))
         await self.app.subagents.cancel(key)
 
 

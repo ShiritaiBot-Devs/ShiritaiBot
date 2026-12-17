@@ -1,4 +1,5 @@
 {
+  "noPersonalChannel": "Link a reachable private chat before requesting confirmation from a group.",
   "log": {
     "source": "Approvals",
     "secretFile": "The command touches a file with secrets; switching to manual approval",

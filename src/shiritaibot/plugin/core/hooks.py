@@ -279,6 +279,8 @@ class HookBus:
         return self.full_access(Context(
             event.session, event.sender_id, owner=event.is_owner, group=event.is_group,
             user_id=event.user_id, user_tier=event.user_tier, channel_ref=event.channel_ref,
+            user_grants=event.user_grants, user_autonomy=event.user_autonomy,
+            user_name=event.user_name, verified_owner=event.verified_owner,
         ))
 
     def describe(self, plugin: str) -> tuple[list[dict], list[dict]]:
@@ -356,7 +358,7 @@ class HookBus:
         return (
             owner or permission is Permission.EVERYONE
             or not group and permission is Permission.DM_USER
-            or not group and permission is Permission.TRUSTED and tier == "trusted"
+            or not group and permission is Permission.TRUSTED and tier in {"trusted", "maintainer", "admin"}
         )
 
     def available_commands(

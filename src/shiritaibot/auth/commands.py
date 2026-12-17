@@ -23,7 +23,9 @@ def permitted_command(ctx: Context, name: str, settings) -> bool:
     if ctx.full_access and not ctx.background and name not in DM_COMMANDS:
         return True
     owner_private = ctx.owner and not ctx.group and not ctx.background
-    if name in PRIVATE_COMMANDS | {"mode", "permissions"}:
+    if name == "permissions":
+        return not ctx.background and (ctx.owner or bool(ctx.user_id))
+    if name in PRIVATE_COMMANDS | {"mode"}:
         return owner_private
     if name in {"approve", "deny"}:
         return owner_private or can_manage_dm(ctx)

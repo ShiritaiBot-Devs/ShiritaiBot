@@ -73,6 +73,7 @@ class Application:
         self.tasks: list[asyncio.Task] = []
         self.configure_lock = asyncio.Lock()
         self.memories: dict[str, MemoryManager] = {}
+        self.team_extractors: dict[str, MemoryExtractor] = {}
         self.knowledge_bases: dict[str, KnowledgeBase] = {}
 
     async def start(self) -> None:
@@ -108,7 +109,12 @@ class Application:
         await self.knowledge.open()
         self.knowledge_bases["default"] = self.knowledge
         await self.open_knowledge_libraries(self.config.value)
+        from shiritaibot.auth.team import TeamDirectory
+
         self.adapters = AdapterHub(self.config, self.vault, self.store)
+        self.team = TeamDirectory(self)
+        self.permissions.approval_endpoint = self.team.connected
+        self.adapters.team = self.team
         self.adapters.on_group_join = self.enable_joined_group
         self.adapters.memes = self.memes
         self.proactive = ProactiveEngine(
@@ -123,10 +129,11 @@ class Application:
         # Handled events feed long-term memory; the plugin that emitted them is not involved.
         self.extractor = MemoryExtractor(self.memory, self.store, self.config, self.llm)
         await self.extractor.open()
-        self.proactive.memory_sink = self.extractor.enqueue_event
+        self.proactive.memory_sink = self.enqueue_memory_event
         self.adapters.emit = self.proactive.emit
         self.maintenance = MemoryMaintenance(self.memory, self.store, self.proactive.emit)
         self.routine = RoutineManager(self.store, self.proactive.emit, config=self.config)
+        self.routine.team = self.proactive.team = self.team
         self.skills = SkillManager(self.home, self.config)
         self.plugins = PluginManager(
             self.home,
@@ -212,8 +219,38 @@ class Application:
             )
         )
 
+    async def enqueue_memory_event(self, row: dict) -> None:
+        settings = self.config.value
+        origin = row.get("routine_session")
+        if row["event"]["source"] == "subagent":
+            origin = row["event"].get("payload", {}).get("session")
+        if origin and origin != "owner":
+            target = self.permissions.context(await self.permissions.stored_target_context(origin))
+        else:
+            target = self.permissions.context(Context("background:proactive:" + row["id"], "owner", owner=True, background=True))
+        profile = settings.context_memory(target)
+        if profile == settings.team_memory:
+            if profile not in self.team_extractors:
+                await self.ensure_user_memory(target)
+            extractor = self.team_extractors[settings.team_memory]
+        elif profile == "default":
+            extractor = self.extractor
+        else:
+            return
+        await extractor.enqueue_event(row)
+
     async def ensure_user_memory(self, ctx: Context) -> None:
         profile = ctx.memory_profile
+        if ctx.collaborative:
+            # A DB-backed DM override can be the first team session on this instance.
+            async with self.user_memory_lock:
+                settings = self.config.value
+                if profile == settings.team_memory:
+                    if profile not in self.memories:
+                        await self.open_memory_profiles(settings, force_team=True)
+                    if settings.team_library not in self.knowledge_bases:
+                        await self.open_knowledge_libraries(settings, force_team=True)
+            return
         if not ctx.personal_memory or profile in self.memories:
             return
         lock = self.user_memory_lock
@@ -243,16 +280,26 @@ class Application:
         return memory
 
     def knowledge_for(self, library: str) -> KnowledgeBase:
-        if library != "default" and library not in self.config.value.knowledge.libraries:
+        if library not in self.knowledge_bases or (
+            library not in {"default", self.config.value.team_library}
+            and library not in self.config.value.knowledge.libraries
+        ):
             raise PublicError("app.libraryMissing")
         return self.knowledge_bases[library]
 
-    async def open_knowledge_libraries(self, settings: Settings) -> None:
-        for library in settings.knowledge.libraries.keys() - self.knowledge_bases.keys():
-            store = Store(self.home / "knowledge-libraries" / f"library-{library}", self.bus)
+    async def open_knowledge_libraries(self, settings: Settings, *, force_team: bool = False) -> None:
+        libraries = set(settings.knowledge.libraries)
+        if settings.has_team or force_team:
+            libraries.add(settings.team_library)
+        for library in libraries - self.knowledge_bases.keys():
+            folder = self.home / "knowledge-libraries"
+            if library.startswith("team:"):
+                folder /= "team"
+            key = library.removeprefix("team:")
+            store = Store(folder / f"library-{key}", self.bus)
             try:
                 await store.open()
-                knowledge = KnowledgeBase(store, self.config, self.llm, library=library)
+                knowledge = KnowledgeBase(store, self.config, self.llm, library=key)
                 await knowledge.open()
             except BaseException:
                 if hasattr(store, "db"):
@@ -261,8 +308,10 @@ class Application:
             self.knowledge_bases[library] = knowledge
             self.tasks.append(asyncio.create_task(knowledge.run()))
 
-    async def open_memory_profiles(self, settings: Settings) -> None:
+    async def open_memory_profiles(self, settings: Settings, *, force_team: bool = False) -> None:
         profiles = dict(settings.memory.profiles)
+        if settings.has_team or force_team:
+            profiles[settings.team_memory] = settings.memory.profile(settings.collaboration.unified_memory_profile)
         feishu = self.home / "memory-profiles" / "feishu" / "state.sqlite3"
         if (
             any(a.type == "feishu" and a.memory_profile == "feishu" for a in settings.adapters)
@@ -275,7 +324,7 @@ class Application:
             if memory is not None:
                 store = memory.store
             else:
-                folder = self.home / "memory-profiles" / profile_id
+                folder = self.home / "memory-profiles" / profile_id.replace("team:", "teams/")
                 await asyncio.to_thread(folder.mkdir, mode=0o700, parents=True, exist_ok=True)
                 store = Store(folder, self.bus)
             try:
@@ -301,9 +350,11 @@ class Application:
                 self.config,
                 self.llm,
                 profile=profile_id,
-                shared=profile.audience == "shared",
+                shared=profile.audience == "shared" and not profile_id.startswith("team:"),
             )
             maintenance = MemoryMaintenance(memory, store, None)
+            if profile_id.startswith("team:"):
+                self.team_extractors[profile_id] = extractor
             self.tasks.extend(
                 [
                     asyncio.create_task(memory.run()),
@@ -311,6 +362,10 @@ class Application:
                     asyncio.create_task(maintenance.run()),
                 ]
             )
+
+        self.store.db.team_managers = tuple(
+            manager for key, manager in self.memories.items() if key.startswith("team:")
+        )
 
     async def deliver(self, session: str, text: str, *, image: bytes | None = None) -> None:
         if session.startswith(PREPARE_SESSION):

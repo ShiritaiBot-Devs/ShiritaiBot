@@ -140,6 +140,13 @@ class Context:
     user_tier: str = ""
     channel_ref: str = ""
     dm_friend: bool = False
+    user_name: str = ""
+    user_grants: dict[str, bool] = field(default_factory=dict, hash=False)
+    role_grants: dict[str, bool] = field(default_factory=dict, hash=False)
+    user_autonomy: dict[str, Any] = field(default_factory=dict, hash=False)
+    verified_owner: bool = False
+    collaborative: bool = False
+    collaboration_override: str = "inherit"
     # 由 Permissions 解析，工具入口按当前策略刷新。不能据此改变 actor 或 owner。
     full_access: bool = False
 
@@ -165,6 +172,8 @@ class Context:
 
     @property
     def summary_eligible(self) -> bool:
+        if self.access.collaborative:
+            return not (self.interject or self.routine_event or self.subagent_run)
         return (
             (self.owner or self.personal_memory) and not self.group and not self.interject
             and not self.session.startswith("group:")
@@ -369,6 +378,8 @@ class RuntimePort(Protocol):
 
 class ApprovalPort(Protocol):
     menu: ApprovalMenu
+
+    def context(self, ctx: Context) -> Context: ...
 
     async def resolve(
         self, key: str, allow: bool, *, approver: Context | None = None, feedback: str = ""

@@ -11,7 +11,7 @@ from pathlib import Path, PureWindowsPath
 from fastapi import HTTPException, Request
 
 from shiritaibot.auth.guards import FileAccess
-from shiritaibot.core import session_dir, uid
+from shiritaibot.core import Context, session_dir, uid
 from shiritaibot.i18n import t
 
 THUMBNAIL_SUFFIXES = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp"}
@@ -41,6 +41,9 @@ def workspace_suggestions(path: Path) -> list[str]:
 
 
 async def workspace_for(store, home: Path, session: str) -> Path:
+    ctx = Context(session, "owner", owner=True, collaborative=True)
+    if getattr(store, "config", None) and store.config.value.collaborative(ctx):
+        return ctx.files(home).workspace
     selection = await store.get("web_workspace", session)
     return Path(selection["path"]) if selection else session_dir(home, "workspaces", session)
 

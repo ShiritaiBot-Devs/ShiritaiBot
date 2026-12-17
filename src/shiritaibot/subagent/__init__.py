@@ -441,6 +441,13 @@ class SubagentManager:
             "channel_ref": ctx.channel_ref,
             "user_id": ctx.user_id,
             "user_tier": ctx.user_tier,
+            "user_name": ctx.user_name,
+            "user_grants": ctx.user_grants,
+            "user_autonomy": ctx.user_autonomy,
+            "verified_owner": ctx.verified_owner,
+            "collaborative": ctx.collaborative,
+            "collaboration_override": ctx.collaboration_override,
+            "dm_friend": ctx.dm_friend,
             "allowed_tools": ctx.allowed_tools,
             "allowed_skills": ctx.allowed_skills,
             "require_manual_approval": ctx.require_manual_approval,
@@ -482,7 +489,11 @@ class SubagentManager:
         config = self.instance(instance)
         key = uid()
         workspace = self.home / "workspaces" / key
-        if ctx.user_id and ctx.channel_ref and config.kind == "shiritaibot":
+        if config.kind != "shiritaibot":
+            delegation.require_cli(ctx)
+        elif ctx.collaborative:
+            workspace = ctx.files(self.home).workspace
+        elif ctx.user_id and ctx.channel_ref:
             workspace = self.store.dm.workspace(ctx) / "subtasks" / key
         body = {
             "instance": instance,
@@ -532,7 +543,9 @@ class SubagentManager:
         }
         key = uid()
         workspace = self.home / "workspaces" / key
-        if ctx.user_id and ctx.channel_ref:
+        if ctx.collaborative:
+            workspace = ctx.files(self.home).workspace
+        elif ctx.user_id and ctx.channel_ref:
             workspace = self.store.dm.workspace(ctx) / "subtasks" / key
         body = {
             "instance": label,

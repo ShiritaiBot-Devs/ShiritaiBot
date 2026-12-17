@@ -1,7 +1,9 @@
 import { UserSettings } from "../features/settings/channels/UserSettings";
 import { ChannelSettings } from "../features/settings/channels/ChannelSettings";
 import { SubagentSettings } from "../features/settings/SubagentSettings";
-import { PermissionSettings } from "../features/settings/permissions/PermissionSettings";
+import { SessionExecutionSettings } from "../features/settings/permissions/SessionExecutionSettings";
+import { SessionBoundaries } from "../features/settings/permissions/CollaborationBoundary";
+import { CollaborationSettings } from "../features/settings/permissions/CollaborationSettings";
 import { McpSettings } from "../features/settings/McpSettings";
 import { ModelSettings } from "../features/settings/models/ModelSettings";
 import { PluginSettings } from "../features/settings/plugins/PluginSettings";
@@ -92,6 +94,13 @@ export function WorkspacePage({
     setConfig: draft.update,
     section: route.settings ? ("settings" as const) : ("data" as const),
   };
+  if (route.path === "settings/collaboration")
+    return (
+      <div className="settings-stack">
+        <CollaborationSettings {...configProps} />
+        <SessionBoundaries {...configProps} />
+      </div>
+    );
   switch (page) {
     case "models":
       return <ModelSettings {...configProps} initialSession={session} />;
@@ -108,13 +117,7 @@ export function WorkspacePage({
     case "mcp":
       return <McpSettings {...configProps} />;
     case "approvals":
-      return (
-        <PermissionSettings
-          {...configProps}
-          saved={draft.saved}
-          initialSession={session}
-        />
-      );
+      return <SessionExecutionSettings {...configProps} saved={draft.saved} />;
     case "memory":
       return (
         <MemoryStorage

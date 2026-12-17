@@ -17,21 +17,15 @@ type PresetProps = Props & { selectPreset: (p: PermissionPreset) => void };
 
 export function ModeRow({ state }: Props) {
   const { t } = useTranslation("approvals");
-  const { fullAccess, forcedChat, mode, update, profile } = state;
+  const { fullAccess, mode, update, profile } = state;
   return (
     <SettingRow
       label={t("mode.label")}
-      description={t(
-        fullAccess
-          ? "fullAccessHint"
-          : forcedChat
-            ? "mode.feishuGroup"
-            : "chatHint",
-      )}
+      description={t(fullAccess ? "fullAccessHint" : "chatHint")}
     >
       <SegmentedControl
         label={t("mode.label")}
-        disabled={forcedChat || fullAccess}
+        disabled={fullAccess}
         value={mode === "chat" ? "chat" : "agent"}
         onChange={(v) => update({ ...profile, mode: v } as SessionPolicy)}
         options={[
@@ -44,7 +38,7 @@ export function ModeRow({ state }: Props) {
 }
 
 export function IsolationRow({ state }: Props) {
-  const { t } = useTranslation("approvals");
+  const { t } = useTranslation(["approvals", "permissions"]);
   const { fullAccess, update, profile } = state;
   return (
     <SettingRow label={t("sandbox.label")} description={t("sandbox.help")}>
@@ -67,7 +61,7 @@ export function IsolationRow({ state }: Props) {
 
 export function PresetRow({ state, selectPreset }: PresetProps) {
   const { t } = useTranslation("approvals");
-  const preset = matchPreset(state.profile.risks);
+  const preset = state.preset;
   return (
     <SettingRow label={t("preset.label")} description={t("preset.help")}>
       <ChoiceMenu
@@ -83,8 +77,13 @@ export function PresetRow({ state, selectPreset }: PresetProps) {
             : []),
           ...PERMISSION_PRESETS.map((p) => ({
             value: p.value,
+            disabled: state.restricted && p.value === "full_access",
             label: p.shortLabel,
-            title: p.hint,
+            title:
+              p.value !== "full_access" &&
+              state.policy.execution_presets?.[p.value]
+                ? t("preset.changed")
+                : p.hint,
             className:
               p.value === "full_access" ? "policy-full-access" : undefined,
           })),
@@ -110,16 +109,22 @@ export function RiskRows({ state, selectPreset }: PresetProps) {
             label={t("riskDefault", { risk: RISK_META[level].label })}
             value={risks[level]}
             options={(["deny", "manual", "auto", "allow"] as const).map(
-              (value) => ({ value, label: t(`permissions:short.${value}`) }),
+              (value) => ({
+                value,
+                label: t(`permissions:short.${value}`),
+                disabled:
+                  state.restricted &&
+                  matchPreset({ ...risks, [level]: value }) === "full_access",
+              }),
             )}
             onChange={(value) => {
               const next = {
                 ...risks,
                 [level]: value,
               };
-              if (matchPreset(next) === "full_access")
-                selectPreset("full_access");
-              else update({ ...profile, risks: next });
+              if (matchPreset(next) === "full_access") {
+                if (!state.restricted) selectPreset("full_access");
+              } else update({ ...profile, risks: next });
             }}
           />
         </SettingRow>

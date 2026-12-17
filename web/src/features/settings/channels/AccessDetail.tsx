@@ -6,16 +6,22 @@ import type {
   AccessRules,
   DirectUser,
   DirectUserTier,
-  SessionPolicy,
 } from "../../../api/types";
 import type { ConfigPageProps } from "../../../pages/common";
-import { SettingRow, Switch } from "../../../ui/workspace";
+import { OpenSettingsButton, SettingRow, Switch } from "../../../ui/workspace";
 import { SettingSection } from "../SettingsFields";
+import { UserPermissions } from "../permissions/UserPermissions";
 import { chatPath } from "../../../router/workspaceNavigation";
-import { AccessPolicyEditor } from "../permissions/AccessPolicyEditor";
+import { CollaborationBoundary } from "../permissions/CollaborationBoundary";
 import { updateMembership, tiers } from "./access";
+import { roleForTier } from "../../../lib/permissions";
+import {
+  IdentitySettings,
+  GroupPointers,
+  type IdentityProps,
+} from "./IdentitySettings";
 
-type AccountProps = {
+type AccountProps = IdentityProps & {
   disabled: boolean;
   changeTier: (tier: DirectUserTier) => void;
 };
@@ -23,71 +29,86 @@ export function UserAccount({
   user,
   changeTier,
   disabled,
+  ...props
 }: AccountProps & { user: DirectUser }) {
   const { t } = useTranslation("adapters", { keyPrefix: "dm" });
+  const [editing, setEditing] = useState(false);
+  if (editing)
+    return (
+      <UserPermissions {...props} user={user} close={() => setEditing(false)} />
+    );
   return (
-    <SettingSection title={t("account")}>
-      <SettingRow label={t("tier")} description={t("tierHint")}>
-        {user.tier === "owner" ? (
-          t("tiers.owner")
-        ) : (
-          <ChoiceMenu
-            label={t("tier")}
-            value={user.tier}
-            onChange={changeTier}
-            disabled={disabled}
-            options={tiers.map((value) => ({
-              value,
-              label: t(`tiers.${value}`),
-            }))}
-          />
-        )}
-      </SettingRow>
-      <SettingRow label={t("usage")}>
-        <div>
-          {t("tokens", {
-            today: user.tokens_today.toLocaleString(),
-            month: user.tokens_month.toLocaleString(),
-          })}
-          {user.quota.kind !== "unlimited" && user.quota.limit > 0 && (
-            <div className="muted">
-              {t("quotaStatus", {
-                used: user.quota.used.toLocaleString(),
-                limit: user.quota.limit.toLocaleString(),
-                period: t(`quotaPeriods.${user.quota.period}`),
-                reset: user.quota.reset_at
-                  ? new Date(user.quota.reset_at).toLocaleString()
-                  : "-",
-              })}
-            </div>
+    <>
+      <SettingSection title={t("account")}>
+        <SettingRow label={t("tier")} description={t("tierHint")}>
+          {user.tier === "owner" ? (
+            t("tiers.owner")
+          ) : (
+            <ChoiceMenu
+              label={t("tier")}
+              value={roleForTier(user.tier)}
+              onChange={changeTier}
+              disabled={disabled}
+              options={tiers.map((value) => ({
+                value,
+                label: t(`tiers.${value}`),
+              }))}
+            />
           )}
-        </div>
-      </SettingRow>
-      <SettingRow label={t("identities")}>
-        <div>
-          {user.identities.map((identity) => (
-            <div key={identity.channel_ref}>
-              {identity.adapter_id} ·{" "}
-              {identity.nickname_cache || identity.platform_user_id}
-            </div>
-          ))}
-        </div>
-      </SettingRow>
-      {user.sessions.length > 0 && (
-        <SettingRow label={t("sessions", { count: user.sessions.length })}>
+        </SettingRow>
+        <SettingRow label={t("permissions")} description={t("permissionsHint")}>
+          <OpenSettingsButton
+            name={t("permissions")}
+            onClick={() => setEditing(true)}
+          />
+        </SettingRow>
+        <SettingRow label={t("usage")}>
           <div>
-            {user.sessions.map((session) => (
-              <div key={session.id}>
-                <a href={"#/" + chatPath(session.id)}>
-                  {session.title || t("untitled", { number: session.number })}
-                </a>
-                {!!session.active && " · " + t("active")}
+            {t("tokens", {
+              today: user.tokens_today.toLocaleString(),
+              month: user.tokens_month.toLocaleString(),
+            })}
+            {user.quota.kind !== "unlimited" && user.quota.limit > 0 && (
+              <div className="muted">
+                {t("quotaStatus", {
+                  used: user.quota.used.toLocaleString(),
+                  limit: user.quota.limit.toLocaleString(),
+                  period: t(`quotaPeriods.${user.quota.period}`),
+                  reset: user.quota.reset_at
+                    ? new Date(user.quota.reset_at).toLocaleString()
+                    : "-",
+                })}
+              </div>
+            )}
+          </div>
+        </SettingRow>
+        <SettingRow label={t("identities")}>
+          <div>
+            {user.identities.map((identity) => (
+              <div key={identity.channel_ref}>
+                {identity.adapter_id} ·{" "}
+                {identity.nickname_cache || identity.platform_user_id}
               </div>
             ))}
           </div>
         </SettingRow>
-      )}
-    </SettingSection>
+        {user.sessions.length > 0 && (
+          <SettingRow label={t("sessions", { count: user.sessions.length })}>
+            <div>
+              {user.sessions.map((session) => (
+                <div key={session.id}>
+                  <a href={"#/" + chatPath(session.id)}>
+                    {session.title || t("untitled", { number: session.number })}
+                  </a>
+                  {!!session.active && " · " + t("active")}
+                </div>
+              ))}
+            </div>
+          </SettingRow>
+        )}
+      </SettingSection>
+      <IdentitySettings key={user.id} user={user} {...props} />
+    </>
   );
 }
 
@@ -97,14 +118,12 @@ export function AccessDetail(
       rules: AccessRules;
       row: AccessRow;
       user?: DirectUser;
-      policies?: Record<string, SessionPolicy>;
     },
 ) {
-  const { config, setConfig, row, rules, user, policies } = props;
+  const { config, setConfig, row, rules, user } = props;
   const { t } = useTranslation(["adapters", "common", "memory", "knowledge"]);
   const [target, selectTarget] = useState("");
   const group = row.kind === "group";
-  const tier = user?.tier || row.tier || undefined;
   const sessions =
     user?.sessions.filter(
       (s) => s.channel_ref === row.channel && s.id !== row.channel,
@@ -165,6 +184,7 @@ export function AccessDetail(
         )}
       </SettingSection>
       {user && <UserAccount {...props} user={user} />}
+      {group && <GroupPointers {...props} session={row.channel} />}
       {sessions.length > 0 && (
         <SettingSection title={t("dm.scope")}>
           <SettingRow label={t("dm.target")}>
@@ -185,16 +205,8 @@ export function AccessDetail(
           </SettingRow>
         </SettingSection>
       )}
-      <AccessPolicyEditor
-        {...props}
-        tier={tier}
-        channel={channel}
-        session={session}
-        dmPolicies={policies}
-        owner={row.owner}
-        group={group}
-      />
       <SettingSection title={t("dm.resources")}>
+        <CollaborationBoundary {...props} id={binding} />
         <SettingRow
           label={t("memory:bindings.store")}
           help={t("memory:settings.hint")}

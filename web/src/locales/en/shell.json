@@ -107,8 +107,8 @@
       "subtitle": "Turn plugins on or off, configure them, and reload them."
     },
     "approvals": {
-      "label": "Capabilities & Permissions",
-      "subtitle": "Tool permissions, approval history, MCP servers, and Skills."
+      "label": "Agent execution",
+      "subtitle": "Set default execution policies and tool review rules."
     },
     "starMap": {
       "label": "Memory Star Map",
@@ -123,8 +123,8 @@
       "subtitle": "Reference material that doesn't change, searchable by keyword and meaning."
     },
     "users": {
-      "label": "Users and groups",
-      "subtitle": "Manage access to private and group chats, user tiers, quotas and conversation permissions."
+      "label": "Users and permissions",
+      "subtitle": "Manage access to private and group chats, user roles and quotas."
     },
     "adapters": {
       "label": "Connections",
@@ -201,10 +201,12 @@
     "general": "General",
     "limits": "Runtime limits",
     "models": "Models and routing",
-    "users": "Users and groups",
+    "users": "Users and permissions",
     "channels": "Channels",
     "persona": "Persona and interaction",
-    "capabilities": "Tools and permissions",
+    "tooling": "MCP and skills",
+    "capabilities": "Agent execution",
+    "collaboration": "Collaboration",
     "agents": "Subagents",
     "storage": "Storage and indexing",
     "reviews": "Approvals",
@@ -220,7 +222,7 @@
     "system": "System",
     "noResults": "No results",
     "logs": "Logs",
-    "toolPolicy": "Tool permissions",
+    "toolPolicy": "Risk levels and tool rules",
     "application": "Application",
     "abilities": "Capabilities",
     "data": "Data and storage",
@@ -249,9 +251,11 @@
       "shortcuts": "Click a shortcut and press the new keys. Backspace clears it and Esc cancels. Changes apply only on this device.",
       "persona": "Adjust identity, conversations and proactive behavior.",
       "models": "Configure providers, models and task routing.",
-      "users": "Manage access to private and group chats, user tiers, quotas and conversation permissions.",
+      "users": "Manage users, groups, role permissions, individual grants and quotas.",
       "channels": "Connect QQ, Feishu and other messaging platforms.",
-      "capabilities": "Manage tool access, MCP servers and skills.",
+      "tooling": "Connect MCP servers and manage available skills.",
+      "capabilities": "Set defaults for when the agent runs a tool, requests automatic review or asks the requester.",
+      "collaboration": "Choose how sessions share resources and set individual boundaries.",
       "agents": "Configure external coding agents and built-in agents.",
       "plugins": "Install extensions and manage plugin settings.",
       "search": "Choose search engines, credentials and result limits.",

@@ -4,23 +4,56 @@ from pathlib import Path
 from time import monotonic
 
 from shiritaibot.core import Context, PublicError
+from shiritaibot.i18n import t
 
 
-async def register_dm(store, settings, adapter, actor: str, name: str = "", *, seen: bool = True):
+async def register_dm(
+    store, settings, adapter, actor: str, name: str = "", *, seen: bool = True,
+    group: str = "", union_id: str = "",
+):
     directory = getattr(store, "dm", None)
     if directory is None:
         return {}, False
+    owner = actor == adapter.owner_id and not (group and adapter.type == "qq_official")
+    if adapter.type == "onebot11":
+        owner = owner or any(a.type == "onebot11" and a.owner_id == actor for a in settings.adapters)
     return await directory.identity(
-        adapter.session(actor), adapter.type, actor, name[:200], owner=actor == adapter.owner_id,
-        tier=settings.dm_access.default_tier, seen=seen,
+        adapter.session(group or actor, group=bool(group)), adapter.type, actor, name[:200],
+        owner=bool(actor and owner), tier=settings.dm_access.default_tier, seen=seen, union_id=union_id,
     )
 
 
 def thread_context(ctx: Context, identity: dict) -> Context:
+    if not identity:
+        return ctx
+    owner = identity["user_id"] == "owner"
     return replace(
-        ctx, session=identity["active_session"], channel_ref=ctx.session,
-        user_id=identity["user_id"], user_tier=identity["tier"],
+        ctx, session=identity.get("active_session", ctx.session), channel_ref=ctx.session,
+        user_id=identity["user_id"], user_tier=identity["tier"], owner=owner, verified_owner=owner,
+        user_grants=identity.get("grants", {}), user_autonomy=identity.get("autonomy", {}),
+        user_name=identity.get("display_name", ""),
     )
+
+
+async def link_reply(directory, ctx, text, *, busy=False):
+    """Consume secrets before logging, recording group history, or running plugin hooks."""
+    if not directory or not ctx.user_id:
+        return None
+    try:
+        if not ctx.group and text in ("1", "2") and not busy:
+            if await directory.confirm_link(ctx.channel, ctx.user_id, text == "1"):
+                return t("identity.confirmed" if text == "1" else "identity.rejected")
+        if not (m := re.fullmatch(r"/link(?:\s+([\s\S]*))?", text.strip(), re.I)):
+            return None
+        if m[1]:
+            user = await directory.consume_link_code(ctx.user_id, m[1].strip())
+            return t("identity.linked", user=user)
+        if ctx.group:
+            return t("identity.private")
+        generated = await directory.link_code(ctx.user_id, ctx.channel)
+        return t("identity.code", code=generated["code"])
+    except PublicError as exc:
+        return str(exc)
 
 
 def rejection_text(recent: dict[str, float], template: str, channel: str, actor: str) -> str:

@@ -209,7 +209,7 @@ class Goals:
             settings = self.runtime.config.value
             if (
                 ctx.mode != "agent" or not settings.adapter_context_valid(ctx)
-                or settings.session_memory(ctx.session) != ctx.memory_profile
+                or settings.context_memory(ctx) != ctx.memory_profile
             ):
                 goal["status"] = "paused"
                 await self.save(ctx.session, goal)

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from shiritaibot.agent.context import clip_tool_records, transcript
 from shiritaibot.config import RuntimeLimits
@@ -70,8 +71,16 @@ class ShortTermMemory:
             return
         owner_scope = owner_memory_scope(ctx.memory_profile)
         turn = await self.store.get("turn", ctx.turn) or {}
-        scope = turn.get("memory_scope") or (owner_scope if ctx.mode == "agent" else ctx.session)
+        scope = turn.get("memory_scope") or (owner_scope if ctx.mode == "agent" or ctx.collaborative else ctx.session)
         cfg = self.config.value if self.config else None
+        source = ""
+        if ctx.collaborative:
+            stamp = datetime.fromisoformat(turn["started"]) if turn.get("started") else now()
+            if cfg:
+                stamp = stamp.astimezone(ZoneInfo(cfg.proactive.timezone))
+            speaker = turn.get("owner_name") or ctx.user_name or ctx.actor_name or ctx.actor
+            label = describe_session(ctx.session, self.store)
+            source = f"[{stamp:%H:%M} · {' '.join(label.split())[:100]} · {' '.join(speaker.split())[:32]}]"
         await self.store.insert(
             "memory_summary",
             ctx.turn,
@@ -81,6 +90,7 @@ class ShortTermMemory:
                 "status": "pending",
                 "memory_scope": scope,
                 "memory_profile": ctx.memory_profile,
+                "source": source,
                 "loop": "proactive" if ctx.background else "main",
                 "assistant_name": turn.get(
                     "assistant_name", cfg.assistant_name if cfg else "ShiritaiBot"
@@ -127,6 +137,7 @@ class ShortTermMemory:
                     background=row["loop"] == "proactive",
                     turn=row["id"],
                     memory_profile=profile,
+                    collaborative=bool(row.get("collaborative")),
                 ),
                 row["status"],
             )
@@ -189,7 +200,8 @@ class ShortTermMemory:
             "short_term",
             row["id"],
             {
-                "summary": summary,
+                "summary": f"{row['source']} {summary}" if row.get("source") else summary,
+                "source": row.get("source", ""),
                 "session": row["session"],
                 "loop": row["loop"],
                 "turn_status": row["turn_status"],
@@ -241,6 +253,14 @@ class ShortTermMemory:
         )
         cutoff = (now() - timedelta(days=self.days)).isoformat()
         rows = [r for r in rows if r.get("summary") and r["created"] >= cutoff]
+        if memory_profile.startswith("team:") and self.config:
+            from shiritaibot.memory.history import team_history_sessions
+
+            sessions = await team_history_sessions(self.store, self.config.value, memory_profile)
+            rows = [row for row in rows if row["session"] in sessions or (
+                row["session"].startswith("background:proactive:")
+                and self.config.value.collaboration.paradigm == "resurrection"
+            )]
         terms = query.lower().split()
         if terms:
             texts = [(r, canonical(r).lower()) for r in rows]
