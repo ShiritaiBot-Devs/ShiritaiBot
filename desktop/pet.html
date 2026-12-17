@@ -68,14 +68,21 @@
         gap: 7px;
         height: 26px;
         padding: 0 10px;
-        background: #fffefa;
+        border: 2px solid transparent;
+        white-space: nowrap;
+        --paper: #fffefa;
+      }
+      .frame {
+        position: absolute;
+        z-index: -1;
+        inset: 0;
+        margin: -2px;
+        background: var(--paper);
         border: 2px solid var(--ink);
         border-radius: 11px;
         box-shadow: 0 3px 0 #29234830;
-        white-space: nowrap;
       }
-      #pet .speech::before {
-        content: "";
+      .indicator {
         flex: none;
         width: 7px;
         height: 7px;
@@ -94,9 +101,9 @@
         transform: rotate(45deg);
         border: solid var(--ink);
         border-width: 0 2px 2px 0;
-        background: inherit;
+        background: var(--paper);
       }
-      #pet[data-unread] .speech::before {
+      #pet[data-unread] .indicator {
         background: #ff5874;
         border-radius: 50%;
         box-shadow: 0 0 0 3px #ff587424;
@@ -123,7 +130,7 @@
         overflow: hidden;
       }
       #compose { padding-right: 7px; }
-      #compose:focus-within { box-shadow: 0 3px 0 var(--accent); }
+      #compose:focus-within .frame { box-shadow: 0 3px 0 var(--accent); }
       #compose input {
         min-width: 0;
         flex: 1;
@@ -153,7 +160,7 @@
       #compose button:enabled:hover { filter: brightness(1.08); }
       #compose button:enabled:active { transform: translateY(1px); }
       #error { color: #ad2442; font-size: 12px; }
-      #pet[data-state="approval"] .speech { cursor: pointer; background: #fff5d9; }
+      #pet[data-state="approval"] .speech { cursor: pointer; --paper: #fff5d9; }
       @media (prefers-reduced-motion: reduce) {
         #pet .pixel-avatar { animation: none; }
       }
@@ -161,10 +168,15 @@
   </head>
   <body>
     <button id="pet" type="button">
-      <span class="speech" role="status"><span class="message"></span></span>
+      <span class="speech" role="status">
+        <span class="frame"></span>
+        <span class="indicator"></span>
+        <span class="message"></span>
+      </span>
       <span class="pixel-avatar" aria-hidden="true"></span>
     </button>
     <div class="speech" id="compose" hidden>
+      <span class="frame"></span>
       <input type="text" autocomplete="off" maxlength="32000" enterkeyhint="send">
       <span id="error" role="alert" hidden></span>
       <button type="button" disabled>

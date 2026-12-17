@@ -27,6 +27,7 @@ window.addEventListener("DOMContentLoaded", () => {
   const sprite = document.querySelector("#pet");
   const bubble = sprite.querySelector(".speech");
   const message = bubble.querySelector(".message");
+  const composer = document.querySelector("#compose");
   const avatar = sprite.querySelector(".pixel-avatar");
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const gestures = ["idle", "wave", "flower", "spin", "meme", "hop", "sleep"];
@@ -55,8 +56,67 @@ window.addEventListener("DOMContentLoaded", () => {
     if (sprite.dataset.state === "idle") timer = setTimeout(gesture, 8000);
     else if (sprite.dataset.state !== "completed") timer = setTimeout(playState, 4000);
   });
-  document.addEventListener("visibilitychange", playState);
-  motion.addEventListener("change", playState);
+  function finishBubble() {
+    const current = composer.hidden ? bubble : composer;
+    for (const animation of current.getAnimations({ subtree: true })) animation.finish();
+  }
+  function motionChanged() {
+    if (document.hidden || motion.matches) finishBubble();
+    playState();
+  }
+  document.addEventListener("visibilitychange", motionChanged);
+  motion.addEventListener("change", motionChanged);
+
+  function setBubble({ composing = !composer.hidden, preview = bubble.classList.contains("preview"), text }) {
+    const current = composer.hidden ? bubble : composer;
+    const next = composing ? composer : bubble;
+    const wasWide = !composer.hidden || bubble.classList.contains("preview");
+    const wide = composing || preview;
+    // Streaming updates already have a fixed width. Only measure a mode or compact label change.
+    const labelChanged = !wide && text !== undefined && message.textContent !== "" && text !== message.textContent;
+    const resize = wide !== wasWide || labelChanged;
+    const before = resize && current.querySelector(".frame").getBoundingClientRect();
+    if (resize || current !== next) {
+      for (const animation of current.getAnimations({ subtree: true })) animation.cancel();
+    }
+    if (current !== next) {
+      current.hidden = true;
+      next.hidden = false;
+    }
+    if (text !== undefined) {
+      bubble.classList.toggle("preview", preview);
+      message.textContent = text;
+    }
+    if (resize) animateBubble(next, before, wide);
+  }
+
+  // Keep the tail anchored and lay out text at its final width throughout the transition.
+  function animateBubble(next, before, wide) {
+    const frame = next.querySelector(".frame");
+    const after = frame.getBoundingClientRect();
+    const collapsed = () => ipcRenderer.send("pet:collapsed");
+    if (document.hidden || motion.matches || (before.width === after.width && before.height === after.height)) {
+      if (!wide) collapsed();
+      return;
+    }
+
+    const duration = wide ? 180 : 140;
+    const animation = frame.animate({
+      left: [`${before.left - after.left}px`, "0px"],
+      right: [`${after.right - before.right}px`, "0px"],
+      top: [`${before.top - after.top}px`, "0px"],
+    }, {
+      duration, easing: "cubic-bezier(.2, .8, .25, 1)",
+    });
+    if (!wide) animation.onfinish = collapsed;
+    for (const child of next.children) {
+      if (child === frame || child.hidden) continue;
+      child.animate([{ opacity: 0 }, { opacity: 1 }], {
+        delay: duration * .35, duration: duration * .65, fill: "backwards",
+      });
+    }
+  }
+
   function display(state, text, unread) {
     if (!Object.hasOwn(states, state)) return;
     if (state !== sprite.dataset.state) {
@@ -68,8 +128,7 @@ window.addEventListener("DOMContentLoaded", () => {
     sprite.title = unread
       ? (chinese ? "打开未读会话" : "Open unread chat")
       : (chinese ? "单击提问 · 拖动移动 · 右键菜单" : "Click to ask · Drag to move · Right-click for menu");
-    bubble.classList.toggle("preview", Boolean(text));
-    message.textContent = text || (chinese ? zh : en);
+    setBubble({ preview: Boolean(text), text: text || (chinese ? zh : en) });
     bubble.title = state === "approval" ? (chinese ? "查看待审批" : "Review approvals") : sprite.title;
     sprite.setAttribute("aria-label", message.textContent + " · " + sprite.title);
   }
@@ -78,12 +137,12 @@ window.addEventListener("DOMContentLoaded", () => {
   ipcRenderer.on("pet:play", gesture);
   let offsetX = 0, offsetY = 0;
   ipcRenderer.on("pet:layout", (_event, centerX, top) => {
+    finishBubble();
     offsetX = centerX - 74;
     offsetY = top;
     document.body.style.setProperty("--center", centerX + "px");
   });
 
-  const composer = document.querySelector("#compose");
   const input = composer.querySelector("input");
   const send = composer.querySelector("button");
   const error = composer.querySelector("#error");
@@ -94,13 +153,12 @@ window.addEventListener("DOMContentLoaded", () => {
   error.textContent = chinese ? "发送失败，请重试" : "Failed. Try again.";
 
   function hideComposer() {
-    composer.hidden = true;
-    bubble.hidden = false;
+    setBubble({ composing: false });
   }
   function closeComposer() {
     if (composer.hidden) return;
-    hideComposer();
     ipcRenderer.send("pet:cancel");
+    hideComposer();
   }
   async function submit() {
     const text = input.value.trim();
@@ -120,8 +178,7 @@ window.addEventListener("DOMContentLoaded", () => {
     }
   }
   ipcRenderer.on("pet:compose", () => {
-    bubble.hidden = true;
-    composer.hidden = false;
+    setBubble({ composing: true });
     input.focus();
   });
   ipcRenderer.on("pet:cancel", hideComposer);

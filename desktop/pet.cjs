@@ -102,6 +102,17 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
     pet.setShape(regions);
   }
 
+  function needsWideBubble() {
+    return composing || (clip !== "approval" && Boolean(result?.text));
+  }
+
+  // setShape clips painting too. Keep the wide region until the renderer has folded the bubble.
+  ipcMain.on("pet:collapsed", event => {
+    if (!valid(event) || !expanded || needsWideBubble()) return;
+    expanded = false;
+    shape();
+  });
+
   function move(point) {
     anchor = point;
     const area = screen.getDisplayNearestPoint(point).workArea;
@@ -133,9 +144,8 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
   function render() {
     if (!pet) return;
     const preview = clip === "approval" ? undefined : result;
-    const wide = composing || Boolean(preview?.text);
-    if (expanded !== wide) {
-      expanded = wide;
+    if (!expanded && needsWideBubble()) {
+      expanded = true;
       shape();
     }
     pet.webContents.send("pet:clip", preview?.state ?? clip, preview?.text, unread.size > 0);
@@ -221,6 +231,7 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
       },
     });
     pet = view;
+    expanded = false;
     offset = undefined;
     fit();
     view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
