@@ -261,10 +261,14 @@ class OneBotActionError(PublicError):
         retcode = result.get("retcode")
         detail = t("adapters.action.failed", action=action, value=retcode if type(retcode) is int else t("adapters.action.unknown"))
         reason = " ".join(str(result[key]) for key in ("wording", "message") if result.get(key))
+        # A timeout, including a missing send receipt, may hide a message that arrived.
+        self.uncertain = False
         if "onMsgInfoListUpdate" in reason:
             detail += t("adapters.action.receiptTimeout")
+            self.uncertain = True
         elif "timeout" in reason.lower() or "超时" in reason:  # i18n: ok
             detail += t("adapters.action.timeout")
+            self.uncertain = True
         elif reason:
             detail += t("adapters.action.error")
         super().__init__(detail)
@@ -1244,10 +1248,12 @@ class AdapterHub:
         group_wake: str = "",
         image: bytes | None = None,
         media: Media | None = None,
+        decorated: bool = False,
     ) -> None:
         """Queue text for a session. ``media`` is a plugin's picture or file; ``text`` is
-        then its caption. ``image`` is the /help menu picture, sent without its text."""
-        if decorate and self.hooks is not None:
+        then its caption. ``image`` is the /help menu picture, sent without its text.
+        ``decorated``: send hooks already ran (plugin messages, see ``HookBus.publish``)."""
+        if decorate and not decorated and self.hooks is not None:
             decorated = await self.hooks.decorate(session, text, media)
             if decorated is None:
                 return
@@ -1286,11 +1292,7 @@ class AdapterHub:
                 text = injector.plain(text)
             reply = {"text": text, "at": now().isoformat()}
             if media is not None and session.startswith("web:"):
-                await self.store.put("chat_media", media.key, {
-                    "kind": media.kind, "name": media.name, "mime": media.mime,
-                    "data": base64.b64encode(media.data).decode("ascii"),
-                }, session)
-                reply["media"] = media.key
+                reply["media"] = media.key  # Stored by HookBus.publish with the history row.
             elif media is not None:
                 # Background sessions have no chat to show a picture or file in.
                 reason = t("adapters.media.noChat")
@@ -1357,18 +1359,22 @@ class AdapterHub:
             return
         if media is not None:
             caption = injector.plain(text) if injector is not None else text
-            # QQ can show a caption with a picture, and the official bot with a file too;
-            # elsewhere the caption goes first as its own message.
-            together = not feishu and (media.kind == "image" or official)
-            if caption.strip() and not together:
-                await put({"text": caption})
+            chunk = QQ_TEXT_LIMIT if official else 3500
+            # QQ can show a short caption with a picture, and the official bot with a file
+            # too; otherwise the caption goes first, split like any long text.
+            together = not feishu and (media.kind == "image" or official) and len(caption) <= chunk
+            if not together and caption.strip():
+                for index in range(0, len(caption), chunk):
+                    await put({"text": caption[index : index + chunk]})
+            shown = caption if together else ""
             await put({
-                "text": media_label(caption, media),
-                "caption": caption if together else "",
+                # Group context and logs keep the caption once: here only when it rides along.
+                "text": media_label(shown, media),
+                "caption": shown,
                 "media_kind": media.kind,
                 "media_name": media.name,
                 "image" if media.kind == "image" else "file": base64.b64encode(media.data).decode("ascii"),
-                "fallback": media_fallback(caption if together else "", media),
+                "fallback": media_fallback(shown, media),
             })
             return
         pieces = injector.split(text) if injector is not None else [text]
@@ -1454,11 +1460,14 @@ class AdapterHub:
             return
         drop = {"id", "scope", "status", "receipt", "retry_at", "caption", "media_kind",
                 "media_name", "fallback", "forward", "meme", "qq_id_reply"}
-        await self.store.put(
-            "outbox", uid(), {**{k: v for k, v in row.items() if k not in drop},
-                              "text": row["fallback"], "status": "pending"},
-            row["scope"],
-        )
+        base = {k: v for k, v in row.items() if k not in drop}
+        text = row["fallback"]
+        chunk = QQ_TEXT_LIMIT if is_qq_official_session(row.get("channel_ref") or row["scope"]) else 3500
+        for index in range(0, len(text), chunk):
+            await self.store.put(
+                "outbox", uid(), {**base, "text": text[index : index + chunk], "status": "pending"},
+                row["scope"],
+            )
 
     async def flush(self) -> None:
         while True:
@@ -1574,10 +1583,10 @@ class AdapterHub:
             row["status"] = "pending"
             await self.store.put("outbox", row["id"], row, row["scope"])
         except OneBotActionError as exc:
-            # The protocol client refused: nothing was sent. A plugin's picture or file
-            # falls back to its caption and a note.
+            # A definite refusal means nothing was sent: a plugin's picture or file falls
+            # back to its caption and a note. A timeout may have delivered it, so no resend.
             bot.log.warning(Text("adapters.log.unconfirmed", reason=describe_error(exc)), where)
-            if row.get("media_kind"):
+            if row.get("media_kind") and not exc.uncertain:
                 await self.media_failed(row, describe_error(exc))
         except Exception as exc:
             reason = describe_error(exc)

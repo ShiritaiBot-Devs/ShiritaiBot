@@ -261,11 +261,15 @@ def _plugin_catalog(file: Path, stamp: int) -> dict[str, str]:
     return result
 
 
-def plugin_text(directory: Path | None, key: str, /, *, locale: Locale | None = None, **params: Any) -> str:
-    """Like ``t`` but from a plugin's catalog: active locale, then zh-CN, then the key."""
+def plugin_text(directory: Path | None, key: str, /, **params: Any) -> str:
+    """Like ``t`` but from a plugin's catalog: active locale, then zh-CN, then the key.
+    Every keyword is a placeholder, so plugins may use names such as ``{locale}``."""
+    return _plugin_text(directory, key, active_locale(), params)
+
+
+def _plugin_text(directory: Path | None, key: str, lang: Locale, params: dict[str, Any]) -> str:
     if directory is None:
         return key
-    lang = locale or active_locale()
     text = None
     for locale in dict.fromkeys((lang, DEFAULT_LOCALE)):
         entries = plugin_catalog(directory, locale)
@@ -293,7 +297,7 @@ class PluginText(Text):
         return plugin_text(self.directory, self.key, **self.params)
 
     def render(self, locale: Locale | None = None) -> str:
-        return plugin_text(self.directory, self.key, locale=locale, **self.params)
+        return _plugin_text(self.directory, self.key, locale or active_locale(), self.params)
 
     def __repr__(self) -> str:
         return f"PluginText({self.key!r})"

@@ -73,10 +73,10 @@ class Context(PluginContext):
                 category=tool.category or None,
             )
 
-    async def send_message(self, session: str, message: str | MessageResult) -> None:
+    async def send_message(self, session: str, text: str | MessageResult) -> None:
         """Push text, or a picture or file from ``event.image_result`` / ``file_result`` /
         ``image_result`` below, to a session (``MessageEvent.session``) outside any reply."""
-        await self._require_host().send_message(session, message, self.data_dir)
+        await self._require_host().send_message(session, text, self.data_dir)
 
     def image_result(self, path: str | Path, caption: str = "") -> MessageResult:
         """``event.image_result`` for messages sent without an event, such as scheduled

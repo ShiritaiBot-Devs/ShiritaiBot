@@ -8,6 +8,7 @@ Failures and timeouts are logged and never break the pipeline that called the ho
 from __future__ import annotations
 
 import asyncio
+import base64
 import inspect
 import itertools
 import re
@@ -48,14 +49,17 @@ class UsageError(ValueError):
     pass
 
 
-async def load_result(result: MessageResult, root=None) -> Media | None:
-    """The picture or file of a reply, read from the data folder of the plugin sending it."""
+async def load_result(result: MessageResult, root: Path | None = None) -> Media | None:
+    """The picture or file of a reply, read from the data folder of the plugin sending it.
+
+    The folder always comes from the host: ``root`` for ``Context.send_message``, else the
+    plugin whose handler is running. A result made for another folder is refused."""
     if not result.is_media:
         return None
-    folder = root or result.root or current_plugin_dir.get()
+    folder = root if root is not None else current_plugin_dir.get()
     if folder is None or result.path is None:
         raise PublicError("plugins.media.noPlugin")
-    if result.root is not None and root is not None and result.root != root:
+    if result.root is not None and Path(result.root) != Path(folder):
         raise PublicError("plugins.media.outside")
     return await load(result.kind, result.path, folder, result.name)
 
@@ -428,30 +432,52 @@ class HookBus:
 
     def bind_sender(self, event: MessageEvent, record: str | None = None) -> None:
         async def sender(result: MessageResult | str) -> None:
-            if self.send is None:
-                raise RuntimeError("plugin send queue is not available")
             if not isinstance(result, MessageResult):
                 result = MessageResult(str(result))
             media = await load_result(result)
-            text = result.text
-            if record:
-                message = {"role": "assistant", "content": text, "_command": True}
-                if media is not None:
-                    message["content"] = media_label(text, media)
-                    if event.session.startswith("web:"):
-                        message["_media"] = media_info(media, text)
-                await self.store.append(
-                    event.session,
-                    record,
-                    message,
-                    require_turn=event.platform == "web",
-                )
-            if media is None:
-                await self.send(event.session, text)
-            else:
-                await self.send(event.session, text, media=media)
+            await self.publish(
+                event.session, result.text, media, turn=record,
+                require_turn=bool(record) and event.platform == "web",
+            )
 
         event._sender = sender
+
+    async def publish(
+        self, session: str, text: str, media: Media | None = None, *,
+        turn: str | None = None, require_turn: bool = False,
+    ) -> bool:
+        """Send a plugin's message: send hooks first, then history and delivery for the
+        accepted message only. A command reply is recorded under its ``turn``; any other
+        web message gets a turn of its own, so the WebUI shows it exactly once. With
+        ``require_turn``, a reply whose chat was deleted meanwhile is dropped."""
+        if self.send is None:
+            raise RuntimeError("plugin send queue is not available")
+        decorated = await self.decorate(session, text, media)
+        if decorated is None:
+            return False
+        web = session.startswith("web:")
+        if web and turn is None:
+            turn = uid()
+        if media is not None and web:
+            # Stored before the history row, so the WebUI never sees a reference first.
+            await self.store.put("chat_media", media.key, {
+                "kind": media.kind, "name": media.name, "mime": media.mime,
+                "data": base64.b64encode(media.data).decode("ascii"),
+            }, session)
+        if turn is not None:
+            message = {
+                "role": "assistant",
+                "content": decorated if media is None else media_label(decorated, media),
+                "_command": True,
+            }
+            if media is not None and web:
+                message["_media"] = media_info(media, decorated)
+            if await self.store.append(session, turn, message, require_turn=require_turn) is None and require_turn:
+                if media is not None and web:
+                    await self.store.delete("chat_media", media.key)
+                return False
+        await self.send(session, decorated, media=media, decorated=True)
+        return True
 
     async def dispatch_command(self, event: MessageEvent) -> bool:
         """Handle a registered command or command group without invoking listeners."""
