@@ -6,6 +6,7 @@ import json
 import math
 import time
 from collections import defaultdict, deque
+from collections.abc import Callable
 from copy import deepcopy
 from typing import Any
 
@@ -628,7 +629,7 @@ class ProviderManager:
         await self.client.aclose()
 
     async def _request(
-        self, provider, method: str, url: str, *, stream_protocol=None, on_text=None, **kwargs
+        self, provider, method: str, url: str, *, stream_protocol=None, on_text=None, on_phase=None, **kwargs
     ) -> httpx.Response:
         async def send(client):
             for attempt in range(provider.max_retries + 1):
@@ -649,7 +650,7 @@ class ProviderManager:
                                     or (stream_protocol == PROTOCOL and not content_type)
                                 )
                             ):
-                                data, timing = await collect_stream(stream_protocol, response, started, on_text)
+                                data, timing = await collect_stream(stream_protocol, response, started, on_text, on_phase)
                                 return httpx.Response(
                                     response.status_code,
                                     json=data,
@@ -690,7 +691,7 @@ class ProviderManager:
                 return await send(client)
         return await send(self.client)
 
-    async def _generate(self, provider, path, body, headers, stream, on_text=None):
+    async def _generate(self, provider, path, body, headers, stream, on_text=None, on_phase=None):
         if provider.protocol == PROTOCOL:
             return await self._request(
                 provider,
@@ -700,6 +701,7 @@ class ProviderManager:
                 headers={**headers, "Accept": "text/event-stream"},
                 stream_protocol=PROTOCOL,
                 on_text=on_text,
+                on_phase=on_phase,
             )
         base = provider.base_url.rstrip("/")
         if provider.protocol == "gemini":
@@ -728,6 +730,7 @@ class ProviderManager:
                     headers=headers,
                     stream_protocol=protocol,
                     on_text=on_text,
+                    on_phase=on_phase,
                 )
             except httpx.HTTPStatusError as exc:
                 # Compatibility gateways may implement only the buffered endpoint.
@@ -892,6 +895,7 @@ class ProviderManager:
         track_context: bool = False,
         skill_prompt: str = "",
         on_text: TextDelta | None = None,
+        on_phase: Callable[[str], None] | None = None,
     ) -> Reply:
         """Use scope for attribution and image resolution. An empty delta discards a preview."""
         # Media captioning can make nested calls on a separate route.
@@ -968,6 +972,7 @@ class ProviderManager:
                         headers,
                         model.extra_body.get("stream") is not False,
                         **({"on_text": on_text} if on_text else {}),
+                        **({"on_phase": on_phase} if on_phase else {}),
                     )
 
                 try:

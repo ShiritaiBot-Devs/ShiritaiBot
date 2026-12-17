@@ -9,6 +9,9 @@ files:
   - copy-text.cjs
   - preload.cjs
   - startup.html
+  - pet.html
+  - pet.cjs
+  - pet-preload.cjs
   - preferences.cjs
   - updates.cjs
 extraResources:

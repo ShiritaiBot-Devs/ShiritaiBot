@@ -111,6 +111,74 @@ async def prepare_until_closed(home, environment):
     return 0
 
 
+def pet_clip(app):
+    # A tool may stay active throughout a manual review.
+    if app.permissions.has_pending():
+        return "approval"
+    tools = app.registry.active_calls.values()
+    if any("search" in name or name in ("web_fetch", "knowledge_query") for name in tools):
+        return "search"
+    if any(name.startswith("meme_") for name in tools):
+        return "meme"
+    if "update_plan" in tools:
+        return "plan"
+    if tools:
+        return "build"
+    if app.subagents.running:
+        return "laptop"
+    for actor in app.runtime.actors.values():
+        if actor.current and not actor.current.done():
+            return "chat" if actor.context and actor.context.mode == "chat" else "think"
+    return "watch" if app.watch.running else "idle"
+
+
+async def forward_pet(app, enabled):
+    # Sample in-memory activity only while enabled. Refresh long clips so a
+    # stalled backend cannot leave the pet working indefinitely.
+    previous = None
+    refresh = 0
+    while True:
+        await enabled.wait()
+        clip = pet_clip(app)
+        if clip != previous or time.monotonic() >= refresh:
+            report(petClip=clip)
+            previous = clip
+            refresh = time.monotonic() + 2
+        await asyncio.sleep(0.25)
+
+
+def pet_text(text):
+    lines = [line.strip() for line in text[:256].splitlines() if line.strip()]
+    preview = "\n".join(lines[:2])
+    if preview and (len(lines) > 2 or len(preview) > 96 or len(text) > 256):
+        return preview[:95].rstrip() + "\u2026"
+    return preview
+
+
+async def forward_notifications(events, pet_enabled):
+    previews = {}
+    while True:
+        event = await events.get()
+        kind = event["kind"]
+        if kind == "web_task_finished":
+            session, turn = event["session"], event["id"]
+            previews.pop((session, turn), None)
+            text = pet_text(event.get("text", "")) if pet_enabled.is_set() else ""
+            report(taskFinished=event["status"], session=session, id=turn, text=text)
+        elif pet_enabled.is_set() and kind in {"chat_reply", "chat_reply_end"}:
+            session, turn = event["session"], event["turn"]
+            key = (session, turn)
+            start = event["answer_start"]
+            if start is None or (kind == "chat_reply_end" and not event["committed"]):
+                if previews.pop(key, None):
+                    report(petOutput={"session": session, "id": turn, "text": ""})
+            elif kind == "chat_reply":
+                text = pet_text(event["text"][start:start + 256])
+                if text and text != previews.get(key):
+                    previews[key] = text
+                    report(petOutput={"session": session, "id": turn, "text": text})
+
+
 def serve(home, port):
     import uvicorn
 
@@ -131,11 +199,15 @@ def serve(home, port):
 
         async def serve(self, sockets=None):
             loop = asyncio.get_running_loop()
+            pet_enabled = asyncio.Event()
 
             def watch_host():
                 while command := os.read(sys.stdin.fileno(), 4096):
-                    if b"r" in command:
-                        loop.call_soon_threadsafe(request_restart)
+                    for byte in command:
+                        if byte == ord("r"):
+                            loop.call_soon_threadsafe(request_restart)
+                        elif byte in b"01":
+                            loop.call_soon_threadsafe(pet_enabled.set if byte == ord("1") else pet_enabled.clear)
                 try:
                     loop.call_soon_threadsafe(setattr, self, "should_exit", True)
                 except RuntimeError:
@@ -146,19 +218,15 @@ def serve(home, port):
             events = asyncio.Queue(maxsize=64)
             bus.subscribers.add(events)
 
-            async def forward_notifications():
-                while True:
-                    event = await events.get()
-                    if event["kind"] == "web_task_finished":
-                        report(taskFinished=event["status"])
-
-            notifications = asyncio.create_task(forward_notifications())
+            notifications = asyncio.create_task(forward_notifications(events, pet_enabled))
+            pet = asyncio.create_task(forward_pet(api.state.runtime, pet_enabled))
             try:
                 await super().serve(sockets=sockets)
             finally:
                 bus.subscribers.discard(events)
                 notifications.cancel()
-                await asyncio.gather(notifications, return_exceptions=True)
+                pet.cancel()
+                await asyncio.gather(notifications, pet, return_exceptions=True)
 
     api = create_app(home, request_restart=request_restart, desktop=True)
     config = uvicorn.Config(

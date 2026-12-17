@@ -929,6 +929,8 @@ class AgentRuntime:
 
         preview_id = ""
         preview_text = ""
+        answer_start: int | None = 0
+        final_start: int | None = 0
         preview_timer: asyncio.TimerHandle | None = None
 
         def emit_preview() -> None:
@@ -937,10 +939,24 @@ class AgentRuntime:
             self.store.bus.emit({
                 "kind": "chat_reply", "session": ctx.session,
                 "id": preview_id, "text": preview_text,
+                "turn": ctx.turn, "answer_start": answer_start,
             })
 
-        def finish_preview(committed: bool = False) -> None:
-            nonlocal preview_id, preview_text, preview_timer
+        def preview_phase(phase: str) -> None:
+            # A tool can appear after text. Keep that text in the web timeline,
+            # but retract it immediately from clients previewing the final answer.
+            nonlocal answer_start
+            start = len(preview_text) if phase == "final_answer" else None
+            if start == answer_start:
+                return
+            answer_start = start
+            if preview_id and start is None:
+                if preview_timer is not None:
+                    preview_timer.cancel()
+                emit_preview()
+
+        def finish_preview(committed: bool = False, *, has_calls: bool = False) -> None:
+            nonlocal preview_id, preview_text, preview_timer, answer_start
             if preview_timer is not None:
                 preview_timer.cancel()
                 preview_timer = None
@@ -948,8 +964,10 @@ class AgentRuntime:
                 self.store.bus.emit({
                     "kind": "chat_reply_end", "session": ctx.session,
                     "id": preview_id, "committed": committed,
+                    "turn": ctx.turn, "answer_start": None if has_calls else answer_start,
                 })
             preview_id = preview_text = ""
+            answer_start = 0
 
         def preview(delta: str, *, handoff: bool = False) -> None:
             nonlocal preview_id, preview_text, preview_timer
@@ -962,6 +980,10 @@ class AgentRuntime:
                 if not visible or (handoff and WORK_HANDOFF.startswith(visible)):
                     return
                 preview_id = uid()
+                emit_preview()
+            elif answer_start is not None and len(preview_text) - len(delta) == answer_start:
+                if preview_timer is not None:
+                    preview_timer.cancel()
                 emit_preview()
             elif preview_timer is None:
                 preview_timer = asyncio.get_running_loop().call_later(0.04, emit_preview)
@@ -1347,7 +1369,10 @@ class AgentRuntime:
                             [] if actor is None else request.tools,
                             settings=cfg,
                             scope=ctx.session,
-                            **({"on_text": qq_stream.add} if qq_stream else {"on_text": preview} if stream_text else {}),
+                            **(
+                                {"on_text": qq_stream.add} if qq_stream
+                                else {"on_text": preview, "on_phase": preview_phase} if stream_text else {}
+                            ),
                         )
                         sent_tail = history[-1] if history else None
                         if attempt:
@@ -1387,7 +1412,9 @@ class AgentRuntime:
                     await append(message)
                     if stream and not preview_id:
                         self.store.bus.emit({"kind": "chat_history", "session": ctx.session})
-                    finish_preview(committed=True)
+                    if not reply.calls:
+                        final_start = answer_start
+                    finish_preview(committed=True, has_calls=bool(reply.calls))
                     history.append(message)
                     if not reply.calls:
                         if proactive and not nudged and not _is_loop_result(reply.text):
@@ -1569,7 +1596,12 @@ class AgentRuntime:
             body["finished"] = now().isoformat()
             await self.store.put("turn", ctx.turn, body, execution_session)
             if ctx.session.startswith("web:") and not ctx.background:
-                self.store.bus.emit({"kind": "web_task_finished", "id": ctx.turn, "session": ctx.session, "status": body["status"]})
+                self.store.bus.emit({
+                    "kind": "web_task_finished", "id": ctx.turn, "session": ctx.session,
+                    "status": body["status"],
+                    "text": final[final_start:final_start + 256]
+                    if stream and body["status"] == "completed" and final_start is not None else "",
+                })
             if self.short_term and body["summary_eligible"]:
                 await self.short_term.enqueue(ctx, body["status"])
                 body["summary_enqueued"] = True

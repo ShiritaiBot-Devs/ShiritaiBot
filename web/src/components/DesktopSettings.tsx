@@ -27,11 +27,16 @@ export function DesktopSettings({ act }: { act: Action }) {
   });
   const preferences = query.data;
   if (!desktop || !preferences) return null;
+  const mac = desktop.platform === "darwin";
 
-  function save<K extends "closeBehavior" | "notifications" | "launchAtLogin">(
-    keyName: K,
-    value: DesktopPreferences[K],
-  ) {
+  function save<
+    K extends
+      | "closeBehavior"
+      | "notifications"
+      | "launchAtLogin"
+      | "petEnabled"
+      | "petShortcut",
+  >(keyName: K, value: DesktopPreferences[K]) {
     void act(async () => {
       cache.setQueryData(key, await desktop!.savePreference(keyName, value));
     }, "");
@@ -63,6 +68,42 @@ export function DesktopSettings({ act }: { act: Action }) {
             onChange={(v) => save("notifications", v)}
           />
         </SettingRow>
+        <SettingRow label={t("desktop.pet")} description={t("desktop.petHint")}>
+          <Switch
+            label={t("desktop.pet")}
+            value={preferences.petEnabled}
+            onChange={(v) => save("petEnabled", v)}
+          />
+        </SettingRow>
+        {preferences.petEnabled && (
+          <SettingRow
+            label={t("desktop.petShortcut")}
+            error={
+              preferences.petShortcut && !preferences.petShortcutActive
+                ? t("desktop.petShortcutUnavailable")
+                : undefined
+            }
+          >
+            <ChoiceMenu
+              label={t("desktop.petShortcut")}
+              value={preferences.petShortcut}
+              onChange={(value) => save("petShortcut", value)}
+              options={[
+                { value: "", label: t("desktop.petShortcutOff") },
+                ...[
+                  "CommandOrControl+Shift+Space",
+                  "CommandOrControl+Shift+J",
+                  "Alt+Shift+Space",
+                ].map((value) => ({
+                  value,
+                  label: value
+                    .replace("CommandOrControl", mac ? "Cmd" : "Ctrl")
+                    .replace("Alt", mac ? "Option" : "Alt"),
+                })),
+              ]}
+            />
+          </SettingRow>
+        )}
         {typeof preferences.launchAtLogin === "boolean" && (
           <SettingRow label={t("desktop.launchAtLogin")}>
             <Switch

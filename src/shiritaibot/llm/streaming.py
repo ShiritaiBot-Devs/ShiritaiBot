@@ -39,7 +39,7 @@ class ChatStream:
         self.usage = {}
         self.finished = False
 
-    def add(self, event, on_text):
+    def add(self, event, on_text, on_phase=None):
         if event.get("usage"):
             self.usage = event["usage"]
         output = False
@@ -48,6 +48,8 @@ class ChatStream:
                 continue
             self.finished |= bool(choice.get("finish_reason"))
             delta = choice.get("delta") or {}
+            if on_phase and delta.get("tool_calls") and not self.calls:
+                on_phase("commentary")
             if on_text and delta.get("content"):
                 on_text(delta["content"])
             for key in ("content", "reasoning_content", "refusal"):
@@ -98,7 +100,7 @@ class ResponsesStream:
         self.finished = False
         self.require_completed = require_completed
 
-    def add(self, event, on_text):
+    def add(self, event, on_text, on_phase=None):
         kind = event["type"]
         if kind in {"response.failed", "response.cancelled"}:
             error = event.get("response", {}).get("error") or {}
@@ -108,6 +110,12 @@ class ResponsesStream:
         if kind in {"response.completed", "response.incomplete"}:
             self.response = event["response"]
             self.finished = True
+        if on_phase and kind == "response.output_item.added":
+            item = event.get("item") or {}
+            if item.get("type") == "function_call":
+                on_phase("commentary")
+            elif item.get("phase") in ("commentary", "final_answer"):
+                on_phase(item["phase"])
         if on_text and kind in {"response.output_text.delta", "response.refusal.delta"}:
             if text := event.get("delta"):
                 on_text(text)
@@ -130,13 +138,15 @@ class AnthropicStream:
         self.usage = {}
         self.finished = False
 
-    def add(self, event, on_text):
+    def add(self, event, on_text, on_phase=None):
         kind = event["type"]
         if kind == "message_start":
             self.usage.update(event["message"].get("usage", {}))
         elif kind == "content_block_start":
             block = event["content_block"]
             self.blocks[event["index"]] = block
+            if on_phase and block["type"] == "tool_use":
+                on_phase("commentary")
             if on_text and block["type"] == "text" and block.get("text"):
                 on_text(block["text"])
             return bool(block.get("text") or block.get("thinking") or block.get("name"))
@@ -173,7 +183,7 @@ class GeminiStream:
         self.usage = {}
         self.finished = False
 
-    def add(self, event, on_text):
+    def add(self, event, on_text, on_phase=None):
         self.usage.update(event.get("usageMetadata") or {})
         output = False
         for candidate in event.get("candidates", []):
@@ -181,6 +191,8 @@ class GeminiStream:
                 continue
             parts = candidate.get("content", {}).get("parts", [])
             self.parts.extend(parts)
+            if on_phase and any(part.get("functionCall") for part in parts):
+                on_phase("commentary")
             if on_text:
                 for part in parts:
                     if part.get("text") and not part.get("thought"):
@@ -193,7 +205,9 @@ class GeminiStream:
         return {"candidates": [{"content": {"parts": self.parts}}], "usageMetadata": self.usage}
 
 
-async def collect_stream(protocol, response, started, on_text: TextDelta | None = None):
+async def collect_stream(
+    protocol, response, started, on_text: TextDelta | None = None, on_phase: Callable[[str], None] | None = None
+):
     collector = {
         "chat_completions": ChatStream,
         "responses": ResponsesStream,
@@ -209,7 +223,7 @@ async def collect_stream(protocol, response, started, on_text: TextDelta | None 
         if event.get("error") or event.get("type") == "error":
             error = event.get("error") or event
             raise ResponseStreamError(error)
-        if collector.add(event, on_text):
+        if collector.add(event, on_text, on_phase):
             last = arrived
             if first is None:
                 first = last

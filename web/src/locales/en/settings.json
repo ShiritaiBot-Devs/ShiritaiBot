@@ -34,6 +34,11 @@
   },
   "desktop": {
     "title": "Desktop",
+    "pet": "Show desktop pet",
+    "petHint": "Click the pet or use the shortcut to ask a question in the bubble. If you have an unread reply, its chat opens instead. Drag to move or right-click for more actions.",
+    "petShortcut": "Global shortcut for the desktop pet",
+    "petShortcutOff": "Off",
+    "petShortcutUnavailable": "Shortcut unavailable. Choose another combination.",
     "closeBehavior": "When closing the window",
     "ask": "Ask each time",
     "quit": "Quit",

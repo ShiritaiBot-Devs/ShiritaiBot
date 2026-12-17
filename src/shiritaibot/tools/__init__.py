@@ -35,6 +35,7 @@ class ToolRegistry:
     def __init__(self, permissions, store):
         self.permissions, self.store = permissions, store
         self.tools: dict[str, Tool] = {}
+        self.active_calls: dict[object, str] = {}
         # 将工具表绑定到权限层，供复合工具委托求值（delegate_tool）查询目标工具。
         if hasattr(permissions, "tool_lookup"):
             permissions.tool_lookup = lambda name: self.tools.get(name)
@@ -90,6 +91,8 @@ class ToolRegistry:
         self, ctx: Context, name: str, arguments: str | dict, history: ReviewHistory | None = None,
         *, deferred_names=None, watch_grant=None,
     ) -> str:
+        call = object()
+        self.active_calls[call] = name
         try:
             if name == "tool_search" and deferred_names:
                 value = self.search_tools(ctx, arguments, deferred_names)
@@ -153,6 +156,8 @@ class ToolRegistry:
             )
             await self.store.activity("tool.failed", f"{name}: {describe_error(exc)}", ctx.session)
             return canonical({"error": t("tools.failed", name=describe_error(exc))})
+        finally:
+            del self.active_calls[call]
 
     async def render_result(self, ctx, name, value):
         result = redact_secrets(canonical(value), self.secrets)
