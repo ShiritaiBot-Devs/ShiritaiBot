@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal, overload
 
 from shiritaibot.adapters.onebot11 import OneBot
-from shiritaibot.adapters.qq_official import QQOfficial
+from shiritaibot.adapters.qq_official import OPEN_ID, QQOfficial
 from shiritaibot.auth.access import Service
 from shiritaibot.config import is_feishu_session, is_qq_official_session
 from shiritaibot.core import Context, PublicError
@@ -156,16 +156,16 @@ class QQSession:
         )
 
     @overload
-    def chat_destination(
+    async def chat_destination(
         self, ctx: Context, args: dict, *, sending: bool, official: Literal[False] = False,
     ) -> tuple[OneBot, str, int]: ...
 
     @overload
-    def chat_destination(
+    async def chat_destination(
         self, ctx: Context, args: dict, *, sending: bool, official: bool,
     ) -> tuple[OneBot | QQOfficial, str, int | str]: ...
 
-    def chat_destination(
+    async def chat_destination(
         self,
         ctx: Context, args: dict, *, sending: bool, official: bool = False,
     ) -> tuple[OneBot | QQOfficial, str, int | str]:
@@ -175,9 +175,13 @@ class QQSession:
                 raise PublicError("tools.qq.targetIdRequired")
             bot = self.bot_for(ctx, args, official=official)
             if isinstance(bot, QQOfficial):
-                recipient = str(args["id"])
-                if not self.app.config.value.active_qq_official_session(bot.config.session(recipient, group=target == "group")):
-                    raise PublicError("tools.qq.adapterUnavailable")
+                recipient = str(args["id"]).removeprefix(f"qqofficial.{bot.config.app_id}/")
+                if not OPEN_ID.fullmatch(recipient):
+                    raise PublicError("tools.qq.invalidOfficialTarget")
+                session = bot.config.session(recipient, group=target == "group")
+                friend = target == "private" and await self.app.adapters.qq_dm_friend(session)
+                if not self.app.config.value.active_qq_official_session(session, friend=friend):
+                    raise PublicError("tools.qq.officialTargetDenied")
                 return bot, target, recipient
             return bot, target, self.numeric_id(args["id"])
 
@@ -275,7 +279,7 @@ class QQSession:
         return bot.destination("group", group)
 
     async def recall_target(self, ctx, args):
-        bot, kind, target = self.chat_destination(ctx, args, sending=True, official=True)
+        bot, kind, target = await self.chat_destination(ctx, args, sending=True, official=True)
         if not isinstance(bot, QQOfficial):
             raise PublicError("tools.qq.adapterUnavailable")
         target = str(target)

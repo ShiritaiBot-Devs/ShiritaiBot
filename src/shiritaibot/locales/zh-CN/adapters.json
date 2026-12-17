@@ -119,6 +119,7 @@
     "gatewayFailed": "QQ Gateway 连接失败或握手超时",
     "gatewayBacklog": "QQ 事件队列已满，将重连补收事件",
     "activeDisabled": "此会话当前无法接收主动消息",
+    "activeDenied": "。QQ 拒绝主动发送，请检查机器人权限和目标会话的「允许主动发送」开关。权限变更前请勿重试。",
     "invalidUpload": "QQ 分片上传失败"
   },
   "qr": {

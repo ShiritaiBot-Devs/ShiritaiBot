@@ -32,6 +32,7 @@ GROUP_MEMBER_EVENT = 1 << 24
 QQ_TEXT_LIMIT = 2000
 DIRECT_UPLOAD_LIMIT = 5 * 1024 * 1024
 PASSIVE_LIMIT_CODE = 40034128
+ACTIVE_DENIED_CODE = 40034105
 MARKDOWN_DENIED = {50056, 304036, 40034127}
 LIFECYCLE_EVENTS = {
     "FRIEND_ADD", "FRIEND_DEL", "GROUP_ADD_ROBOT", "GROUP_DEL_ROBOT",
@@ -579,6 +580,8 @@ class QQOfficial:
         detail = f"HTTP {response.status_code}"
         if type(code) is int:
             detail += t("adapters.qqOfficial.errorCode", code=code)
+            if code == ACTIVE_DENIED_CODE and sends_message:
+                detail += t("adapters.qqOfficial.activeDenied")
         if response.status_code == 401:
             async with self._auth_lock:
                 if self._access_token == token:

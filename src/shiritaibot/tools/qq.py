@@ -284,7 +284,7 @@ def qq_tools(app) -> list[Tool]:
     # --- chat ---
 
     async def message_send(ctx, args):
-        bot, target, recipient = qq.chat_destination(ctx, args, sending=True, official=True)
+        bot, target, recipient = await qq.chat_destination(ctx, args, sending=True, official=True)
         if isinstance(bot, QQOfficial):
             recipient = str(recipient)
             if args.get("at"):
@@ -337,7 +337,7 @@ def qq_tools(app) -> list[Tool]:
         return {"message_id": receipt.get("message_id")}
 
     async def file_send(ctx, args):
-        bot, target, recipient = qq.chat_destination(ctx, args, sending=True, official=True)
+        bot, target, recipient = await qq.chat_destination(ctx, args, sending=True, official=True)
         path, content = await local_file(ctx, args["path"])
         if isinstance(bot, QQOfficial):
             recipient = str(recipient)
@@ -367,7 +367,7 @@ def qq_tools(app) -> list[Tool]:
         return await render(ctx, bot, raw)
 
     async def message_history(ctx, args):
-        bot, target, recipient = qq.chat_destination(ctx, args, sending=False)
+        bot, target, recipient = await qq.chat_destination(ctx, args, sending=False)
         count = args.get("count", 20)
         params = {"count": count, "message_seq": args.get("before_seq", 0)}
         if target == "group":
@@ -395,7 +395,7 @@ def qq_tools(app) -> list[Tool]:
         return {"recalled": True}
 
     async def forward_send(ctx, args):
-        bot, target, recipient = qq.chat_destination(ctx, args, sending=True)
+        bot, target, recipient = await qq.chat_destination(ctx, args, sending=True)
         nodes = []
         for node in await qq.forward_nodes(ctx, bot, recipient, args["nodes"]):
             if "message_id" in node:

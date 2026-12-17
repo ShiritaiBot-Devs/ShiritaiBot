@@ -120,6 +120,7 @@
     "gatewayFailed": "QQ Gateway connection or handshake failed",
     "gatewayBacklog": "QQ event queue is full. Reconnecting to receive missed events",
     "activeDisabled": "This chat cannot receive proactive messages",
+    "activeDenied": ". QQ denied proactive messaging. Check the bot's permissions and the target chat's proactive messaging setting before retrying.",
     "invalidUpload": "QQ multipart upload failed"
   },
   "qr": {
