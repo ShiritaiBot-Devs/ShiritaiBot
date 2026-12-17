@@ -42,6 +42,10 @@ def resume_context(ctx: Context, row: dict) -> Context:
     origin = Context(row["scope"], **row["origin"])
     if not ctx.access.account and (origin.owner or ctx.actor != origin.actor):
         raise PublicError("subagent.resumeOwnerOnly")
+    if not ctx.access.private:
+        if origin.user_id != ctx.user_id or origin.memory_profile != ctx.memory_profile:
+            raise PublicError("subagent.resumeOwnerOnly")
+        origin = replace(origin, user_grants=ctx.user_grants, user_autonomy=ctx.user_autonomy, user_tier=ctx.user_tier)
     if ctx.allowed_tools is not None:
         allowed = set(ctx.allowed_tools)
         if origin.allowed_tools is not None:
@@ -57,6 +61,10 @@ def resume_context(ctx: Context, row: dict) -> Context:
 
 def require_run(ctx: Context, row: dict | None) -> dict:
     if not row or (row.get("scope") != ctx.session and not ctx.owner):
+        raise PublicError("subagent.taskMissing")
+    if not ctx.access.private and (row.get("kind") != "shiritaibot"
+            or row.get("origin", {}).get("user_id") != ctx.user_id
+            or row.get("origin", {}).get("memory_profile") != ctx.memory_profile):
         raise PublicError("subagent.taskMissing")
     return row
 

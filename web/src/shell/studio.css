@@ -285,6 +285,20 @@
   text-align: center;
   margin: 0;
 }
+.thread-paradigm {
+  display: block;
+  margin-top: 2px;
+  padding-inline-start: 0.24em;
+  font-size: clamp(11px, 1.4vw, 12px);
+  font-family: "Manrope Variable", system-ui, sans-serif;
+  font-weight: 300;
+  letter-spacing: 0.24em;
+  line-height: 1.4;
+  color: color-mix(in srgb, var(--pragmatism) 70%, var(--text));
+}
+.thread-paradigm[data-paradigm="resurrection"] {
+  color: color-mix(in srgb, var(--resurrection) 70%, var(--text));
+}
 :is(.thread-empty, .about-settings) button.welcome-avatar,
 :is(.thread-empty, .about-settings) button.welcome-avatar:is(:hover, :active) {
   position: relative;

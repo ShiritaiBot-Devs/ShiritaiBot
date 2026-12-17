@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 class DmAccessConfig(Model):
     mode: Literal["legacy", "owner_only", "allowlist", "friends", "open"] = "legacy"
-    default_tier: Literal["trusted", "standard", "guest"] = "standard"
+    default_tier: Literal["trusted", "standard", "guest", "maintainer", "member"] = "standard"
     auto_enable_new_friends: bool = True
     reject_reply: str = Field(default="", max_length=1000)
     welcome_message: str = Field(default="", max_length=2000)

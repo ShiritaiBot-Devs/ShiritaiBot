@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import json
-import secrets
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from shiritaibot.core import Context, PublicError, now, session_dir
+from shiritaibot.store.identity import IdentityResolver, decode_user, ulid
 
 
 def reset_hint(stamp: float) -> str:
@@ -30,116 +28,15 @@ def quota_window(stamp: float, period: str) -> tuple[float, float]:
     return start.timestamp(), reset.timestamp()
 
 
-ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-
-
-def ulid() -> str:
-    value = (int(now().timestamp() * 1000) << 80) | secrets.randbits(80)
-    return "".join(ULID_ALPHABET[(value >> shift) & 31] for shift in range(125, -1, -5))
-
-
-class DirectChats:
-    def __init__(self, store):
-        self.store = store
-        self.session_labels: dict[str, dict] = {}
-
-    async def load_labels(self, channel: str = "") -> None:
-        """Keep display metadata available to synchronous loggers, per bot instance."""
-        rows = await self.store.query(
-            "SELECT s.id, s.number, s.title, s.user_id=i.user_id AS bound, "
-            "i.platform, i.adapter_id, i.platform_user_id, i.nickname_cache "
-            "FROM chat_sessions s JOIN user_identities i USING(channel_ref) WHERE s.deleted=0"
-            + (" AND s.channel_ref=?" if channel else ""),
-            (channel,) if channel else (),
-        )
-        if not channel:
-            self.session_labels.clear()
-        for row in rows:
-            if row["bound"]:
-                self.session_labels[row["id"]] = row
-            else:
-                self.session_labels.pop(row["id"], None)
-
-    @asynccontextmanager
-    async def transaction(self) -> AsyncIterator:
-        async with self.store.lock:
-            db = self.store.db
-            await db.execute("BEGIN IMMEDIATE")
-            try:
-                yield db
-                await db.commit()
-            except BaseException:
-                await db.rollback()
-                raise
-
-    async def identity(
-        self, channel: str, platform: str, actor: str, name: str, *, owner: bool,
-        tier: str, seen: bool = True,
-    ) -> tuple[dict, bool]:
-        stamp = int(now().timestamp())
-        adapter = channel.split(":", 2)[1]
-        first_seen = refresh_labels = False
-        async with self.transaction() as db:
-            row = await (await db.execute(
-                "SELECT * FROM user_identities JOIN users ON users.id=user_id WHERE channel_ref=?",
-                (channel,),
-            )).fetchone()
-            if row is None or (row["user_id"] == "owner") != owner:
-                first_seen = seen
-                refresh_labels = True
-                user = "owner" if owner else "u_" + ulid()
-                await db.execute(
-                    "INSERT OR IGNORE INTO users(id,display_name,tier,created,updated) VALUES(?,?,?,?,?)",
-                    (user, name, "owner" if owner else tier, stamp, stamp),
-                )
-                active = channel if row is None else "sess:" + ulid()
-                await db.execute(
-                    "INSERT INTO chat_sessions(id,user_id,channel_ref,number,last_message_at,created,updated) "
-                    "SELECT ?,?,?,COALESCE(MAX(number),0)+1,COALESCE((SELECT MAX(created) FROM messages "
-                    "WHERE session=?),0),?,? FROM chat_sessions WHERE channel_ref=?",
-                    (active, user, channel, active, stamp, stamp, channel),
-                )
-                await db.execute(
-                    "INSERT INTO user_identities VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(channel_ref) "
-                    "DO UPDATE SET user_id=excluded.user_id,active_session=excluded.active_session,"
-                    "nickname_cache=excluded.nickname_cache,last_seen=excluded.last_seen",
-                    (channel, adapter, platform, actor, user, active, name, stamp if seen else 0),
-                )
-            elif seen:
-                first_seen = not row["last_seen"]
-                refresh_labels = bool(name) and name != row["nickname_cache"]
-                await db.execute(
-                    "UPDATE user_identities SET last_seen=?,nickname_cache=COALESCE(NULLIF(?,''),nickname_cache) "
-                    "WHERE channel_ref=?", (stamp, name, channel),
-                )
-                if name and not owner:
-                    await db.execute(
-                        "UPDATE users SET display_name=?,updated=? WHERE id=? AND display_name<>?",
-                        (name, stamp, row["user_id"], name),
-                    )
-            current = await (await db.execute(
-                "SELECT i.*, u.tier FROM user_identities i JOIN users u ON u.id=i.user_id WHERE channel_ref=?",
-                (channel,),
-            )).fetchone()
-        if refresh_labels:
-            await self.load_labels(channel)
-        return dict(current), first_seen
-
-    async def for_channel(self, channel: str) -> dict:
-        rows = await self.store.query(
-            "SELECT i.*,u.tier FROM user_identities i JOIN users u ON u.id=i.user_id WHERE channel_ref=?",
-            (channel,),
-        )
-        return rows[0] if rows else {}
-
+class DirectChats(IdentityResolver):
     async def session(self, session: str) -> dict:
         rows = await self.store.query(
-            "SELECT s.*, u.tier, i.platform, i.platform_user_id, i.nickname_cache, "
+            "SELECT s.*, u.tier,u.grants,u.autonomy,u.preferred_channel,u.display_name,i.reachable, i.platform, i.platform_user_id, i.nickname_cache, "
             "i.user_id AS bound_user, i.active_session FROM chat_sessions s "
             "JOIN users u ON u.id=s.user_id JOIN user_identities i USING(channel_ref) WHERE s.id=?",
             (session,),
         )
-        return rows[0] if rows else {}
+        return decode_user(rows[0]) if rows else {}
 
     async def sessions(self, ctx: Context) -> list[dict]:
         return await self.store.query(
@@ -296,6 +193,8 @@ class DirectChats:
         }
 
     def workspace(self, ctx: Context) -> Path:
+        if ctx.collaborative:
+            return ctx.files(self.store.home).workspace
         legacy = session_dir(self.store.home, "workspaces", ctx.session)
         if not ctx.user_id or not ctx.channel_ref or legacy.exists():
             return legacy
@@ -312,11 +211,14 @@ class DirectChats:
         return [json.loads(row["data"]) for row in rows]
 
     async def list_users(self) -> list[dict]:
-        return await self.store.query(
-            "SELECT u.*, COALESCE((SELECT MAX(i.last_seen) FROM user_identities i WHERE i.user_id=u.id),0) AS last_seen "
-            "FROM users u WHERE EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id=u.id) "
+        users = await self.store.query(
+            "SELECT u.*, MAX(COALESCE((SELECT MAX(i.last_seen) FROM user_identities i WHERE i.user_id=u.id),0), "
+            "COALESCE((SELECT MAX(p.last_seen) FROM user_pointers p WHERE p.user_id=u.id),0)) AS last_seen "
+            "FROM users u WHERE u.id='owner' OR EXISTS (SELECT 1 FROM user_pointers p WHERE p.user_id=u.id) "
+            "OR EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id=u.id) "
             "ORDER BY u.id<>'owner', last_seen DESC, u.id"
         )
+        return [decode_user(user) for user in users]
 
     async def set_tier(self, user: str, tier: str) -> bool:
         return bool(await self.store.execute(

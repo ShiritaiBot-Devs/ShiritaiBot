@@ -404,31 +404,21 @@ export function ModernWorkspace({
                     title={tx("shell:workspace." + route.group.id)}
                     description={tx("shell:workspace.intro." + route.group.id)}
                   >
-                    {!route.settings && entries.length > 1 && (
-                      <nav className="studio-section-tabs">
-                        <SegmentedControl
-                          label={tx("shell:workspace." + route.group!.id)}
-                          value={route.path}
-                          onChange={go}
-                          options={entries.map(([value, page, alias]) => ({
-                            value,
-                            label: entryLabel(page, alias),
-                          }))}
-                        />
-                      </nav>
-                    )}
+                    {(!route.settings || route.group.id === "tooling") &&
+                      entries.length > 1 && (
+                        <nav className="studio-section-tabs">
+                          <SegmentedControl
+                            label={tx("shell:workspace." + route.group!.id)}
+                            value={route.path}
+                            onChange={go}
+                            options={entries.map(([value, page, alias]) => ({
+                              value,
+                              label: entryLabel(page, alias),
+                            }))}
+                          />
+                        </nav>
+                      )}
                   </PageHeader>
-                )}
-                {["settings/mcp", "settings/skills"].includes(route.path) && (
-                  <button
-                    className="collection-back"
-                    onClick={() => go("settings/capabilities")}
-                  >
-                    ←{" "}
-                    {t("workspace.backList", {
-                      title: t("workspace.capabilities"),
-                    })}
-                  </button>
                 )}
                 <WorkspaceActionsHost.Provider
                   key={[route.path, route.field, route.view].join(":")}

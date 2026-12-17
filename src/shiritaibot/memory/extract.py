@@ -156,6 +156,7 @@ class MemoryExtractor:
     ):
         self.memory, self.store, self.config, self.llm = memory, store, config, llm
         self.profile = profile
+        self.team = profile.startswith("team:")
         self.shared = shared
         self.scope = f"shared:{profile}" if shared else owner_memory_scope(profile)
         self.wake = asyncio.Event()
@@ -165,6 +166,10 @@ class MemoryExtractor:
     # ---- scheduling ----------------------------------------------------------
 
     async def sessions(self) -> list[str]:
+        if self.team:
+            from shiritaibot.memory.history import team_history_sessions
+
+            return sorted(await team_history_sessions(self.store, self.config.value, self.profile))
         if self.profile != "default":
             rows = await self.store.query(
                 "SELECT DISTINCT scope AS id FROM records WHERE kind='turn' "
@@ -206,14 +211,15 @@ class MemoryExtractor:
         await self.store.insert(
             "memory_extract",
             "event:" + row["id"],
-            {"status": "pending", "event": row["id"], "attempts": 0, "retry_at": 0},
+            {"status": "pending", "event": row["id"], "attempts": 0, "retry_at": 0,
+             "memory_profile": self.profile},
         )
         self.wake.set()
 
     def ready(self) -> bool:
         cfg = self.config.value
         return (
-            cfg.memory.profile(self.profile) is not None
+            (cfg.memory.profile(self.profile) is not None or self.team and self.profile == cfg.team_memory)
             and cfg.memory.extract
             and any(
                 routes.get("memory") or routes.get("light")
@@ -229,10 +235,12 @@ class MemoryExtractor:
             routes = self.config.value.routes
             jobs = (
                 await self.store.with_status("memory_extract", ("pending",))
-                if self.profile == "default" and (routes.get("memory") or routes.get("light"))
+                if (self.profile == "default" or self.team) and (routes.get("memory") or routes.get("light"))
                 else []
             )
             for job in jobs:
+                if job.get("memory_profile", "default") != self.profile:
+                    continue
                 if job.get("retry_at", 0) > stamp:
                     continue
                 try:
@@ -315,11 +323,21 @@ class MemoryExtractor:
             if row.get("scope") == session
         }
         names: dict[str, str] = {}
+        anchors = {}
+        if self.team:
+            turns = await self.store.query(
+                "SELECT id,json_extract(data,'$.user_id') AS uid,json_extract(data,'$.owner') AS owner "
+                "FROM records WHERE kind='turn' AND scope=? AND id IN (SELECT value FROM json_each(?))",
+                (session, json.dumps(list({r["turn"] for r in rows}))),
+            )
+            anchors = {t["id"]: "owner" if t["owner"] else t["uid"] for t in turns}
         kept: list[tuple[int, Line | None, float]] = []
         for row in rows:
             if row["turn"] in running:
                 break  # Never read a turn that is still being written.
             message = json.loads(row["data"])
+            if self.team:
+                row["author"] = anchors.get(row["turn"])
             for call in message.get("tool_calls") or []:
                 names[call.get("id", "")] = call.get("function", {}).get("name", "")
             kept.append((row["seq"], self.chat_line(session, row, message, names), row["created"]))
@@ -350,7 +368,18 @@ class MemoryExtractor:
             end = seq
         if any(line.role in {"owner", "participant"} for line in segment):
             with record_usage_for(session, self.profile.removeprefix("user:") if self.profile.startswith("user:") else ""):
-                await self.process(await self.window(segment, [], describe_session(session)))
+                actors = {}
+                if self.team:
+                    for line in segment:
+                        if line.role != "participant" or not line.authors:
+                            continue
+                        identity = next(iter(line.authors))
+                        entity = await self.memory.identity_entity(identity)
+                        if entity:
+                            key = ref("E", entity)
+                            actors[key] = Entry(entity, (await self.memory.row("e", entity))["name"], identity)
+                            line.authors = {key}
+                await self.process(await self.window(segment, list(actors.items()), describe_session(session)))
         await self.memory.store.execute(
             "INSERT INTO mem_cursor VALUES(?,?,?) ON CONFLICT(session) DO UPDATE "
             "SET seq=excluded.seq,updated=excluded.updated",
@@ -368,6 +397,16 @@ class MemoryExtractor:
         source = f"{session}:{row['seq']}"
         if role == "user":
             # Handoffs and Proactive results are the assistant's own words.
+            if self.team:
+                actor = row.get("author")
+                if not actor:
+                    return None
+                if actor == "owner":
+                    return Line("owner", text[:LINE_CHARS], row["created"], f"owner:{row['turn']}")
+                return Line(
+                    "participant", text[:LINE_CHARS], row["created"],
+                    f"member:{actor}:{row['turn']}", {f"user:{actor}"},
+                )
             if self.shared:
                 speaker = message.get("_speaker") or "??"
                 return Line(
@@ -418,7 +457,8 @@ class MemoryExtractor:
         names: dict[str, str] = {}
         session = PREPARE_SESSION + key
         loop = await self.store.query(
-            "SELECT seq,data,created FROM messages WHERE session=? ORDER BY seq", (session,)
+            f"SELECT seq,data,created FROM messages WHERE session=? AND {MEMORY_PROFILE_FILTER} ORDER BY seq",
+            (session, self.profile),
         )
         chars = len(lines[0].text)
         for item in loop:
@@ -841,6 +881,8 @@ class MemoryExtractor:
                 return self.drop(window, item, t("memory.extract.drop.unknownId", value=value))
         if line.role == "owner":
             authority = "owner"
+        elif self.team and line.role == "participant":
+            authority = "direct"
         elif line.role == "event" and line.authors & set(refs):
             authority = "direct"  # The sender speaking about themselves.
         else:

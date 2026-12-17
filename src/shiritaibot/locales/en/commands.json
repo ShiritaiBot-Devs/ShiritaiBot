@@ -1,4 +1,7 @@
 {
+  "collaboration": "{paradigm} · {state} · {user}",
+  "inTeam": "Team collaboration",
+  "isolated": "Isolated",
   "dm": {
     "attachment": "Attached file: {path}",
     "attachmentUnavailable": "The attachment could not be downloaded.",

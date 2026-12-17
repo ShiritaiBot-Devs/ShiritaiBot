@@ -926,12 +926,32 @@ class ToolPolicy(Model):
         return True
 
 
+CollaborationParadigm = Literal["pragmatism", "resurrection"]
+UserRole = Literal["owner", "admin", "maintainer", "member", "guest"]
+EditableRole = Literal["admin", "maintainer", "member", "guest"]
+TierId = UserRole | Literal["trusted", "standard"]
+ROLE_ALIASES = {"trusted": "maintainer", "standard": "member"}
+
+
+class CollaborationConfig(Model):
+    boundaries: dict[str, Literal["isolated", "collaborative"]] = Field(default_factory=dict)
+    paradigm: CollaborationParadigm = "pragmatism"
+    member_roles: list[Literal["admin", "maintainer", "member"]] = Field(
+        default_factory=lambda: ["admin", "maintainer", "member"]
+    )
+    include_enabled_groups: bool = False
+    unified_memory_profile: ProfileId = "default"
+    unified_knowledge_library: ProfileId = "default"
+
+
 class SessionPolicy(ToolPolicy):
+    collaboration: Literal["inherit", "collaborative", "isolated"] = "inherit"
     mode: Literal["agent", "chat"] = "agent"
     shell_workspace_isolation: bool = False
 
 
 class Policy(Model):
+    execution_presets: dict[Literal["strict", "balanced", "autonomous"], ToolPolicy] = Field(default_factory=dict)
     owner_default: SessionPolicy = Field(default_factory=SessionPolicy)
     private_default: SessionPolicy = Field(default_factory=lambda: SessionPolicy(mode="chat"))
     group_default: SessionPolicy = Field(default_factory=lambda: SessionPolicy(mode="chat"))
@@ -992,6 +1012,33 @@ class Policy(Model):
         if self.debounce_max_seconds < self.debounce_seconds:
             raise ValueError("debounce_max_seconds must be at least debounce_seconds")
         return self
+
+    @field_validator("execution_presets")
+    @classmethod
+    def check_execution_presets(cls, presets):
+        if any(profile.full_access for profile in presets.values()):
+            raise ValueError("Full access must be selected explicitly")
+        return presets
+
+    def execution_preset(self, name: str) -> ToolPolicy | None:
+        for key, profile in self.execution_presets.items():
+            if name == key:
+                return profile.model_copy(deep=True)
+        if risks := preset_risks(name):
+            return ToolPolicy(risks=RiskPolicy.model_validate(risks))
+        return None
+
+    def execution_preset_name(self, profile: ToolPolicy) -> str:
+        if profile.full_access:
+            return "full_access"
+        for name in ("strict", "balanced", "autonomous"):
+            candidate = self.execution_preset(name)
+            if candidate and all(
+                getattr(profile, field) == getattr(candidate, field)
+                for field in ("risks", "categories", "tools", "rules")
+            ):
+                return name
+        return "custom"
 
     @field_validator("debounce_suffixes")
     @classmethod
@@ -1159,6 +1206,8 @@ class RuntimeLimits(Model):
 
 
 class Settings(Model):
+    collaboration: CollaborationConfig = Field(default_factory=CollaborationConfig)
+    role_grants: dict[EditableRole, dict[str, bool]] = Field(default_factory=dict)
     limits: RuntimeLimits = Field(default_factory=RuntimeLimits)
     providers: list[ProviderConfig] = Field(default_factory=list)
     models: list[ModelConfig] = Field(default_factory=list)
@@ -1175,7 +1224,7 @@ class Settings(Model):
     adapters: list[AdapterConfig] = Field(default_factory=list)
     access: AccessControl = Field(default_factory=AccessControl)
     dm_access: DmAccessConfig = Field(default_factory=DmAccessConfig)
-    tiers: dict[Literal["owner", "trusted", "standard", "guest"], UserTierConfig] = Field(default_factory=dict)
+    tiers: dict[TierId, UserTierConfig] = Field(default_factory=dict)
     public_personas: list[str] = Field(default_factory=list)
     subagents: list[SubagentConfig] = Field(default_factory=list)
     plugins: list[PluginConfig] = Field(default_factory=list)
@@ -1351,6 +1400,7 @@ class Settings(Model):
         owner: bool = False,
         guest: bool = False,
         guest_name: str = "",
+        teammate: str = "",
         locale: Locale | None = None,
         forced: bool = False,
     ) -> str:
@@ -1377,6 +1427,11 @@ class Settings(Model):
                 prompt += prompt_text("OWNER_IS_USER", lang)
             else:
                 prompt += prompt_text("OWNER_NAME", lang, name=self.owner_name)
+        elif teammate:
+            prompt += prompt_text(
+                "TEAMMATE_PROMPT", lang, user_id=teammate,
+                name=" ".join(guest_name.split())[:32] or teammate, owner_name=self.owner_name,
+            )
         elif guest:
             # The nickname is user-controlled: keep it to one short line.
             name = " ".join(guest_name.split())[:32]
@@ -1406,15 +1461,71 @@ class Settings(Model):
         return target.owner_session() if target else "web:owner"
 
     def tier_for(self, tier: str) -> UserTierConfig:
-        if tier in ("owner", "trusted", "standard", "guest"):
-            return self.tiers.get(tier) or UserTierConfig()
-        return UserTierConfig()
+        canonical = cast(TierId, ROLE_ALIASES.get(tier, tier))
+        legacy: dict[TierId, TierId] = {"maintainer": "trusted", "member": "standard"}
+        return self.tiers.get(canonical) or self.tiers.get(legacy.get(canonical, canonical)) or UserTierConfig()
+
+    def grants_for_role(self, tier: str) -> dict[str, bool]:
+        role = ROLE_ALIASES.get(tier, tier)
+        if role not in self.role_grants:
+            return {}
+        return self.role_grants[cast(EditableRole, role)].copy()
+
+    def collaborative(self, ctx: Context) -> bool:
+        config = self.collaboration
+        # Explicit boundaries take precedence over saved DM and legacy policies.
+        choice = config.boundaries.get(ctx.session, config.boundaries.get(ctx.channel, ctx.collaboration_override))
+        if choice == "inherit":
+            for key in (ctx.session, ctx.channel):
+                policy = self.policy.sessions.get(key)
+                if policy and policy.collaboration != "inherit":
+                    choice = policy.collaboration
+                    break
+        if choice == "isolated" or ctx.user_tier == "blocked":
+            return False
+        if choice == "inherit" and config.paradigm != "resurrection":
+            return False
+        group = ctx.group or ctx.channel.startswith("group:")
+        if group and choice != "collaborative" and not config.include_enabled_groups:
+            return False
+        # Owner and system jobs skip member-role checks only after the session
+        # boundary. A job acting for a user still needs that user's membership.
+        if ctx.owner or (ctx.background and not ctx.user_id and not ctx.user_tier):
+            return True
+        if group and not ctx.user_id:
+            # Routing probes inspect a group without a speaker. Never treat an
+            # unresolved sender as a probe just because its tier is missing.
+            return not ctx.actor and not ctx.user_tier
+        role = ROLE_ALIASES.get(ctx.user_tier, ctx.user_tier)
+        return bool(ctx.user_id and role in config.member_roles)
 
     def dm_allowed(self, adapter: AdapterConfig, actor: str, *, friend: bool = False) -> bool:
         return self.access.dm_admission(adapter, actor, self.dm_access, friend=friend)[0]
 
+    @property
+    def team_memory(self) -> str:
+        # Never expose pre-existing private data when the two profile names coincide.
+        return f"team:{self.collaboration.unified_memory_profile}"
+
+    @property
+    def team_library(self) -> str:
+        return f"team:{self.collaboration.unified_knowledge_library}"
+
+    @property
+    def has_team(self) -> bool:
+        return (
+            self.collaboration.paradigm == "resurrection"
+            or "collaborative" in self.collaboration.boundaries.values()
+            or any(
+                p.collaboration == "collaborative" and key not in self.collaboration.boundaries
+                for key, p in self.policy.sessions.items()
+            )
+        )
+
     def context_memory(self, ctx: Context) -> str:
-        profile = self.session_memory(ctx.session, ctx.channel)
+        if self.collaborative(ctx):
+            return self.team_memory
+        profile = self.isolated_memory(ctx.session, ctx.channel)
         return self.user_memory(profile, ctx.user_id, ctx.user_tier) if not ctx.owner and not ctx.group else profile
 
     def user_memory(self, profile: str, user_id: str, tier: str) -> str:
@@ -1427,6 +1538,14 @@ class Settings(Model):
         return profile
 
     def session_memory(self, session: str, channel_ref: str = "") -> str:
+        channel = channel_ref or session
+        ctx = Context(
+            session, "", owner=self.is_owner_session(channel), group=channel.startswith("group:"),
+            channel_ref=channel_ref,
+        )
+        return self.context_memory(ctx)
+
+    def isolated_memory(self, session: str, channel_ref: str = "") -> str:
         assigned = self.memory.sessions.get(session) or self.memory.sessions.get(channel_ref)
         if assigned:
             profile = self.memory.profile(assigned)
@@ -1476,6 +1595,7 @@ class Settings(Model):
 
     def adapter_context_valid(self, ctx: Context) -> bool:
         channel = ctx.channel
+        verified = ctx.verified_owner and ctx.user_id == "owner"
         if ctx.user_tier == "blocked":
             return False
         if is_qq_official_session(channel):
@@ -1486,20 +1606,21 @@ class Settings(Model):
                 and ctx.group == channel.startswith("group:")
                 and (not ctx.group or not self.access.ignored(adapter, ctx.actor))
                 and (ctx.group or ctx.actor == channel.rpartition("/")[2])
-                and ctx.owner == (not ctx.group and ctx.actor == adapter.owner_id)
+                and ctx.owner == (verified or (not ctx.group and ctx.actor == adapter.owner_id))
             )
         if ctx.channel_ref and ctx.group and channel.startswith("group:") and not is_feishu_session(channel):
             _, adapter_id, target = channel.split(":", 2)
             return any(
                 a.enabled and a.type == "onebot11" and a.id == adapter_id
                 and self.access.group_allowed(a, target) and not self.access.ignored(a, ctx.actor)
+                and ctx.owner == (verified or ctx.actor == a.owner_id)
                 for a in self.adapters
             )
         if ctx.channel_ref and channel.startswith("private:") and not is_feishu_session(channel):
             _, adapter_id, actor = channel.split(":", 2)
             return any(
                 a.enabled and a.type == "onebot11" and a.id == adapter_id
-                and not ctx.group and ctx.actor == actor and ctx.owner == (actor == a.owner_id)
+                and not ctx.group and ctx.actor == actor and ctx.owner == (verified or actor == a.owner_id)
                 and self.dm_allowed(a, actor, friend=ctx.dm_friend)
                 for a in self.adapters
             )
@@ -1538,11 +1659,11 @@ class Settings(Model):
         if ctx.session.startswith("group:"):
             return (
                 ctx.group
-                and not ctx.owner
+                and ctx.owner == (ctx.verified_owner and ctx.user_id == "owner" or ctx.actor == adapter.owner_id)
                 and re.fullmatch(r"ou_[A-Za-z0-9]+", ctx.actor) is not None
             )
         recipient = ctx.channel.rpartition("/")[2]
-        return not ctx.group and ctx.actor == recipient and ctx.owner == (recipient == adapter.owner_id)
+        return not ctx.group and ctx.actor == recipient and ctx.owner == (ctx.verified_owner and ctx.user_id == "owner" or recipient == adapter.owner_id)
 
     def group_context_enabled(self, session: str) -> bool:
         if not is_feishu_session(session):
@@ -1717,6 +1838,12 @@ class Settings(Model):
             raise ValueError(t("config.feishuOneLink"))
         if self.memory.profiles.keys() & BUILTIN_MEMORY_PROFILES.keys():
             raise ValueError(t("config.memoryReserved"))
+        team_profile = self.collaboration.unified_memory_profile
+        if self.memory.profile(team_profile) is None:
+            raise ValueError(t("config.memoryUnknown", session="team", profile_id=team_profile))
+        team_library = self.collaboration.unified_knowledge_library
+        if team_library != "default" and team_library not in self.knowledge.libraries:
+            raise ValueError(t("config.libraryUnknown", session="team", library=team_library))
         for session, profile_id in self.memory.sessions.items():
             if not MAIN_SESSION.fullmatch(session):
                 raise ValueError(t("config.memoryBindingInvalid", session=session))
@@ -1725,6 +1852,8 @@ class Settings(Model):
                 raise ValueError(t("config.memoryUnknown", session=session, profile_id=profile_id))
             # Existing bindings may be retained after an adapter is removed. A personal
             # assignment is only effective while the session is still the current owner.
+            if session.startswith("group:") and self.collaborative(Context(session, "", group=True)):
+                continue
             if (session.startswith("group:") or session.startswith("web:")) and (
                 (profile.audience == "personal") != session.startswith("web:")
             ):

@@ -1,4 +1,7 @@
 {
+  "collaboration": "{paradigm} · {state} · {user}",
+  "inTeam": "团队协作",
+  "isolated": "会话隔离",
   "dm": {
     "attachment": "收到附件：{path}",
     "attachmentUnavailable": "无法下载此附件。",

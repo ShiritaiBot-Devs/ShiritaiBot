@@ -64,6 +64,10 @@ class MessageEvent:
     user_id: str = ""
     user_tier: str = ""
     channel_ref: str = ""
+    user_grants: dict[str, bool] = field(default_factory=dict, repr=False)
+    user_autonomy: dict = field(default_factory=dict, repr=False)
+    user_name: str = ""
+    verified_owner: bool = False
     _sender: Callable[[str], Awaitable[None]] | None = field(default=None, repr=False)
     _stopped: bool = field(default=False, repr=False)
 

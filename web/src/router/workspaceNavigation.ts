@@ -20,6 +20,8 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Workflow,
+  Wrench,
   Users,
 } from "lucide-react";
 import { pageFromHash, type PageId } from "../navigation";
@@ -75,6 +77,8 @@ export const settingsSections = [
       "channels",
       "users",
       "capabilities",
+      "collaboration",
+      "tooling",
       "agents",
       "plugins",
       "search",
@@ -112,10 +116,19 @@ export const settingsGroups: WorkspaceGroup[] = [
   { id: "users", icon: Users, entries: [["settings/users", "users"]] },
   { id: "channels", icon: Cable, entries: [["settings/channels", "adapters"]] },
   {
+    id: "collaboration",
+    icon: Workflow,
+    entries: [["settings/collaboration", "settings", "collaboration"]],
+  },
+  {
     id: "capabilities",
     icon: ShieldCheck,
+    entries: [["settings/capabilities", "approvals"]],
+  },
+  {
+    id: "tooling",
+    icon: Wrench,
     entries: [
-      ["settings/capabilities", "approvals"],
       ["settings/mcp", "mcp"],
       ["settings/skills", "skills"],
     ],

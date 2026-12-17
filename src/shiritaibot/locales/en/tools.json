@@ -1,4 +1,10 @@
 {
+  "team": {
+    "description": "Queue a message and optional workspace file for a team member (user ID or unique name) or a team group (session ID or name). At most three sends per turn.",
+    "from": "[From {name} · {sender}]\n{message}",
+    "limit": "This turn has reached its team delivery limit.",
+    "unavailable": "No unique, reachable team destination. Use the member ID or team group session."
+  },
   "update_plan": {
     "description": "Replace the current session's task plan. Send the full step list with unique, stable IDs. Multiple parallel steps may be in progress. Use present-progressive wording for active_form."
   },

@@ -10,7 +10,7 @@ import asyncio
 import json
 from zoneinfo import ZoneInfo
 
-from shiritaibot.core import now
+from shiritaibot.core import Context, now
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import Text
@@ -62,6 +62,48 @@ def snippet(text: str, words: list[str], width: int) -> str:
 
 async def query_words(text: str) -> list[str]:
     return keywords(await asyncio.to_thread(tokenize_sync, text))[:MAX_WORDS]
+
+
+async def team_history_sessions(store, settings, profile: str) -> set[str]:
+    """A turn must have been shared when written and its source must still belong."""
+    if settings is None or profile != settings.team_memory:
+        return set()
+    rows = await store.query(
+        "SELECT DISTINCT t.scope AS session,s.channel_ref,s.deleted,s.user_id,u.tier,i.user_id AS bound_user,"
+        "json_extract(p.data,'$.collaboration') AS boundary "
+        "FROM (SELECT DISTINCT scope FROM records WHERE kind='turn' "
+        "AND json_extract(data,'$.memory_scope')=? AND json_extract(data,'$.loop')='main') t "
+        "LEFT JOIN chat_sessions s ON t.scope=s.id "
+        "LEFT JOIN users u ON u.id=s.user_id "
+        "LEFT JOIN user_identities i ON i.channel_ref=s.channel_ref "
+        "LEFT JOIN dm_policy_overrides p ON p.session=t.scope",
+        (owner_memory_scope(profile),),
+    )
+    allowed = set()
+    for row in rows:
+        session = row["session"]
+        channel = row["channel_ref"] or session
+        if row["deleted"] or row["bound_user"] != row["user_id"]:
+            continue
+        if not session.startswith(("web:", "group:", "private:", "sess:")):
+            continue
+        if session.startswith("group:"):
+            group_id = session.rpartition(":")[2].rpartition("/")[2]
+            if not any(
+                adapter.enabled and adapter.session(group_id, group=True) == session
+                and settings.access.group_allowed(adapter, group_id)
+                for adapter in settings.adapters
+            ):
+                continue
+        ctx = Context(
+            session, "", group=session.startswith("group:"), channel_ref=channel,
+            owner=row["user_id"] == "owner" or settings.is_owner_session(channel),
+            user_id=row["user_id"] or "", user_tier=row["tier"] or "",
+            collaboration_override=row["boundary"] or "inherit",
+        )
+        if settings.collaborative(ctx):
+            allowed.add(session)
+    return allowed
 
 
 class HistoryIndex:
@@ -153,6 +195,7 @@ class HistoryIndex:
         cutoff: int | None = None,
         newest_first: bool = False,
         user_id: str = "",
+        settings=None,
     ) -> list[dict]:
         """Owner messages matching at least ``need`` of ``words``.
 
@@ -171,7 +214,15 @@ class HistoryIndex:
             "AND NOT (m.session=? AND m.seq>?) "
         )
         args = (memory_profile, session, cutoff)
-        if user_id:
+        if memory_profile.startswith("team:"):
+            sessions = await team_history_sessions(self.store, settings, memory_profile)
+            scope += (
+                "AND m.session IN (SELECT value FROM json_each(?)) "
+                "AND EXISTS (SELECT 1 FROM records t WHERE t.kind='turn' AND t.id=m.turn "
+                "AND t.scope=m.session AND json_extract(t.data,'$.memory_scope')=?)"
+            )
+            args += (json.dumps(sorted(sessions)), owner_memory_scope(memory_profile))
+        elif user_id:
             scope += "AND EXISTS (SELECT 1 FROM chat_sessions s WHERE s.id=m.session AND s.user_id=? AND s.deleted=0)"
             args += (user_id,)
         else:
@@ -258,6 +309,7 @@ class HistoryIndex:
         cutoff: int | None = None,
         verdicts: list[float | None] | None = None,
         user_id: str = "",
+        settings=None,
     ) -> tuple[str, list[int]]:
         """Excerpts of earlier chats this message seems to refer to, for the <context> block.
 
@@ -285,6 +337,7 @@ class HistoryIndex:
                 hidden_only=True,
                 cutoff=cutoff,
                 user_id=user_id,
+                settings=settings,
             )
             if hit["seq"] not in shown
         ][:HINT_HITS]

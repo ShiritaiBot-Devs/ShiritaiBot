@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 COMMANDS = {
     "help": "commands.help.description",
     "id": "commands.id.description",
+    "link": "identity.description",
     "status": "commands.status.description",
     "usage": "commands.usage.description",
     "context": "commands.context.description",
@@ -59,7 +60,7 @@ COMMANDS = {
 ALIASES = {"cancel": "stop", "reset": "clear", "s": "sessions", "sw": "switch"}
 BUILTIN_COMMANDS = frozenset({*COMMANDS, *ALIASES})
 COMMAND_GROUPS = {
-    "builtin:session": ("commands.sections.session", ("help", "id", "status", "usage", "context", "compact", "new", "sessions", "switch", "rename", "clear", "archive", "delete", "stop", "mode", "lang", "goal")),
+    "builtin:session": ("commands.sections.session", ("help", "id", "link", "status", "usage", "context", "compact", "new", "sessions", "switch", "rename", "clear", "archive", "delete", "stop", "mode", "lang", "goal")),
     "builtin:models": ("commands.sections.models", ("models", "model", "personas", "persona")),
     "builtin:tools": ("commands.sections.tools", ("tools", "permissions", "approve", "deny", "grants")),
     "builtin:memory": ("commands.sections.memory", ("memory", "tasks")),
@@ -72,6 +73,12 @@ def builtin_slash(text: str) -> bool:
         return False
     parts = text[1:].split(maxsplit=1)
     return bool(parts) and parts[0].lower() in BUILTIN_COMMANDS
+
+
+def collaboration_text(ctx, settings: Settings) -> str:
+    return t("commands.collaboration", paradigm=settings.collaboration.paradigm.upper(),
+             state=t("commands.inTeam" if ctx.collaborative else "commands.isolated"),
+             user=ctx.user_id or ("owner" if ctx.owner else "?"))
 
 
 def identity_text(actor: str, session: str) -> str:
@@ -189,8 +196,22 @@ async def command(runtime, ctx, text):
                     )
                 except (OSError, ValueError) as exc:
                     log.warning(Text("commands.log.helpImageFailed", exc=describe_error(exc)))
+        elif name == "link":
+            from shiritaibot.adapters.dm import link_reply
+            if ctx.owner and ctx.session.startswith("web:") and not ctx.background:
+                if argument:
+                    raise PublicError("identity.invalidMerge")
+                code = await runtime.store.dm.link_code("owner", ctx.session)
+                answer = t("identity.code", code=code["code"])
+            elif (
+                ctx.user_id and ctx.channel_ref and not ctx.background
+                and await runtime.registry.permissions.context_valid(ctx)
+            ):
+                answer = await link_reply(runtime.store.dm, ctx, text)
+            else:
+                raise PublicError("identity.unavailable")
         elif name == "id":
-            answer = identity_text(ctx.actor, ctx.channel)
+            answer = identity_text(ctx.actor, ctx.channel) + "\n" + collaboration_text(ctx, cfg)
         elif name == "usage":
             if not ctx.user_id or ctx.group:
                 answer = t("commands.usage.unavailable")
@@ -372,9 +393,12 @@ async def command(runtime, ctx, text):
         elif name in {"tools", "permissions", "mode"}:
             permissions = runtime.registry.permissions
             profile = permissions.session_policy(ctx).model_copy(deep=True)
+            save_policy = permissions.set_session if private else permissions.set_autonomy
             grouped: dict[str, list] = {}
             for tool in sorted(runtime.registry.tools.values(), key=lambda item: item.name):
-                grouped.setdefault(tool.category or "core", []).append(tool)
+                if private or (ctx.access.granted(tool.name, tool.category)
+                               and permissions.visibility_ok(ctx, permissions.visibility_for(tool))):
+                    grouped.setdefault(tool.category or "core", []).append(tool)
             known_categories = set(grouped) | set(profile.categories)
             expand_category = ""
             mutated = False
@@ -392,8 +416,10 @@ async def command(runtime, ctx, text):
                     else:
                         raise PublicError("commands.tools.unknownGroup", category=target_cat)
                 else:
+                    if not private and (ctx.group or args[0] == "mode"):
+                        raise PublicError("commands.ownerPrivateOnly")
                     if args == ["reset"]:
-                        profile = await permissions.set_session(ctx, lambda _: None)
+                        profile = await save_policy(ctx, lambda _: None)
                         mutated = True
                     else:
                         usage = t("commands.tools.usage")
@@ -441,14 +467,8 @@ async def command(runtime, ctx, text):
                                     data["mode"] = value
                                     if current.full_access and value == "chat":
                                         data["risks"] = preset_risks("balanced")
-                                elif target == "preset" and (mapped := preset_risks(value)) is not None:
-                                    # 预设切换清空自定义覆盖，完全放行优先于所有操作限制。
-                                    data.update(
-                                        risks=mapped,
-                                        tools={},
-                                        categories={},
-                                        rules=[],
-                                    )
+                                elif target == "preset" and (template := cfg.policy.execution_preset(value)) is not None:
+                                    data.update(template.model_dump())
                                 elif target in runtime.registry.tools and value in {
                                     "deny",
                                     "manual",
@@ -470,7 +490,7 @@ async def command(runtime, ctx, text):
                                 updated.shell_workspace_isolation = False
                             return updated
 
-                        profile = await permissions.set_session(ctx, update)
+                        profile = await save_policy(ctx, update)
                         mutated = True
             labels = {
                 "deny": t("commands.permission.deny"),
@@ -478,7 +498,7 @@ async def command(runtime, ctx, text):
                 "auto": t("commands.permission.auto"),
                 "allow": t("commands.permission.allow"),
             }
-            preset_name = profile.matched_preset() or "custom"
+            preset_name = cfg.policy.execution_preset_name(profile)
             risk_summary = " / ".join(
                 f"{title}:{labels[getattr(profile.risks, key)]}"
                 for key, title in (
@@ -495,6 +515,8 @@ async def command(runtime, ctx, text):
                 preset_name=preset_name,
                 risk_summary=risk_summary,
             )
+            if name == "permissions":
+                answer = collaboration_text(ctx, cfg) + "\n" + answer
             if name != "mode":
                 if expand_category:
                     items = (
@@ -602,7 +624,7 @@ async def command(runtime, ctx, text):
             else:
                 rows = await permissions.grant_rows(ctx)
                 leases = permissions.active_leases(ctx)
-                sections: list[str] = []
+                grant_sections: list[str] = []
                 if rows:
                     row_lines = "\n".join(
                         f"{row.get('scope', '')} · "
@@ -611,12 +633,12 @@ async def command(runtime, ctx, text):
                             if row.get("rule_id")
                             else row["tool"]
                         )
-                        + f" · {t(RISK_LABELS.get(row.get('risk'), row.get('risk', '')))}"
+                        + f" · {t(RISK_LABELS.get(row.get('risk')) or row.get('risk') or '')}"
                         + f" · {datetime.fromtimestamp(row['created']):%Y-%m-%d}"
                         + (f" — {row.get('reason', '')}" if row.get("reason") else "")
                         for row in rows
                     )
-                    sections.append(t("commands.grants.title") + row_lines)
+                    grant_sections.append(t("commands.grants.title") + row_lines)
                 if leases:
                     lease_lines = "\n".join(
                         t(
@@ -629,11 +651,11 @@ async def command(runtime, ctx, text):
                         )
                         for lease in leases
                     )
-                    sections.append(t("commands.grants.leasesTitle") + lease_lines)
+                    grant_sections.append(t("commands.grants.leasesTitle") + lease_lines)
                 answer = (
                     t("commands.grants.none")
-                    if not sections
-                    else "\n\n".join(sections) + t("commands.grants.revokeHint")
+                    if not grant_sections
+                    else "\n\n".join(grant_sections) + t("commands.grants.revokeHint")
                 )
         elif name in {"approve", "deny"}:
             parts = argument.strip().split(None, 1)
@@ -656,6 +678,9 @@ async def command(runtime, ctx, text):
         if settings_only:
             raise PublicError(str(exc)) from exc
         answer = str(exc)
+    if name == "link":
+        await runtime.deliver(ctx.session, answer)
+        return "settings_command"
     if settings_only:
         await runtime.deliver(ctx.session, answer)
         return "settings_command"

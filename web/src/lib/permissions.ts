@@ -1,4 +1,7 @@
 import type {
+  DirectUser,
+  SessionPolicy,
+  Settings,
   PermissionPreset,
   PermissionTrace,
   PolicyRule,
@@ -9,6 +12,27 @@ import type {
   ToolRisk,
 } from "../api/types";
 import i18n from "../i18n";
+
+export function roleForTier(tier: Exclude<DirectUser["tier"], "owner">) {
+  return tier === "trusted"
+    ? "maintainer"
+    : tier === "standard"
+      ? "member"
+      : tier;
+}
+
+export function tierSettings(config: Settings, tier: DirectUser["tier"]) {
+  const role = tier === "owner" ? tier : roleForTier(tier);
+  if (role === "blocked") return undefined;
+  return (
+    config.tiers?.[role] ??
+    (role === "member"
+      ? config.tiers?.standard
+      : role === "maintainer"
+        ? config.tiers?.trusted
+        : undefined)
+  );
+}
 
 export const RISK_ORDER: ToolRisk[] = [
   "safe",
@@ -606,6 +630,10 @@ const TRACE_LAYER_META: Record<
   string,
   { label: () => string; tone: TraceTone }
 > = {
+  capability: {
+    label: () => i18n.t("permissions:trace.layer.capability"),
+    tone: "danger",
+  },
   full_access: {
     label: () => i18n.t("permissions:preset.full_access.shortLabel"),
     tone: "warn",
@@ -695,6 +723,7 @@ function traceBadgeFromServer(trace: PermissionTrace): TraceBadge {
 
 // 不可被策略草稿解除的 L1 硬底线层（mode 仍可由用户草稿实时切换并预览）。
 export const HARD_L1_LAYERS = new Set([
+  "capability",
   "adapter",
   "visibility",
   "available",
@@ -709,7 +738,10 @@ export function isHardL1Deny(
   fullAccess = false,
 ): boolean {
   if (fullAccess)
-    return trace?.decision === "deny" && trace.layer === "adapter";
+    return (
+      trace?.decision === "deny" &&
+      (trace.layer === "adapter" || trace.layer === "capability")
+    );
   return Boolean(
     trace && trace.decision === "deny" && HARD_L1_LAYERS.has(trace.layer),
   );

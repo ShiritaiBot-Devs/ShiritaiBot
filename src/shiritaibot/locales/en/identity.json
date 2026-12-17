@@ -1,0 +1,17 @@
+{
+  "description": "Get a private code or use /link <code> to link your current identity",
+  "invalidMerge": "Cannot merge or unlink this identity. Check the accounts and configured owner.",
+  "unavailable": "No verification channel is available for this account.",
+  "invalidCode": "Invalid or expired link code.",
+  "limited": "Too many attempts. Try again in five minutes.",
+  "requestLimited": "Link requests are limited to one every 5 minutes and five per 24 hours.",
+  "busy": "Another confirmation is pending. Please try again later.",
+  "private": "Send /link from a linked private chat to get a single-use code.",
+  "code": "Your code is {code}. Send /link {code} from your other account within 5 minutes. Linking merges accounts and grants access to your resources. Keep the code private.",
+  "linked": "Your identity is now linked to {user}.",
+  "confirmed": "Identity confirmed. Accounts merged.",
+  "rejected": "Request rejected. Accounts remain separate.",
+  "confirm": "{actor} ({user}) in {channel} wants to merge accounts. They will gain your permissions and resources. Confirm only if you requested this. Expires in 5 minutes.\n/link confirm 1 Confirm this is me\n/link confirm 2 Reject",
+  "tool": "Only at the current user's request, send a verification menu to an existing private channel of the target user_id. A verbal claim alone never links accounts.",
+  "invalidSettings": "Check the role, preferred channel and autonomy settings."
+}

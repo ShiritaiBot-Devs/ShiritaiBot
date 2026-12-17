@@ -34,7 +34,7 @@ class QQSession:
         return not self.owner_agent(ctx)
 
     def can_download(self, ctx: Context) -> bool:
-        return self.qq_context(ctx) and (
+        return ctx.access.team_agent or self.qq_context(ctx) and (
             ctx.mode == "agent" or isinstance(self.session_bot(ctx), QQOfficial)
             or (self.own_private(ctx) is not None and self.session_bot(ctx) is not None)
         )

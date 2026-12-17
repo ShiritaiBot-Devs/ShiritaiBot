@@ -6,7 +6,13 @@ import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 
-from shiritaibot.adapters.dm import register_dm, rejection_text, save_inbox, thread_context
+from shiritaibot.adapters.dm import (
+    link_reply,
+    register_dm,
+    rejection_text,
+    save_inbox,
+    thread_context,
+)
 from shiritaibot.adapters.feishu_transport import (
     FeishuInbound,
     FeishuSendError,
@@ -70,12 +76,14 @@ class Feishu:
         *,
         settings: ConfigService,
         active_context: Callable[[Context], bool] | None = None,
+        identity_notice: Callable[[str, str], Awaitable[None]] | None = None,
     ) -> None:
         self.config, self.vault, self.store = config, vault, store
         self.dm = getattr(store, "dm", None)
         self.runtime, self.permissions, self.reply, self.hooks = runtime, permissions, reply, hooks
         self.settings = settings
         self.active_context = active_context
+        self.identity_notice = identity_notice or reply
         self.log = get_logger(config.id)
         self.transport: FeishuTransport | None = None
         self.events: asyncio.Queue[FeishuInbound] = asyncio.Queue(maxsize=256)
@@ -237,21 +245,38 @@ class Feishu:
             "INSERT OR IGNORE INTO seen_messages VALUES(?,?)", (event_id, now().timestamp())
         ):
             return
-        session = channel
-        if not group:
-            identity, first = await register_dm(self.store, settings, cfg, message.sender_id)
-            if identity.get("tier") == "blocked":
-                return
-            if identity:
-                ctx = thread_context(ctx, identity)
-                session = ctx.session
-            if first and not owner and settings.dm_access.welcome_message:
-                await self.reply(session, settings.dm_access.welcome_message)
+        sender = message.raw.get("event", {}).get("sender", {})
+        identity, first = await register_dm(
+            self.store, settings, cfg, message.sender_id, group=message.chat_id if group else "",
+            union_id=(sender.get("sender_id") or {}).get("union_id", ""),
+        )
+        if identity.get("tier") == "blocked":
+            return
+        ctx = thread_context(ctx, identity)
+        owner, session = ctx.owner, ctx.session
+        if identity:
+            ctx = self.permissions.context(ctx)
+            ctx = replace(ctx, memory_profile=settings.context_memory(ctx))
         if self.active_context is not None and not self.active_context(ctx):
             return
+        rest = text[len(prefix):].lstrip(" \uFF0C,\uFF1A:\uFF01!\u3001\t\n") if prefix else settings.strip_wake_prefix(text)
+        if not group or prefix or mentioned_command or not settings.group_command_require_wake:
+            reply = await link_reply(self.dm, ctx, rest)
+            if reply is not None:
+                await self.identity_notice(session, reply)
+                return
+        if re.match(r"(?i)^/link\b", rest):
+            return
+        if first and not owner and settings.dm_access.welcome_message:
+            await self.reply(session, settings.dm_access.welcome_message)
         if observer := getattr(self.hooks, "watch_message", None):
-            await observer(MessageEvent(session, text, message.sender_id, platform="feishu", adapter=cfg.id,
-                                        group_id=message.chat_id if group else "", message_id=message.message_id))
+            await observer(MessageEvent(
+                session, text, message.sender_id, platform="feishu", adapter=cfg.id,
+                group_id=message.chat_id if group else "", message_id=message.message_id,
+                is_owner=owner, user_id=ctx.user_id, user_tier=ctx.user_tier, channel_ref=channel,
+                user_grants=ctx.user_grants.copy(), user_autonomy=ctx.user_autonomy.copy(),
+                user_name=ctx.user_name, verified_owner=ctx.verified_owner,
+            ))
         forward = ""
         if message.message_type == "merge_forward":
             if not group and self.settings.value.private_require_keyword:
@@ -260,8 +285,8 @@ class Feishu:
                 await self.transport.read_forward(message.message_id)
                 if self.transport else t("markers.forward", id=message.message_id)
             )
-        if not group and message.message_type in {"image", "file"} and self.transport and self.dm is not None:
-            if settings.private_require_keyword:
+        if (not group or ctx.collaborative) and message.message_type in {"image", "file"} and self.transport and self.dm is not None:
+            if not group and settings.private_require_keyword:
                 return
             from shiritaibot.llm.media import MAX_DOWNLOAD_BYTES, cache_image, sniff
 
@@ -333,6 +358,8 @@ class Feishu:
             group_id=message.chat_id if group else "",
             message_id=message.message_id,
             is_owner=owner, user_id=ctx.user_id, user_tier=ctx.user_tier, channel_ref=channel,
+            user_grants=ctx.user_grants.copy(), user_autonomy=ctx.user_autonomy.copy(),
+            user_name=ctx.user_name, verified_owner=ctx.verified_owner,
             segments=feishu_segments(message.message_type, text, message.attachment_key,
                                      message.attachment_name, message.message_id),
             raw=message.raw,
@@ -426,7 +453,7 @@ class Feishu:
             body = {}
         if not isinstance(body, dict):
             body = {}
-        text = body.get("text") if kind == "text" and isinstance(body.get("text"), str) else ""
+        text = body["text"] if kind == "text" and isinstance(body.get("text"), str) else ""
         key = body.get("image_key" if kind == "image" else "file_key")
         name = body.get("file_name")
         return feishu_segments(

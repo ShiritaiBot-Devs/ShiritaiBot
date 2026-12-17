@@ -3,7 +3,11 @@ import type {
   AccessDirectory,
   AccessDraft,
   DirectUser,
+  UserCapability,
+  GrantRole,
   DirectUserTier,
+  UserPointer,
+  UserPreferences,
   SessionLocale,
   CommandInfo,
   ConfigSaveResult,
@@ -224,9 +228,18 @@ export interface ApiClient {
   proactiveTrace(session: string, seq: number): Promise<ProactiveTrace[]>;
   taskPlan(session: string): Promise<PlanStep[]>;
   directUsers(): Promise<DirectUser[]>;
+  roleCapabilities(role: GrantRole): Promise<{ tools: UserCapability[] }>;
+  userCapabilities(id: string): Promise<{ tools: UserCapability[] }>;
   accessDirectory(draft?: AccessDraft): Promise<AccessDirectory>;
   removeAccessPolicy(session: string): Promise<unknown>;
-  updateDirectUser(id: string, tier: DirectUserTier): Promise<unknown>;
+  updateDirectUser(
+    id: string,
+    patch: Partial<UserPreferences & { tier: DirectUserTier }>,
+  ): Promise<unknown>;
+  groupPointers(session: string): Promise<UserPointer[]>;
+  userLinkCode(id: string): Promise<{ code: string; expires_at: number }>;
+  mergeUsers(target: string, source: string): Promise<unknown>;
+  unlinkPointer(pointer: UserPointer): Promise<unknown>;
   webChats(): Promise<WebChat[]>;
   onebotGroups(): Promise<OneBotGroup[]>;
   qqOfficialChats(adapter: string): Promise<QQOfficialChat[]>;
@@ -554,14 +567,39 @@ export function createClient(getToken: () => string): ApiClient {
       requestBlob("/help-images/" + encodeURIComponent(id)),
     chatMedia: (id) => requestBlob("/chat-media/" + encodeURIComponent(id)),
     directUsers: () => request<DirectUser[]>("/users"),
+    roleCapabilities: (role) =>
+      request<{ tools: UserCapability[] }>("/roles/" + role + "/capabilities"),
+    userCapabilities: (id) =>
+      request<{ tools: UserCapability[] }>(
+        "/users/" + encodeURIComponent(id) + "/capabilities",
+      ),
     accessDirectory: (draft) =>
       draft
         ? request<AccessDirectory>("/access/preview", "POST", draft)
         : request<AccessDirectory>("/access"),
     removeAccessPolicy: (session) =>
       request("/access/policy?" + new URLSearchParams({ session }), "DELETE"),
-    updateDirectUser: (id, tier) =>
-      request("/users/" + encodeURIComponent(id), "PUT", { tier }),
+    updateDirectUser: (id, patch) =>
+      request("/users/" + encodeURIComponent(id), "PUT", patch),
+    groupPointers: (session) =>
+      request<UserPointer[]>(
+        "/identity/group?" + new URLSearchParams({ session }),
+      ),
+    userLinkCode: (id) =>
+      request<{ code: string; expires_at: number }>(
+        "/users/" + encodeURIComponent(id) + "/link-code",
+        "POST",
+      ),
+    mergeUsers: (target, source_uid) =>
+      request("/users/" + encodeURIComponent(target) + "/merge", "POST", {
+        source_uid,
+      }),
+    unlinkPointer: ({ user_id, binding, scope, actor_id }) =>
+      request("/users/" + encodeURIComponent(user_id) + "/unlink", "POST", {
+        binding,
+        scope,
+        actor_id,
+      }),
     webChats: () => request<WebChat[]>("/web-chats"),
     onebotGroups: () => request<OneBotGroup[]>("/onebot/groups"),
     qqOfficialChats: (adapter) =>

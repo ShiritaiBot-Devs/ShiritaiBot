@@ -1,12 +1,23 @@
+.identity-dialog {
+  display: grid;
+  gap: 14px;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+}
+.identity-dialog p {
+  margin: 0;
+}
+.identity-code {
+  user-select: all;
+  text-align: center;
+  font-size: 24px;
+}
 .dm-user-settings .settings-choice {
   max-width: 100%;
   overflow-wrap: anywhere;
   white-space: normal;
-}
-
-.dm-tier-picker {
-  padding-block: 12px;
-  border-bottom: 1px solid var(--border);
 }
 
 .dm-tier-limits {

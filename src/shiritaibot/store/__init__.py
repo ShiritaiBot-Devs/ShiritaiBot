@@ -14,6 +14,7 @@ from shiritaibot.core import EventBus, PublicError, canonical, now, session_dir,
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import LOCALES, Locale, Text, normalize, t
 from shiritaibot.store.dm import DirectChats
+from shiritaibot.store.identity import backfill_endpoints
 
 # Call sites log a readable line themselves; this keeps the raw activity kind for debugging.
 log = get_logger("chats.log.source")
@@ -147,6 +148,19 @@ class Store:
         # Every migration is idempotent (IF NOT EXISTS) and runs in file order.
         for path in sorted((Path(__file__).parent / "migrations").glob("*.sql")):
             await self.db.executescript(await asyncio.to_thread(path.read_text, encoding="utf-8"))
+        # SQLite lacks ADD COLUMN IF NOT EXISTS. Older databases must stay
+        # readable even if an upgrade was interrupted between two additions.
+        for table, additions in {
+            "users": {"preferred_channel": "TEXT NOT NULL DEFAULT ''", "grants": "TEXT NOT NULL DEFAULT '{}'",
+                      "autonomy": "TEXT NOT NULL DEFAULT '{}'"},
+            "user_identities": {"reachable": "INTEGER NOT NULL DEFAULT 1"},
+            "identity_link_requests": {"receipt": "TEXT NOT NULL DEFAULT ''"},
+        }.items():
+            existing = {row["name"] for row in await self.db.execute_fetchall(f"PRAGMA table_info({table})")}
+            for column, definition in additions.items():
+                if column not in existing:
+                    await self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        await backfill_endpoints(self.db)
         await self.db.commit()
         await self.dm.load_labels()
         if not recover:
@@ -222,6 +236,9 @@ class Store:
 
     async def page(self, kind: str, page: int, page_size: int, approval_filter: str = "") -> dict:
         where = "kind=?"
+        if kind == "approval":
+            # Pending self-reviews must never appear as actions in the owner's inbox.
+            where += " AND NOT (json_extract(data,'$.status')='pending' AND COALESCE(json_extract(data,'$.boundary'),'')='workspace')"
         if kind == "approval" and approval_filter == "pending":
             where += " AND json_extract(data,'$.status')='pending' AND COALESCE(json_extract(data,'$.reviewer'),'')!='model'"
         elif kind == "approval" and approval_filter == "history":

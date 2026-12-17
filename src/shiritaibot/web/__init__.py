@@ -10,6 +10,7 @@ import secrets
 import shutil
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
@@ -34,9 +35,11 @@ from shiritaibot.config import (
     BUILTIN_MEMORY_PROFILES,
     MAIN_SESSION,
     ConfigRevisionConflict,
+    EditableRole,
     ModelConfig,
     ProviderConfig,
     Settings,
+    ToolPolicy,
     is_feishu_session,
     is_qq_official_session,
     shell_command_for,
@@ -49,6 +52,7 @@ from shiritaibot.core import (
     PublicError,
     canonical,
     logs,
+    now,
     session_dir,
     uid,
 )
@@ -87,7 +91,20 @@ from shiritaibot.web.proactive import add_trace_summaries, event_trace, notifica
 
 
 class UserTierInput(Model):
-    tier: Literal["trusted", "standard", "guest", "blocked"]
+    tier: Literal["admin", "maintainer", "trusted", "member", "standard", "guest", "blocked"] | None = None
+    grants: dict[str, bool] | None = Field(default=None, max_length=1000)
+    autonomy: ToolPolicy | None = None
+    preferred_channel: str | None = Field(default=None, max_length=512)
+
+
+class UserMergeInput(Model):
+    source_uid: str = Field(min_length=1, max_length=64)
+
+
+class UserPointerInput(Model):
+    binding: str = Field(min_length=1, max_length=200)
+    scope: str = Field(min_length=1, max_length=200)
+    actor_id: str = Field(min_length=1, max_length=256)
 
 
 class SecretInput(Model):
@@ -637,8 +654,7 @@ def create_app(
         if thread:
             ctx = await runtime.permissions.stored_target_context(session)
             active = thread["bound_user"] == thread["user_id"] and settings.adapter_context_valid(ctx)
-            ctx = Context(session, ctx.actor, owner=ctx.owner, memory_profile=memory_profile,
-                          channel_ref=channel, user_id=ctx.user_id, user_tier=ctx.user_tier)
+            ctx = replace(ctx, memory_profile=settings.context_memory(ctx))
         else:
             if feishu or official:
                 adapter = settings.active_feishu_session(channel) if feishu else settings.active_qq_official_session(channel)
@@ -766,7 +782,7 @@ def create_app(
         thread = await runtime.store.dm.session(session) if session.startswith(("private:", "sess:")) else {}
         if not thread:
             return settings.session_memory(session)
-        ctx = await runtime.permissions.stored_target_context(session)
+        ctx = runtime.permissions.context(await runtime.permissions.stored_target_context(session))
         return settings.context_memory(ctx)
 
     @api.get("/api/history", dependencies=protected)
@@ -821,6 +837,7 @@ def create_app(
     @api.get("/api/users", dependencies=protected)
     async def users():
         rows = await runtime.store.dm.list_users()
+        pointers = await runtime.store.query("SELECT * FROM user_pointers ORDER BY last_seen DESC, binding, scope")
         identities = await runtime.store.query("SELECT * FROM user_identities ORDER BY adapter_id, platform_user_id")
         sessions = await runtime.store.query(
             "SELECT s.*, s.id=i.active_session AS active FROM chat_sessions s JOIN user_identities i USING(channel_ref) "
@@ -839,7 +856,8 @@ def create_app(
         by_user = {row["user_id"]: row for row in usage}
         for row in rows:
             user = row["id"]
-            row["identities"] = [item for item in identities if item["user_id"] == user]
+            row["identities"] = [dict(item, reachable=bool(item["reachable"])) for item in identities if item["user_id"] == user]
+            row["pointers"] = [item for item in pointers if item["user_id"] == user]
             row["sessions"] = [item for item in sessions if item["user_id"] == user]
             row["tokens_today"] = by_user.get(user, {}).get("tokens_today", 0)
             row["tokens_month"] = by_user.get(user, {}).get("tokens_month", 0)
@@ -851,12 +869,97 @@ def create_app(
             row["quota"] = report
         return rows
 
+    def capabilities(tier: str, grants: dict[str, bool], user_id: str = "preview"):
+        # Compare only the binary grant. No real channel, approval policy or
+        # tool availability checks participate in this hypothetical preview.
+        ctx = Context(
+            "private:preview:" + user_id, user_id, owner=user_id == "owner", user_id=user_id,
+            user_tier=tier, user_grants=grants, memory_profile=f"user:{user_id}",
+            role_grants=runtime.config.value.grants_for_role(tier),
+        )
+        isolated = ctx.access
+        team = replace(ctx, collaborative=True, memory_profile=runtime.config.value.team_memory).access
+        catalog: dict[str, tuple[str, str | Text]] = {
+            "shell": ("shell", "tools.shell.description"),
+            "subagent": ("subagent", "tools.subagent_spawn.description"),
+            "job": ("routine", "routine.kinds.job"),
+            "team_send": ("team", "tools.team.description"),
+            "memory_forget": ("memory", "memory.tools.forget"),
+            "memory_resolve": ("memory", "memory.tools.resolve"),
+        }
+        for tool in runtime.registry.tools.values():
+            catalog[tool.name] = (tool.category, tool.description)
+        rows = []
+        for name, (category, description) in sorted(catalog.items()):
+            targets = [(name, team if name == "team_send" else isolated)]
+            if name == "memory_forget":
+                targets = [(f"{name}:personal", isolated), (f"{name}:team", team)]
+            for key, access in targets:
+                rule = access.grant_rule(name, category)
+                rows.append({
+                    "name": key, "category": category, "description": t(description),
+                    "granted": access.granted(name, category),
+                    "builtin": access.builtin_granted(name, category),
+                    "source": rule[1] if rule else None,
+                    "scope": rule[0] if rule else None,
+                })
+        return {"tools": rows}
+
+    @api.get("/api/roles/{role}/capabilities", dependencies=protected)
+    async def role_capabilities(role: EditableRole):
+        return capabilities(role, {})
+
+    @api.get("/api/users/{user_id}/capabilities", dependencies=protected)
+    async def user_capabilities(user_id: str):
+        rows = await runtime.store.query("SELECT tier,grants FROM users WHERE id=?", (user_id,))
+        if not rows:
+            raise HTTPException(404, t("commands.dm.missing"))
+        return capabilities(rows[0]["tier"], json.loads(rows[0]["grants"]), user_id)
+
     @api.put("/api/users/{user_id}", dependencies=protected)
     async def update_user(user_id: str, body: UserTierInput):
-        if not await runtime.store.dm.set_tier(user_id, body.tier):
-            raise HTTPException(404, t("commands.dm.missing"))
+        changes = body.model_dump(exclude_none=True, exclude_unset=True)
+        if not changes or (user_id == "owner" and body.tier is not None) or (body.autonomy and body.autonomy.full_access):
+            raise HTTPException(400, t("identity.invalidSettings"))
+        async with runtime.store.dm.transaction() as db:
+            if body.preferred_channel and not await db.execute_fetchall(
+                "SELECT 1 FROM user_identities WHERE user_id=? AND channel_ref=?", (user_id, body.preferred_channel)
+            ):
+                raise HTTPException(400, t("identity.invalidSettings"))
+            assignments = ", ".join(f"{key}=?" for key in changes)
+            args = [canonical(value) if isinstance(value, dict) else value for value in changes.values()]
+            updated = await db.execute(f"UPDATE users SET {assignments},updated=? WHERE id=?",
+                                       (*args, int(now().timestamp()), user_id))
+            if not updated.rowcount:
+                raise HTTPException(404, t("commands.dm.missing"))
         await runtime.runtime.cancel_user_turns(user_id)
-        return {"tier": body.tier}
+        return changes
+
+    @api.post("/api/users/{user_id}/link-code", dependencies=protected)
+    async def link_code(user_id: str, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        return await runtime.store.dm.link_code(user_id, "web:owner")
+
+    @api.post("/api/users/{user_id}/merge", dependencies=protected)
+    async def merge_users(user_id: str, body: UserMergeInput):
+        await runtime.store.dm.merge_users(user_id, body.source_uid)
+        await runtime.runtime.cancel_user_turns(body.source_uid)
+        return {"user_id": user_id}
+
+    @api.post("/api/users/{user_id}/unlink", dependencies=protected)
+    async def unlink_pointer(user_id: str, body: UserPointerInput):
+        await runtime.store.dm.unlink(user_id, (body.binding, body.scope, body.actor_id),
+                                      runtime.config.value.dm_access.default_tier)
+        await runtime.runtime.cancel_user_turns(user_id)
+        return {"user_id": user_id}
+
+    @api.get("/api/identity/group", dependencies=protected)
+    async def recent_members(session: str = Query(pattern="^group:", max_length=512)):
+        return await runtime.store.query(
+            "SELECT p.binding,p.scope,p.actor_id,p.nickname,p.source,p.user_id,a.last_seen "
+            "FROM identity_group_activity a JOIN user_pointers p USING(binding,scope,actor_id) "
+            "WHERE a.session=? ORDER BY a.last_seen DESC,p.actor_id LIMIT 100", (session,),
+        )
 
     @api.get("/api/web-chats", dependencies=protected)
     async def web_chats():
@@ -918,6 +1021,8 @@ def create_app(
 
     @api.put("/api/web-chats/{session}/workspace", dependencies=protected)
     async def set_workspace(session: WebChatId, body: WebWorkspaceInput):
+        if runtime.config.value.collaborative(Context(session, "owner", owner=True)):
+            raise HTTPException(409, t("web.workspaceUnavailable"))
         value = body.path.strip()
         path = Path(value)
         if value:
@@ -1104,7 +1209,8 @@ def create_app(
             receipt = await runtime.store.put(
                 "web_receipt", receipt_id, {"client_id": key, "status": "waiting", "payload": payload}, session,
             )
-            web_log.log(logs.brief(body.text, 200), "" if session == "web:owner" else session, "web.log.owner")
+            shown = "/link" if re.match(r"(?i)^\s*/link\b", body.text) else logs.brief(body.text, 200)
+            web_log.log(shown, "" if session == "web:owner" else session, "web.log.owner")
             if body.enqueue_only:
                 runtime.bus.emit({"kind": "chat_queue", "session": session})
                 runtime.runtime.web_queue_wake.set()
@@ -1148,7 +1254,7 @@ def create_app(
     # Read-only: the Agent maintains memory through tools (DESIGN.md §1.1).
     @api.get("/api/memory/profiles", dependencies=protected)
     async def memory_profiles():
-        return [
+        rows = [
             {
                 "id": profile_id,
                 **profile.model_dump(),
@@ -1162,9 +1268,17 @@ def create_app(
             for profile_id in runtime.memories
             if (profile := runtime.config.value.memory.profile(profile_id)) is not None
         ]
+        settings = runtime.config.value
+        if settings.team_memory in runtime.memories:
+            key = settings.collaboration.unified_memory_profile
+            profile = settings.memory.profile(key)
+            name = t(f"config.memoryProfiles.{key}") if key in BUILTIN_MEMORY_PROFILES else profile.name if profile else key
+            rows.append({"id": settings.team_memory, "name": t("config.memoryProfiles.team", name=name), "audience": "shared"})
+        return rows
 
     def configured_memory(profile: str):
-        if runtime.config.value.memory.profile(profile) is None or profile not in runtime.memories:
+        settings = runtime.config.value
+        if profile not in runtime.memories or (settings.memory.profile(profile) is None and profile != settings.team_memory):
             raise HTTPException(404, t("web.memoryProfileMissing"))
         return runtime.memory_for(profile)
 
@@ -1267,13 +1381,18 @@ def create_app(
 
     @api.get("/api/knowledge/libraries", dependencies=protected)
     async def knowledge_libraries():
-        return [
+        rows = [
             {"id": "default", "name": t("web.defaultLibrary")},
             *(
                 {"id": library, "name": config.name}
                 for library, config in runtime.config.value.knowledge.libraries.items()
             ),
         ]
+        settings = runtime.config.value
+        if settings.team_library in runtime.knowledge_bases:
+            name = next(row["name"] for row in rows if row["id"] == settings.collaboration.unified_knowledge_library)
+            rows.append({"id": settings.team_library, "name": t("config.memoryProfiles.team", name=name)})
+        return rows
 
     @api.post("/api/knowledge", dependencies=protected)
     async def knowledge_upload(

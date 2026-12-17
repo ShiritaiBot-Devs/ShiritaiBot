@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Literal
 
 from shiritaibot.access import AccessControl, DmAccessConfig
@@ -72,7 +73,7 @@ async def access_directory(runtime: Application, preview: AccessPreview | None =
                     names.setdefault(adapter.session(group, group=True), "")
 
     identities = await runtime.store.query(
-        "SELECT i.channel_ref, i.user_id, i.active_session, i.nickname_cache, u.tier "
+        "SELECT i.channel_ref, i.user_id, i.active_session, i.nickname_cache, u.tier, u.grants, u.autonomy, u.display_name "
         "FROM user_identities i JOIN users u ON u.id=i.user_id"
     )
     users = {row["channel_ref"]: row for row in identities}
@@ -103,8 +104,8 @@ async def access_directory(runtime: Application, preview: AccessPreview | None =
             continue
         owner = not group and actor == adapter.owner_id
         identity = users.get(channel, {})
-        if identity and (identity["user_id"] == "owner") != owner:
-            identity = {}
+        if identity:
+            owner = identity["user_id"] == "owner"
         tier = "" if group else identity.get("tier", "owner" if owner else settings.dm_access.default_tier)
         friend = channel in friends
         if not adapter.enabled:
@@ -118,7 +119,9 @@ async def access_directory(runtime: Application, preview: AccessPreview | None =
             allowed, reason = settings.access.dm_admission(adapter, actor, settings.dm_access, friend=friend)
         ctx = Context(
             identity.get("active_session", channel), actor, owner=owner, group=group, channel_ref=channel,
-            user_id=identity.get("user_id", ""), user_tier=tier,
+            user_id=identity.get("user_id", ""), user_tier=tier, verified_owner=owner and bool(identity),
+            user_grants=json.loads(identity.get("grants","{}")), user_autonomy=json.loads(identity.get("autonomy","{}")),
+            user_name=identity.get("display_name",""),
         )
         policy, source = runtime.permissions.resolve_session_policy(ctx)
         rows.append({

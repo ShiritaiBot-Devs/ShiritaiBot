@@ -468,11 +468,14 @@ class AgentRuntime:
         # Append between turns, never between an assistant tool call and its result.
         async with self.context_locks.setdefault(session, asyncio.Lock()):
             await send(session, text)
+            target = self.registry.permissions.context(
+                await self.registry.permissions.stored_target_context(session)
+            )
             await self.store.append(
                 session,
                 "handoff",
                 handoff_message(text, proactive_ids),
-                memory_profile=self.config.value.session_memory(session),
+                memory_profile=self.config.value.context_memory(target),
             )
 
     async def submit(self, ctx: Context, text: str) -> str:
@@ -488,7 +491,7 @@ class AgentRuntime:
         if not ctx.background:
             ctx = replace(ctx, memory_profile=self.config.value.context_memory(ctx))
         ctx = self.registry.permissions.context(ctx)
-        if ctx.personal_memory and self.ensure_user_memory:
+        if (ctx.personal_memory or ctx.collaborative) and self.ensure_user_memory:
             await self.ensure_user_memory(ctx)
         if not ctx.interject and not ctx.routine_event:
             # Observation and scheduled runs leave the active session registration alone.
@@ -511,7 +514,8 @@ class AgentRuntime:
             if not self.config.value.adapter_context_valid(ctx):
                 return "ignored"
         if not ctx.routine_event and text.strip().startswith("/"):
-            loop_logger(ctx, self.store).log(Text("agent.log.command", value=prompt_text("ROLE_OWNER") if ctx.owner else ctx.actor, brief=brief(text, 80)))
+            shown = "/link" if text.strip().split(maxsplit=1)[0].lower() == "/link" else brief(text, 80)
+            loop_logger(ctx, self.store).log(Text("agent.log.command", value=prompt_text("ROLE_OWNER") if ctx.owner else ctx.actor, brief=shown))
             locale, _ = await self.session_locale(ctx.session)
             with record_usage_for(ctx.session, ctx.user_id), use_locale(locale):
                 return await command(self, ctx, text)
@@ -557,7 +561,11 @@ class AgentRuntime:
 
     async def cancel_user_turns(self, user_id: str) -> None:
         rows = await self.store.query("SELECT id FROM chat_sessions WHERE user_id=?", (user_id,))
-        tasks = [actor.task for row in rows if (actor := self.actors.get(row["id"]))]
+        sessions = {row["id"] for row in rows}
+        tasks = [
+            actor.task for key, actor in self.actors.items()
+            if key in sessions or (actor.context and actor.context.user_id == user_id)
+        ]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -566,7 +574,11 @@ class AgentRuntime:
         cfg = self.config.value
         for session, actor in list(self.actors.items()):
             ctx = actor.context
-            if (ctx is not None and not cfg.adapter_context_valid(ctx)) or (
+            if (ctx is not None and (
+                not cfg.adapter_context_valid(ctx)
+                or cfg.context_memory(ctx) != previous.context_memory(ctx)
+                or (ctx.collaborative and cfg.team_library != previous.team_library)
+            )) or (
                 not session.startswith(("background:", PREPARE_SESSION))
                 and (
                     cfg.session_memory(session) != previous.session_memory(session)
@@ -616,7 +628,8 @@ class AgentRuntime:
                 shown={int(seq) for seq, turn in shown.items() if turn in visible},
                 cutoff=cutoff,
                 verdicts=verdicts,
-                user_id="" if ctx.owner else ctx.user_id,
+                user_id="" if ctx.owner or ctx.collaborative else ctx.user_id,
+                settings=cfg,
             )
         except Exception as exc:  # A missing hint must never cost the turn.
             loop_logger(ctx, self.store).warning(Text("agent.log.historyHintFailed", name=describe_error(exc)))
@@ -706,10 +719,12 @@ class AgentRuntime:
             locale, _ = await self.session_locale(ctx.session)
             try:
                 workspace = None
-                if ctx.session.startswith("web:"):
+                if ctx.collaborative:
+                    workspace = ctx.files(self.store.home).workspace
+                elif ctx.session.startswith("web:"):
                     row = await self.store.get("web_workspace", ctx.session)
                     workspace = Path(row["path"]) if row else None
-                elif ctx.user_id and ctx.channel_ref:
+                elif ctx.user_id and ctx.channel_ref and not ctx.group:
                     workspace = self.store.dm.workspace(ctx)
                 with record_usage_for(ctx.session, ctx.user_id), use_locale(locale):
                     workspace_token = delegated_workspace.set((ctx.session, workspace)) if workspace else None
@@ -770,10 +785,9 @@ class AgentRuntime:
     async def _turn(self, actor: SessionActor | None, ctx: Context, text: str, *, attempt=None) -> str | None:
         turn_started = now()
         settings = self.config.value
-        if ctx.user_id and ctx.channel_ref:
-            identity = await self.store.dm.for_channel(ctx.channel)
-            if identity.get("user_id") != ctx.user_id or identity.get("tier") != ctx.user_tier:
-                return
+        # Resolve the collaboration boundary below, before the turn starts.
+        if ctx.user_id and ctx.channel_ref and not await self.store.dm.identity_valid(ctx):
+            return
         if not settings.adapter_context_valid(ctx) or (
             not ctx.background and ctx.memory_profile != settings.context_memory(ctx)
         ):
@@ -781,6 +795,8 @@ class AgentRuntime:
         ctx = replace(
             self.registry.permissions.context(ctx), turn=ctx.turn if actor is None else uid()
         )
+        if ctx.collaborative and self.memory_for and not ctx.interject:
+            await self.memory_for(ctx.memory_profile).anchor_user(ctx)
         if isinstance(actor, SessionActor):
             # Publish the new turn before it can append history. A manual summary
             # holding this lock can safely exclude the entire in-flight turn.
@@ -791,8 +807,21 @@ class AgentRuntime:
         outstanding: dict[str, None] = {}
 
         async def archive_message(message, **kwargs):
+            archived = message
+            if message.get("_group_context"):
+                # Passive image references belong to the live group input. Replaying
+                # them in subsequent turns or a teammate's history reattaches media.
+                from shiritaibot.core.text import IMAGE_REF
+
+                compact = message["_group_context"]
+                rendered = group_block.rendered
+                archived = {
+                    **message,
+                    "_group_context": IMAGE_REF.sub(t("markers.image"), compact),
+                    "content": IMAGE_REF.sub(t("markers.image"), rendered) + message["content"][len(rendered):],
+                }
             seq = await self.store.append(
-                execution_session, ctx.turn, message, memory_profile=ctx.memory_profile, **kwargs
+                execution_session, ctx.turn, archived, memory_profile=ctx.memory_profile, **kwargs
             )
             if isinstance(seq, int):
                 message["_seq"] = seq
@@ -824,7 +853,8 @@ class AgentRuntime:
             selected_persona.get("persona", "") if selected_persona else "",
             owner=ctx.owner,
             guest=not ctx.owner and not ctx.group and not ctx.background,
-            guest_name=ctx.actor_name,
+            guest_name=ctx.user_name or ctx.actor_name,
+            teammate=(ctx.user_id or ctx.actor) if ctx.collaborative and not ctx.owner else "",
             locale=locale,
             forced=forced,
         )
@@ -886,14 +916,16 @@ class AgentRuntime:
             "summary_eligible": ctx.summary_eligible and not ctx.routine_event,
             "memory_profile": ctx.memory_profile,
             "memory_scope": owner_memory_scope(ctx.memory_profile)
-            if (ctx.owner and ctx.mode == "agent" or ctx.personal_memory) and not ctx.group
+            if ctx.collaborative or ((ctx.owner and ctx.mode == "agent" or ctx.personal_memory) and not ctx.group)
             else f"shared:{ctx.memory_profile}"
             if cfg.shared_memory(ctx.memory_profile)
             else ctx.session,
             "loop": "proactive" if proactive or ctx.background else "main",
             "route": route,
             "assistant_name": cfg.assistant_name,
-            "owner_name": cfg.owner_name if ctx.owner else ctx.actor_name or ctx.actor,
+            "owner_name": cfg.owner_name if ctx.owner else ctx.user_name or name or ctx.actor_name or ctx.actor,
+            "owner": ctx.owner,
+            "collaborative": ctx.collaborative,
         }
         await self.store.put("turn", ctx.turn, body, execution_session)
         hooks = self.hooks
@@ -1029,7 +1061,10 @@ class AgentRuntime:
         try:
             async with asyncio.timeout_at(execution.deadline):
                 zone = ZoneInfo(cfg.proactive.timezone)
-                private_memory = (ctx.owner and ctx.mode == "agent" or ctx.personal_memory) and not ctx.group
+                personal = (ctx.owner and ctx.mode == "agent" or ctx.personal_memory) and not ctx.group
+                private_memory = personal or (ctx.collaborative and not ctx.interject)
+                if ctx.collaborative and not ctx.access.granted("memory_search", "memory"):
+                    private_memory = False
                 recent = []
                 if private_memory and self.short_term:
                     recent = await self.short_term.recent(
@@ -1067,6 +1102,7 @@ class AgentRuntime:
                 delivery = MemoryDelivery() if dialogue and recall else None
                 history_hint = (
                     foreground and private_memory and cfg.context.history_hint
+                    and (not ctx.collaborative or ctx.access.granted("history_query", "core"))
                     and self.history_index is not None and not ctx.interject
                     and not (attempt and attempt.synthetic)
                 )

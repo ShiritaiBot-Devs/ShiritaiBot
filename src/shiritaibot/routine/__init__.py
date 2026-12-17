@@ -28,6 +28,7 @@ class RoutineItem(Model):
     end: AwareDatetime | None = None
     cron: str = ""
     timezone: str = "Asia/Shanghai"
+    target: str = Field(default="", max_length=256, description="Team reminder recipient: user ID or group session")
 
     @model_validator(mode="after")
     def valid(self):
@@ -62,6 +63,7 @@ class RoutineManager:
     def __init__(self, store, emit, *, config=None):
         self.store, self.emit = store, emit
         self.config = config
+        self.team = None
         self.lock = asyncio.Lock()
         self.wake = asyncio.Event()
         self.pruned = 0.0
@@ -73,6 +75,7 @@ class RoutineManager:
 
     async def create(
         self, item: RoutineItem, *, session: str, actor: str = "", user_id: str = "", max_items: int = 0,
+        origin: str = "",
     ) -> dict:
         key = uid()
         next_fire = schedule(item)
@@ -81,12 +84,17 @@ class RoutineManager:
             "status": "scheduled" if next_fire else "open",
             "next_fire": next_fire,
         }
+        if session == "team":
+            body.update(creator_id=user_id, origin=origin, actor=actor)
+        elif item.target:
+            raise PublicError("tools.team.unavailable")
         if actor and session.startswith("group:"):
             body["actor"] = actor
         async with self.lock:
             if user_id and max_items:
                 items = await self.store.dm.user_routines(user_id, ("open", "scheduled"))
-                if len(items) >= max_items:
+                team_items = await self.store.with_status("routine", ("open", "scheduled"), scope="team")
+                if len(items) + sum(r.get("creator_id") == user_id for r in team_items) >= max_items:
                     raise PublicError("commands.dm.routineLimit", limit=max_items)
             result = await self.store.put("routine", key, body, session)
         log.log(
@@ -217,7 +225,17 @@ class RoutineManager:
             changes = {"next_fire": next_fire}
         else:
             changes = {"status": "fired", "next_fire": None}
-        await self.emit(event, routine_session=row["scope"], routine_actor=row.get("actor", ""))
+        session = row["scope"]
+        if session == "team":
+            if self.team is None:
+                raise PublicError("tools.team.unavailable")
+            creator = await self.team.creator(row)
+            session = creator.session
+            if row["kind"] == "reminder":
+                event.payload["team_target"] = row.get("target") or session
+                event.payload["team_creator"] = row["creator_id"]
+            event.payload["team_routine"] = True
+        await self.emit(event, routine_session=session, routine_actor=row.get("actor", ""))
         await self.store.put("routine", key, {**row, **changes}, row["scope"])
         log.log(
             Text(
