@@ -74,7 +74,12 @@ from shiritaibot.tools.builtin import register_builtin
 from shiritaibot.updater import Updater
 from shiritaibot.watch.web import register_watch_routes
 from shiritaibot.web.access import AccessPreview, access_directory
-from shiritaibot.web.chat_files import upload_attachment, workspace_for, workspace_suggestions
+from shiritaibot.web.chat_files import (
+    attachment_thumbnail,
+    upload_attachment,
+    workspace_for,
+    workspace_suggestions,
+)
 from shiritaibot.web.exchange_rates import ExchangeRates
 from shiritaibot.web.feishu_qr import FeishuQrApply, FeishuQrRegistration, FeishuQrStart
 from shiritaibot.web.inbox import WebInbox
@@ -953,6 +958,21 @@ def create_app(
         workspace = await workspace_for(runtime.store, runtime.home, session)
         document = await upload_attachment(request, workspace, name, runtime.config.value.limits.web_attachment_mb)
         return await runtime.store.put("web_attachment", document["id"], document, session)
+
+    thumbnail_slots = asyncio.Semaphore(2)
+
+    @api.get("/api/web-chats/{session}/attachments/{key}/thumbnail", dependencies=protected)
+    async def chat_attachment_thumbnail(session: WebChatId, key: str):
+        if not re.fullmatch(r"[0-9a-f]{32}", key):
+            raise HTTPException(404)
+        row = await runtime.store.get("web_attachment", key)
+        if not row or row.get("scope") != session or row.get("id") != key:
+            raise HTTPException(404)
+        async with thumbnail_slots:
+            png = await asyncio.to_thread(attachment_thumbnail, row)
+        if png is None:
+            raise HTTPException(404)
+        return Response(png, media_type="image/png")
 
     @api.get("/api/web-chats/{session}/context", dependencies=protected)
     async def web_chat_context(session: WebChatId):

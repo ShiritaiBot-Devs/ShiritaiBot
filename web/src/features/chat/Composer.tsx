@@ -10,12 +10,13 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { useId, useRef, type ReactNode } from "react";
+import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { PRESETS, SEND_MODES } from "../../lib/composer";
 import { IconButton } from "../../ui/workspace";
 import { ContextUsageDetails } from "../../components/ContextUsageDetails";
 import { useFullAccessConfirmation } from "../../components/FullAccessConfirmation";
+import { ChatAttachments } from "./ChatAttachments";
 import { ComposerMenu, ComposerOptions } from "./ComposerMenu";
 import { WorkspaceChip } from "./WorkspaceChip";
 import { useComposer, type ComposerProps } from "./useComposer";
@@ -78,20 +79,6 @@ export function ContextGauge({
   );
 }
 
-function DraftItems({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <ul className="thread-draft-items" aria-label={label}>
-      {children}
-    </ul>
-  );
-}
-
 export function Composer(props: ComposerProps) {
   const { t } = useTranslation("composer");
   const state = useComposer(props);
@@ -112,28 +99,20 @@ export function Composer(props: ComposerProps) {
         state.send();
       }}
     >
-      {(state.uploading || state.attachments.length > 0) && (
-        <DraftItems label={t("attachments")}>
-          {state.attachments.map((file) => (
-            <li key={file.id}>
-              <span>{file.name}</span>
-              <IconButton
-                label={t("removeQueued", { text: file.name })}
-                onClick={() =>
-                  state.setAttachments((files) =>
-                    files.filter((item) => item.id !== file.id),
-                  )
-                }
-              >
-                <X size={14} />
-              </IconButton>
-            </li>
-          ))}
-          {state.uploading && <li role="status">{t("uploading")}</li>}
-        </DraftItems>
-      )}
+      <ChatAttachments
+        client={props.client}
+        session={props.session}
+        files={state.attachments}
+        pending={state.pendingFiles}
+        onRemove={(id) => {
+          state.setAttachments((files) =>
+            files.filter((file) => file.id !== id),
+          );
+          state.inputRef.current?.focus();
+        }}
+      />
       {state.queue.items.length > 0 && (
-        <DraftItems label={t("queued")}>
+        <ul className="thread-draft-items" aria-label={t("queued")}>
           {state.queue.items.map((item) => {
             const summary = [
               item.text,
@@ -153,7 +132,7 @@ export function Composer(props: ComposerProps) {
               </li>
             );
           })}
-        </DraftItems>
+        </ul>
       )}
       {state.matches.length > 0 && (
         <div

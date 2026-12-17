@@ -1,11 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useId,
-  useState,
-  useEffect,
-  type ReactNode,
-} from "react";
+import { lazy, Suspense, useId, useState, type ReactNode } from "react";
 import { ChevronRight, Download, Layers } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -16,7 +9,9 @@ import { buildTimeline, type TimelineEntry } from "../../lib/timeline";
 import { formatDateTime, formatTime } from "../../lib/utils";
 import { LoadingBar } from "../../components/LoadingBar";
 import { Collapse } from "../../ui/Collapse";
+import { ChatAttachments } from "./ChatAttachments";
 import { ToolCallRow } from "./ToolCallRow";
+import { useImageUrl } from "./useImageUrl";
 import "./thread-messages.css";
 
 const MessageBody = lazy(() => import("./MessageBody"));
@@ -165,13 +160,7 @@ function HelpImage({
     staleTime: Infinity,
     retry: false,
   });
-  const [url, setUrl] = useState("");
-  useEffect(() => {
-    if (!image.data) return;
-    const next = URL.createObjectURL(image.data);
-    setUrl(next);
-    return () => URL.revokeObjectURL(next);
-  }, [image.data]);
+  const url = useImageUrl(image.data);
   return url ? (
     <img src={url} alt={text} loading="lazy" />
   ) : (
@@ -195,14 +184,8 @@ function PluginMedia({
     staleTime: Infinity,
     retry: false,
   });
-  const [url, setUrl] = useState("");
+  const url = useImageUrl(image.data);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (!image.data) return;
-    const next = URL.createObjectURL(image.data);
-    setUrl(next);
-    return () => URL.revokeObjectURL(next);
-  }, [image.data]);
   async function download() {
     try {
       const href = URL.createObjectURL(await client.chatMedia(media.id));
@@ -280,7 +263,9 @@ export function MessageTimeline({
     const trace = message._proactive_trace;
     const text =
       (entry.kind === "user"
-        ? (message._original_content ?? message.content?.split("\n<context")[0])
+        ? (message._display_content ??
+          message._original_content ??
+          message.content?.split("\n<context")[0])
         : message.content) ?? "";
     const elapsed =
       message._elapsed_seconds === undefined
@@ -299,6 +284,13 @@ export function MessageTimeline({
         className="thread-message"
         data-author={entry.kind}
       >
+        {entry.kind === "user" && message._attachments?.length ? (
+          <ChatAttachments
+            client={client}
+            session={session}
+            files={message._attachments}
+          />
+        ) : null}
         {trace && message._seq !== undefined ? (
           <TimelineFold
             label={
@@ -338,13 +330,13 @@ export function MessageTimeline({
             id={message._help_image}
             text={text}
           />
-        ) : (
+        ) : text ? (
           <Suspense
             fallback={<span className="whitespace-pre-wrap">{text}</span>}
           >
             <MessageBody client={client} text={text} />
           </Suspense>
-        )}
+        ) : null}
         {"sendFailed" in message && message.sendFailed === true && (
           <small role="status">{t("timeline.sendFailed")}</small>
         )}

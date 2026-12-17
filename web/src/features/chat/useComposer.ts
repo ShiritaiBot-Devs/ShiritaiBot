@@ -52,7 +52,8 @@ export function useComposer({
   const [attachments, setAttachments] = useState<ChatAttachment[]>(() =>
     queue.initial?.text === text.trim() ? queue.initial.attachments : [],
   );
-  const [uploading, setUploading] = useState(false);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const uploading = pendingFiles.length > 0;
   const [sendMode, setSendMode] = useState<SendMode>(readSendMode);
   const [model, setModel] = useState(() => readValue(modelKey(session)));
   const [draftPreset, setDraftPreset] = useState<Preset>();
@@ -178,7 +179,7 @@ export function useComposer({
 
   async function upload(files: File[]) {
     if (uploading || !files?.length) return;
-    setUploading(true);
+    setPendingFiles(files);
     try {
       await act(async () => {
         const limits = (config.data ?? (await client.config())).limits;
@@ -197,10 +198,11 @@ export function useComposer({
             );
           const item = await client.uploadChatAttachment(session, file);
           setAttachments((items) => [...items, item]);
+          setPendingFiles((items) => items.slice(1));
         }
       }, "");
     } finally {
-      setUploading(false);
+      setPendingFiles([]);
     }
   }
 
@@ -282,6 +284,7 @@ export function useComposer({
     edit,
     attachments,
     setAttachments,
+    pendingFiles,
     uploading,
     queue,
     inputRef,

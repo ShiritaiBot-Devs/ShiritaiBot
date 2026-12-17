@@ -3,14 +3,20 @@ from __future__ import annotations
 import asyncio
 import difflib
 import heapq
+import io
 import re
 import shutil
 from pathlib import Path, PureWindowsPath
 
 from fastapi import HTTPException, Request
 
+from shiritaibot.auth.guards import FileAccess
 from shiritaibot.core import session_dir, uid
 from shiritaibot.i18n import t
+
+THUMBNAIL_SUFFIXES = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp"}
+MAX_THUMBNAIL_BYTES = 20 * 1024 * 1024
+MAX_THUMBNAIL_PIXELS = 25_000_000
 
 
 def workspace_suggestions(path: Path) -> list[str]:
@@ -77,3 +83,35 @@ async def upload_attachment(request: Request, workspace: Path, name: str, limit_
             raise HTTPException(422, t("web.workspaceUnavailable")) from exc
         raise
     return {"id": key, "name": name, "size": size, "path": str(target), "workspace": str(workspace)}
+
+
+def attachment_thumbnail(row: dict) -> bytes | None:
+    """Read only the registered upload, even if the session has since changed workspaces."""
+    from PIL import Image, ImageOps
+
+    try:
+        path = Path(row["path"])
+        directory = Path(row["workspace"]) / ".shiritaibot-uploads" / row["id"]
+        if (
+            not path.is_absolute()
+            or path.parent != directory
+            or path.name != row["name"]
+            or path.suffix.lower() not in THUMBNAIL_SUFFIXES
+            or not 0 < row["size"] <= MAX_THUMBNAIL_BYTES
+        ):
+            return None
+        data = FileAccess().read_regular(path, row["size"])
+        if len(data) != row["size"]:
+            return None
+        with Image.open(io.BytesIO(data), formats=("PNG", "JPEG", "GIF", "WEBP", "BMP")) as image:
+            if image.width * image.height > MAX_THUMBNAIL_PIXELS:
+                return None
+            image.thumbnail((160, 160))
+            frame = ImageOps.exif_transpose(image).convert("RGBA")
+            frame.info.clear()
+            output = io.BytesIO()
+            frame.save(output, "PNG")
+            return output.getvalue()
+    except Exception:
+        # A missing upload or any decoder failure should fall back to the file tile.
+        return None

@@ -79,6 +79,8 @@ export function ThreadView({
     };
     const observer = new ResizeObserver(scroll);
     observer.observe(content);
+    // Wrapping attachments can shrink the viewport without changing the messages.
+    observer.observe(el);
     scroll();
     return () => observer.disconnect();
   }, []);

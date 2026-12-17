@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,7 @@ import aiosqlite
 from shiritaibot.config import RuntimeLimits
 from shiritaibot.core import EventBus, PublicError, canonical, now, session_dir, uid
 from shiritaibot.core.logs import get_logger
-from shiritaibot.i18n import Locale, Text, normalize, t
+from shiritaibot.i18n import LOCALES, Locale, Text, normalize, t
 from shiritaibot.store.dm import DirectChats
 
 # Call sites log a readable line themselves; this keeps the raw activity kind for debugging.
@@ -90,6 +91,37 @@ def web_input_text(payload: dict, *, locale: Locale | None = None) -> str:
         attachments = t("web.chatAttachedFiles", locale=locale) + "\n" + paths
         text = "\n\n".join(filter(None, (text.strip(), attachments)))
     return text
+
+
+_UPLOAD_LINE = re.compile(r'^- "\.shiritaibot-uploads/([a-f0-9]{32})/([^"\\/\x00-\x1f]+)"$', re.MULTILINE)
+
+
+def web_input_parts(text: str, *, merged: bool = False) -> tuple[str, list[dict[str, str]]]:
+    """Split the model-facing suffix for display only, including previously stored turns."""
+    if ".shiritaibot-uploads/" not in text:
+        return text, []
+    headings = {t("web.chatAttachedFiles", locale=locale) for locale in LOCALES}
+    lines = text.split("\n")
+    body: list[str] = []
+    files: list[dict[str, str]] = []
+    i = 0
+    while i < len(lines):
+        # Several steering messages may have been joined with a single newline.
+        if lines[i] in headings and (merged or not i or not lines[i - 1]):
+            end = i + 1
+            block = []
+            while end < len(lines) and (match := _UPLOAD_LINE.fullmatch(lines[end])):
+                block.append({"id": match[1], "name": match[2]})
+                end += 1
+            if block and (merged or end == len(lines)):
+                if body and not body[-1]:
+                    body.pop()
+                files.extend(block)
+                i = end
+                continue
+        body.append(lines[i])
+        i += 1
+    return "\n".join(body), files
 
 
 class Store:
@@ -405,6 +437,13 @@ class Store:
         messages, finished = [], set()
         for row in rows:
             message = {**json.loads(row["data"]), "_seq": row["seq"], "_turn_id": row["turn"]}
+            if session.startswith("web:") and message.get("role") == "user":
+                text = message.get("_original_content")
+                if text is None:
+                    text = (message.get("content") or "").split("\n<context", 1)[0]
+                body, files = web_input_parts(text, merged=len(message.get("_client_ids") or []) > 1)
+                if files:
+                    message.update(_display_content=body, _attachments=files)
             if row["diff"]:
                 message["_file_diffs"] = json.loads(row["diff"])["files"]
             if (
@@ -520,7 +559,7 @@ class Store:
             SELECT i.id, c.title, coalesce(c.pinned,0) AS pinned,
                 json_extract(w.data,'$.path') AS workspace,
                 (SELECT substr(coalesce(json_extract(data,'$._original_content'),
-                                        json_extract(data,'$.content')),1,120)
+                                        json_extract(data,'$.content')),1,320)
                  FROM messages WHERE session=i.id AND json_extract(data,'$.role')='user'
                  AND (COALESCE(json_extract(data,'$._command'),0)=0
                       OR NOT is_settings_command(json_extract(data,'$.content')))
@@ -531,7 +570,13 @@ class Store:
             ORDER BY i.id
         """)
         for row in rows:
-            opening = " ".join((row.pop("opening") or "").split("\n<context", 1)[0].split())
+            opening = (row.pop("opening") or "").split("\n<context", 1)[0]
+            # Later file paths can be cut off by the SQL excerpt. Only the first is needed.
+            if match := _UPLOAD_LINE.search(opening):
+                body, files = web_input_parts(opening[:match.end()])
+                if files:
+                    opening = body or files[0]["name"]
+            opening = " ".join(opening.split())
             row["title"] = row["title"] or (
                 t("chats.defaultChat") if row["id"] == "web:owner" else opening[:48] or t("chats.newChat")
             )

@@ -239,6 +239,7 @@ export interface ApiClient {
     ChatWorkspaceInfo | { missing: true; path: string; suggestions: string[] }
   >;
   uploadChatAttachment(session: string, file: File): Promise<ChatAttachment>;
+  chatAttachmentThumbnail(session: string, id: string): Promise<Blob>;
   chatQueue(session: string): Promise<QueuedChatMessage[]>;
   cancelQueuedMessage(session: string, id: string): Promise<unknown>;
   chatContext(session: string): Promise<ChatContextUsage | null>;
@@ -582,6 +583,10 @@ export function createClient(getToken: () => string): ApiClient {
           new URLSearchParams({ name: file.name }),
         "POST",
         file,
+      ),
+    chatAttachmentThumbnail: (session, id) =>
+      requestBlob(
+        `/web-chats/${encodeURIComponent(session)}/attachments/${encodeURIComponent(id)}/thumbnail`,
       ),
     chatContext: (id) =>
       request("/session-context?" + new URLSearchParams({ session: id })),

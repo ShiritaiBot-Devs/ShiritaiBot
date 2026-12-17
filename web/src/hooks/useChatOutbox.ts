@@ -65,9 +65,8 @@ export function useChatOutbox(
       ...(rows ?? []),
       {
         role: "user",
-        content: [text, ...attachments.map((file) => file.name)]
-          .filter(Boolean)
-          .join("\n"),
+        content: text,
+        _attachments: attachments,
         localId: id,
         _client_ids: [id],
       },

@@ -1028,16 +1028,19 @@ export interface ChatWorkspaceInfo {
   custom: boolean;
 }
 
-export interface ChatAttachment {
+export interface ChatAttachmentRef {
   id: string;
   name: string;
+}
+
+export interface ChatAttachment extends ChatAttachmentRef {
   size: number;
 }
 
 export interface QueuedChatMessage {
   id: string;
   text: string;
-  attachments: Pick<ChatAttachment, "id" | "name">[];
+  attachments: ChatAttachmentRef[];
 }
 
 export interface ChatContextUsage extends ContextUsageSnapshot {
@@ -1119,6 +1122,8 @@ export interface HistoryMessage {
   _seq?: number;
   _stream_id?: string;
   _original_content?: string;
+  _display_content?: string;
+  _attachments?: ChatAttachmentRef[];
   _client_ids?: string[];
   _elapsed_seconds?: number;
   _proactive_trace?: { elapsed_seconds: number | null };
