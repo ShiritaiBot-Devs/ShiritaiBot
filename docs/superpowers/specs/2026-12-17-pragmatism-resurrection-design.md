@@ -18,7 +18,7 @@ ShiritaiBot 当前已完成权限层统一架构改造（四档风险矩阵、`S
 2. **Layer 1 · 双轴权限模型（Admin→User 二元能力开关 ∩ User→Bot 自治策略，双范式共用核心）**：
    - **轴 A（能力授权开关 / Capability Grant，Admin → User）**：**纯二元（开放 / 不开放）**，不设「回退给 Admin 审批」的中间态（避免把 Admin 拖入跨用户审批地狱）。由 Owner/Admin 通过角色预设（`Owner/Admin`、`Maintainer`、`Member`、`Guest`）与**单用户独立开关覆写**决定「是否开放该工具/能力给此用户」——不开放则直接隐藏/拒绝；一旦开放，即交由该用户在轴 B 内自行控制。
    - **轴 B（操作自治摩擦度 / Autonomy Policy，User → Bot）**：仅作用于轴 A 已开放的工具集合，决定「**ShiritaiBot 执行该操作前是直接放行、自动审、还是先问发起操作的用户本人确认**」（沿用 `strict` / `balanced` / `autonomous` 预设与细粒度规则）。用户绝无法通过轴 B 激活轴 A 未开放的能力。
-3. **Layer 2 · 协作范式（`PRAGMATISM` / `RESURRECTION`）**：建立在 Layer 0 身份与 Layer 1 双轴权限之上，决定各会话/各协议端之间的**资源拓扑**（隔离分舱 vs 统一记忆与跨端协作）：
+3. **Layer 2 · 协作模式（`PRAGMATISM` / `RESURRECTION`）**：建立在 Layer 0 身份与 Layer 1 双轴权限之上，决定各会话/各协议端之间的**资源拓扑**（隔离分舱 vs 统一记忆与跨端协作）：
    - **`PRAGMATISM`（实用主义 · 会话隔离模式，默认）**：延续现有分舱治理哲学，适合多用户各自独立使用、公开社群防串味；叠加 Layer 0 + Layer 1 后，同一用户在多个协议端绑定同一 `user_id` 时可共享**本人专属**记忆与配额，且能在 Admin 授予的能力上限内自主调节 Bot 审批偏好，同时与其他用户严格隔离。
    - **`RESURRECTION`（觉醒重构 · 统一记忆与跨会话团队协作模式）**：打通协作域内的统一复合记忆层、跨端短期动态流、共享团队工作区、共享日程与知识库以及跨协议端按人寻址传话，同时**完整保留 Layer 1 双轴权限上限与宿主机敏感路径守卫（`guards.py`）**。
 
@@ -102,7 +102,7 @@ flowchart TB
 
 ## 3. 核心架构设计
 
-遵循权限层修缮规范的最高准则：**「修改权限与协作范式时，内置工具的业务代码原则上零特判，所有边界收敛于 `Config` + `IdentityResolver` + `Permissions` + `SessionAccess` + `Services`。」**
+遵循权限层修缮规范的最高准则：**「修改权限与协作模式时，内置工具的业务代码原则上零特判，所有边界收敛于 `Config` + `IdentityResolver` + `Permissions` + `SessionAccess` + `Services`。」**
 
 ### 3.1 Layer 0：跨协议端统一身份指针层（`user_pointers` → `users.id` ↔ `mem_entity`）
 
@@ -167,7 +167,7 @@ CREATE TABLE IF NOT EXISTS identity_link_codes (
 
 ### 3.2 Layer 1：双轴权限核心（Admin→User 二元能力开关 ∩ User→Bot 自治策略）
 
-双轴权限模型是 `PRAGMATISM` 与 `RESURRECTION` **共同依赖的权限底座**，必须先于协作范式落地。为了彻底区分 **「Admin 是否向该用户开放这个工具」** 与 **「用户在自己拥有的工具内，愿意给 Bot 多大自主操作权」**，权限求值拆分为两个正交轴——**轴 A 只做二元裁决（开放 / 不开放），绝不把他人操作回退给 Admin 审批**，避免 Admin 疲于奔命：
+双轴权限模型是 `PRAGMATISM` 与 `RESURRECTION` **共同依赖的权限底座**，必须先于协作模式落地。为了彻底区分 **「Admin 是否向该用户开放这个工具」** 与 **「用户在自己拥有的工具内，愿意给 Bot 多大自主操作权」**，权限求值拆分为两个正交轴——**轴 A 只做二元裁决（开放 / 不开放），绝不把他人操作回退给 Admin 审批**，避免 Admin 疲于奔命：
 
 ```mermaid
 flowchart LR
@@ -196,7 +196,7 @@ flowchart LR
 
 ---
 
-### 3.3 Layer 2：协作范式配置与「协作域（Collaboration Circle）」
+### 3.3 Layer 2：协作模式配置与「协作域（Collaboration Circle）」
 
 在 `src/shiritaibot/config/__init__.py` 中新增 `CollaborationConfig`（默认 `pragmatism`，100% 向后兼容旧 `config.toml`）：
 
@@ -285,7 +285,7 @@ class SessionPolicy(ToolPolicy):
 ## 5. WebUI 与斜杠命令规划（遵循 `AGENTS.md` 原语规范）
 
 1. **「设置 → 权限」（`web/src/features/settings/permissions/PermissionSettings.tsx`）**：
-   - 顶层新增 `SettingSection`（**协作范式**），使用 `SegmentedControl` 切换 **`PRAGMATISM · 会话隔离`** 与 **`RESURRECTION · 跨会话协作`**（不使用卡片包裹，沿用 1px 通栏细线、标准 `SettingRow` 与 36px/18px 控件规范）。
+   - 顶层新增 `SettingSection`（**协作模式**），使用 `SegmentedControl` 切换 **`PRAGMATISM · 会话隔离`** 与 **`RESURRECTION · 跨会话协作`**（不使用卡片包裹，沿用 1px 通栏细线、标准 `SettingRow` 与 36px/18px 控件规范）。
    - 首次开启 `RESURRECTION` 弹出 `ActionDialog` 清晰说明打通的 4 项协作资源及保留的宿主机安全守卫。
    - 单会话作用域下在 `PolicyRows.tsx` 新增 `ChoiceMenu`「协作边界」（`跟随全局 / 加入协作域 / 独立隔离`）。
 2. **「设置 → 渠道与用户」（`AccessDetail.tsx` & `AccessList.tsx`）**：
@@ -305,7 +305,7 @@ class SessionPolicy(ToolPolicy):
 - **Phase 2（Layer 1 · 双轴权限核心重构，立即惠及所有范式）**：
   - 拆清 **轴 A（Admin→User 二元能力开关：角色预设 `Owner/Admin/Maintainer/Member/Guest` + 单用户工具开放/不开放覆写）** 与 **轴 B（User→Bot 自治策略）**；
   - 改造 `Permissions._evaluate()`：轴 A 未开放直接 L1 拦截（永不回退给 Admin 审批）；轴 A 已开放后走轴 B 自治策略，`manual` 仅路由给操作者本人确认；将硬编码的 `owner_private` 逐步切换为声明式能力要求。
-- **Phase 3（Layer 2 · `PRAGMATISM / RESURRECTION` 协作范式与跨端协同）**：
+- **Phase 3（Layer 2 · `PRAGMATISM / RESURRECTION` 协作模式与跨端协同）**：
   - 落地 `CollaborationConfig` 与单会话 `collaboration` 覆盖；打通全协议端（含飞书合流）统一长期记忆读写、跨端带标签 `ShortTermMemory` 短期动态流、协作域跨会话 `history_query` 与 `TEAMMATE` 提示词；
   - 落地 `workspaces/team/` 共享工作区与附件接力、`scope="team"` 团队日程与默认知识库协同、`TeamDirectory` 跨协议端选路投递（`preferred_channel` 优先 + `last_seen` 回退）与沙箱内置子代理开放。
 - **Phase 4（WebUI 范式与双轴权限界面、双语 i18n 与本地回归验证）**：

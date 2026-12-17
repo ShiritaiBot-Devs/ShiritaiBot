@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { ApiClient } from "../../api/client";
-import { BrandWordmark } from "../../components/BrandWordmark";
+import { WorkspaceWordmark } from "../../components/WorkspaceWordmark";
 import { desktop } from "../../components/DesktopTitleBar";
 import { formatDateTime } from "../../lib/utils";
 import { WelcomeAvatar } from "../chat/avatar/WelcomeAvatar";
@@ -32,7 +32,7 @@ export function AboutSettings({
     <div className="about-settings">
       <WelcomeAvatar autoPlay />
       <h1>
-        <BrandWordmark />
+        <WorkspaceWordmark />
       </h1>
       <p className="about-tagline">{t("about.tagline")}</p>
       <p className="about-version">

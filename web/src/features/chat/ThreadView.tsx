@@ -9,7 +9,7 @@ import type {
 import type { PageProps } from "../../pages/common";
 import { LoadingBar } from "../../components/LoadingBar";
 import { desktop } from "../../components/DesktopTitleBar";
-import { BrandWordmark } from "../../components/BrandWordmark";
+import { WorkspaceWordmark } from "../../components/WorkspaceWordmark";
 import { WelcomeAvatar } from "./avatar/WelcomeAvatar";
 import { ScrollArea } from "../../ui/ScrollArea";
 import { MessageTimeline } from "./MessageTimeline";
@@ -18,20 +18,8 @@ import { ReadOnlyComposer } from "./ReadOnlyComposer";
 import { NewChatComposer } from "./NewChatComposer";
 import { ApprovalBanner } from "./ApprovalBanner";
 import { useChatOutbox } from "../../hooks/useChatOutbox";
-import { useWorkspaceDraft } from "../../providers/ConfigDraftProvider";
 import { ThreadPlan } from "./ThreadPlan";
 import { AnimatedItems } from "../../ui/AnimatedItems";
-
-function ThreadParadigm() {
-  const { saved } = useWorkspaceDraft();
-  if (!saved) return null;
-  const paradigm = saved.settings.collaboration?.paradigm ?? "pragmatism";
-  return (
-    <span className="thread-paradigm" data-paradigm={paradigm}>
-      -{paradigm.toUpperCase()}-
-    </span>
-  );
-}
 
 export function ThreadView({
   client,
@@ -160,8 +148,7 @@ export function ThreadView({
                   <>
                     <WelcomeAvatar />
                     <h2>
-                      <BrandWordmark />
-                      <ThreadParadigm />
+                      <WorkspaceWordmark />
                     </h2>
                     <p>{t("workspace.greeting")}</p>
                   </>

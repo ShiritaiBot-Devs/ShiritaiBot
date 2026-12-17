@@ -1,7 +1,7 @@
 {
   "collaboration": {
     "boundaries": "会话协作边界",
-    "title": "协作范式",
+    "title": "协作模式",
     "tip": "同一人可绑定多个账号。每个会话可单独设置协作边界。",
     "mode": "会话之间如何共享资源",
     "pragmatism": "PRAGMATISM · 会话隔离模式",

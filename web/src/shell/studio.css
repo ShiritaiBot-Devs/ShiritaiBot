@@ -285,7 +285,7 @@
   text-align: center;
   margin: 0;
 }
-.thread-paradigm {
+.brand-paradigm {
   display: block;
   margin-top: 2px;
   padding-inline-start: 0.24em;
@@ -296,7 +296,7 @@
   line-height: 1.4;
   color: color-mix(in srgb, var(--pragmatism) 70%, var(--text));
 }
-.thread-paradigm[data-paradigm="resurrection"] {
+.brand-paradigm[data-paradigm="resurrection"] {
   color: color-mix(in srgb, var(--resurrection) 70%, var(--text));
 }
 :is(.thread-empty, .about-settings) button.welcome-avatar,
