@@ -100,6 +100,15 @@ class SessionAccess:
         return self.ctx.owner and self.ctx.mode == "agent"
 
     @property
+    def qq_account(self) -> bool:
+        """Inherited chat access stays local. Explicit grants apply to this QQ action alone."""
+        name = self.ctx.active_tool
+        return self.account_agent or (
+            self.ctx.mode == "agent" and name.startswith("qq_")
+            and self.grant_rule(name, "qq") is not None and self.granted(name, "qq")
+        )
+
+    @property
     def private(self) -> bool:
         ctx = self.ctx
         return ctx.owner and not ctx.group and not ctx.session.startswith("group:")
@@ -220,7 +229,7 @@ class Services:
     history = Service(available=lambda ctx: ctx.access.history)
     shell = Service(command=True)
     task_runs = Service(default_access=lambda ctx: ctx.access.private or ctx.access.team_agent)
-    proactive_memory = Service(visibility="owner_private")
+    proactive_memory = Service(visibility="owner_any")
 
     def __init__(self, app):
         self.app = app
@@ -230,13 +239,16 @@ class Services:
             return ctx.access.private or ctx.access.team_agent
 
         self.knowledge_edit = Service(lambda ctx: self.library_id(ctx) is not None, default_access=shared)
-        self.skills = Service(lambda _: app.config.value.skills.enabled, visibility="owner_private")
-        self.skill_content = Service(lambda ctx: app.config.value.skills.enabled, limit=_skill, default_access=shared)
+        self.skills = Service(lambda _: app.config.value.skills.enabled, visibility="owner_any")
+        self.skill_content = Service(
+            self.skills.available, limit=_skill,
+            default_access=lambda ctx: ctx.access.account or ctx.access.team_agent,
+        )
         self.memory_read = Service(lambda ctx: ctx.access.memory(app.config.value))
         self.memory_write = Service(lambda ctx: ctx.access.memory(app.config.value, write=True))
         self.memory_admin = Service(lambda ctx: ctx.access.memory(app.config.value, write=True), default_access=shared)
         self.memes = Service(lambda ctx: app.config.value.meme.enabled and not is_feishu_session(ctx.channel))
-        self.meme_edit = Service(self.memes.available, visibility="owner_private")
+        self.meme_edit = Service(self.memes.available, visibility="owner_any")
         self.instances = Service(lambda ctx: any(
             row.enabled and (ctx.access.granted("subagent_cli") or row.kind == "shiritaibot")
             for row in app.config.value.subagents

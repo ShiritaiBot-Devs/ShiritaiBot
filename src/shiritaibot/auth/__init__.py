@@ -321,12 +321,12 @@ class Permissions:
             ctx = replace(ctx, collaboration_override=override.collaboration if override else "inherit")
         return self.config.value.collaborative(ctx)
 
-    def _context_for(self, ctx: Context, profile: ToolPolicy) -> Context:
+    def _context_for(self, ctx: Context, profile: ToolPolicy, *, active_tool: str = "") -> Context:
         mode = profile.mode if isinstance(profile, SessionPolicy) else "agent"
         override = self.dm_policies.get(ctx.session)
         team = self._collaborative(ctx)
         ctx = replace(
-            ctx, mode=mode, full_access=profile.full_access, collaborative=team,
+            ctx, mode=mode, full_access=profile.full_access, collaborative=team, active_tool=active_tool,
             role_grants=self.config.value.grants_for_role(ctx.user_tier),
             collaboration_override=override.collaboration if override else "inherit",
         )
@@ -640,7 +640,7 @@ class Permissions:
         *, depth: int = 0, dispatch: bool = False,
     ) -> _Evaluation:
         profile = self.tool_policy(ctx)
-        ctx = self._context_for(ctx, profile)
+        ctx = self._context_for(ctx, profile, active_tool=tool.name)
         if gate := self._gate(ctx, tool, profile, args):
             return _Evaluation(ctx, gate)
 

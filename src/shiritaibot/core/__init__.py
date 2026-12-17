@@ -149,6 +149,8 @@ class Context:
     collaboration_override: str = "inherit"
     # 由 Permissions 解析，工具入口按当前策略刷新。不能据此改变 actor 或 owner。
     full_access: bool = False
+    # Bound by Permissions for each evaluation, including nested tool calls.
+    active_tool: str = ""
 
     @property
     def access(self) -> SessionAccess:

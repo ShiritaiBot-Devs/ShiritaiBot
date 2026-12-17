@@ -16,22 +16,24 @@ from shiritaibot.core import Context, PublicError
 class QQSession:
     def __init__(self, app):
         self.app = app
-        self.send = Service(self.can_send_to_chat, limit=self._recipient_error)
+        self.send = Service(
+            self.can_send_to_chat, limit=self._recipient_error,
+            default_access=lambda ctx: ctx.access.account or self.own_private(ctx) is not None,
+        )
         self.read = Service(self.can_read_chat)
-        self.account = Service(self.can_operate_account, visibility="owner_any")
-        self.recall = Service(lambda ctx: self.can_operate_account(ctx) or self.official_owner(ctx), visibility="owner_any")
+        self.account = Service(self.connected, visibility="owner_any")
+        self.recall = Service(
+            lambda ctx: self.connected(ctx) or isinstance(self.session_bot(ctx), QQOfficial),
+            visibility="owner_any",
+        )
         self.group_admin = Service(self.group_admin_tools, visibility="owner_any")
         self.download = Service(self.can_download)
 
-    def require_account(self, ctx: Context) -> None:
-        if not self.owner_agent(ctx):
-            raise PublicError("tools.qq.ownerAgentOnly")
-
     def wakeup(self, ctx, args):
-        return bool(args.get("is_wakeup") and self.owner_agent(ctx))
+        return bool(args.get("is_wakeup") and ctx.access.qq_account)
 
     def passive_only(self, ctx):
-        return not self.owner_agent(ctx)
+        return not ctx.access.qq_account
 
     def can_download(self, ctx: Context) -> bool:
         return ctx.access.team_agent or self.qq_context(ctx) and (
@@ -47,9 +49,6 @@ class QQSession:
             isinstance(bot, OneBot) and bot.status == "connected"
             for bot in self.app.adapters.instances.values()
         )
-
-    def owner_agent(self, ctx: Context) -> bool:
-        return ctx.access.account_agent
 
     def own_chat(self, ctx: Context) -> tuple[str, str] | None:
         """The chat this session belongs to, as (private|group, id)."""
@@ -81,20 +80,16 @@ class QQSession:
             raise PublicError("tools.qq.sessionAdapterUnavailable")
         return bot
 
-    def can_operate_account(self, ctx: Context) -> bool:
-        return self.owner_agent(ctx) and self.connected(ctx)
-
     def can_send_to_chat(self, ctx: Context) -> bool:
-        return self.can_operate_account(ctx) or (
-            self.own_private(ctx) is not None and self.session_bot(ctx) is not None
-        ) or (
-            self.qq_context(ctx) and self.owner_agent(ctx)
-            and (isinstance(self.session_bot(ctx), QQOfficial) or (
-                self.own_chat(ctx) is None and any(
-                    isinstance(bot, QQOfficial) and bot.status == "connected"
-                    for bot in self.app.adapters.instances.values()
-                )
-            ))
+        if self.own_private(ctx) is not None and self.session_bot(ctx) is not None:
+            return True
+        if not ctx.access.qq_account or not self.qq_context(ctx):
+            return False
+        return self.connected(ctx) or isinstance(self.session_bot(ctx), QQOfficial) or (
+            self.own_chat(ctx) is None and any(
+                isinstance(bot, QQOfficial) and bot.status == "connected"
+                for bot in self.app.adapters.instances.values()
+            )
         )
 
     def can_read_chat(self, ctx: Context) -> bool:
@@ -109,7 +104,6 @@ class QQSession:
     def bot_for(self, ctx: Context, args: dict, *, official: bool) -> OneBot | QQOfficial: ...
 
     def bot_for(self, ctx: Context, args: dict, *, official: bool = False) -> OneBot | QQOfficial:
-        self.require_account(ctx)
         current = self.session_bot(ctx)
         use_official = official and (
             is_qq_official_session(ctx.channel)
@@ -138,7 +132,7 @@ class QQSession:
         return bot
 
     def _recipient_error(self, ctx: Context, args: dict) -> str | None:
-        if self.owner_agent(ctx):
+        if ctx.access.qq_account:
             return None
         if not self._matches(self.own_private(ctx), ctx, args):
             return "tools.qq.sendToOwnPrivate"
@@ -170,7 +164,7 @@ class QQSession:
         ctx: Context, args: dict, *, sending: bool, official: bool = False,
     ) -> tuple[OneBot | QQOfficial, str, int | str]:
         target = args.get("target", "current")
-        if self.owner_agent(ctx) and target != "current":
+        if ctx.access.qq_account and target != "current":
             if "id" not in args:
                 raise PublicError("tools.qq.targetIdRequired")
             bot = self.bot_for(ctx, args, official=official)
@@ -189,7 +183,7 @@ class QQSession:
             # Background and web sessions have no chat to fall back on: "current" is meaningless.
             raise PublicError("tools.qq.noOwnChat")
 
-        scope = self.own_private(ctx) if sending and not self.owner_agent(ctx) else self.own_chat(ctx)
+        scope = self.own_private(ctx) if sending and not ctx.access.qq_account else self.own_chat(ctx)
         if scope is None or not self._matches(scope, ctx, args):
             raise PublicError("tools.qq.sendToOwnPrivate" if sending else "tools.qq.readOwnChat")
         bot = self.chat_bot_for(ctx)
@@ -203,14 +197,9 @@ class QQSession:
         except (ValueError, TypeError):
             raise PublicError("tools.qq.numericId") from None
 
-    def official_owner(self, ctx: Context) -> bool:
-        return self.owner_agent(ctx) and isinstance(self.session_bot(ctx), QQOfficial)
-
     def group_admin_tools(self, ctx: Context) -> bool:
         bot = self.session_bot(ctx)
-        return self.can_operate_account(ctx) or (
-            self.owner_agent(ctx) and isinstance(bot, QQOfficial) and bot.config.qq_group_management
-        )
+        return self.connected(ctx) or (isinstance(bot, QQOfficial) and bot.config.qq_group_management)
 
     async def private_message(self, bot: OneBot, peer: str, message_id: int) -> dict:
         raw = await bot.call("get_msg", {"message_id": message_id})
@@ -228,7 +217,7 @@ class QQSession:
         raise PublicError("tools.qq.readOwnChat")
 
     def message_bot(self, ctx, args) -> OneBot:
-        if self.owner_agent(ctx) or not self.own_chat(ctx):
+        if ctx.access.qq_account:
             return self.bot_for(ctx, args)
         bot = self.chat_bot_for(ctx)
         if not isinstance(bot, OneBot):
@@ -237,7 +226,7 @@ class QQSession:
 
     async def message(self, ctx, args):
         bot = self.message_bot(ctx, args)
-        if self.owner_agent(ctx):
+        if ctx.access.qq_account:
             return bot, await bot.call("get_msg", {"message_id": args["message_id"]})
         scope = self.own_chat(ctx)
         if not scope:
@@ -250,7 +239,7 @@ class QQSession:
         return bot, raw
 
     async def reference(self, ctx, bot, recipient, message_id):
-        if self.owner_agent(ctx):
+        if ctx.access.qq_account:
             return
         if isinstance(bot, QQOfficial):
             if ctx.reply_anchor is None or ctx.reply_anchor.message_id != message_id:
@@ -259,7 +248,7 @@ class QQSession:
             await self.private_message(bot, str(recipient), message_id)
 
     async def forward_nodes(self, ctx, bot, recipient, nodes):
-        if not self.owner_agent(ctx):
+        if not ctx.access.qq_account:
             for node in nodes:
                 if "message_id" in node:
                     await self.reference(ctx, bot, recipient, node["message_id"])
@@ -307,6 +296,6 @@ class QQSession:
     def remote_image(self, ctx, value):
         if not value.startswith("https://"):
             return False
-        if not self.owner_agent(ctx):
+        if not ctx.access.qq_account:
             raise PublicError("tools.qq.sendSessionPathDenied")
         return True

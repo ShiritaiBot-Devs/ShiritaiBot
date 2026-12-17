@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 
 from shiritaibot.auth.access import Services
-from shiritaibot.core import Tool, session_dir
+from shiritaibot.core import Tool
 from shiritaibot.i18n import t
 from shiritaibot.tools import TEXT, schema
 
@@ -16,9 +15,6 @@ CONTENT = {"type": "string", "maxLength": 200000}
 def skill_tools(app, services=None) -> list[Tool]:
     skills = app.skills
     services = services or Services(app)
-
-    def workspace(ctx) -> Path:
-        return session_dir(app.home, "workspaces", ctx.session)
 
     async def skill_list(ctx, args):
         rows = services.skill_rows(ctx, await skills.listing())
@@ -68,7 +64,7 @@ def skill_tools(app, services=None) -> list[Tool]:
         return await skills.remove(args["name"])
 
     async def skill_pack(ctx, args):
-        folder = workspace(ctx)
+        folder = ctx.files(app.home).workspace
         await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
         result = await skills.pack(args["name"], folder)
         return {**result, "note": t("skills.sendHint")}

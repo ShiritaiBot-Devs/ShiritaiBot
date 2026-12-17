@@ -1,4 +1,5 @@
 name: email
+multi_user: true
 display_name: Email
 desc:
   zh-CN: IMAP 收件作为主动性引擎的事件源；可选 SMTP 作为通知通道

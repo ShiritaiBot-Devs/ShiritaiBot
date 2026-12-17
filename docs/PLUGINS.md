@@ -80,7 +80,9 @@ self.context.register_tool("send_notice", "对外发送", parameters, self.send_
 
 Plugin Manager 在替换旧实例前验证所有工具的安全等级和 Schema。插件列表 API 暴露每个已注册工具的 `name/risk/safe`，WebUI 的工具目录展示来源和安全性。单个工具可设为禁止、人工审批、模型自动审批或无需审批。`full_access` 只让已授权的工具免审。宿主仍检查角色、工具可见性和文件访问范围，`ctx.owner` 始终表示真实身份。插件工具默认仅在 Agent 模式可用。只读、属于基本对话能力的工具可在 `register_tool(..., chat=True)` 中声明，使其也出现在 Chat 会话中，仍受同样的权限控制。
 
-OneLearn 的 `learn_query` 声明 safe，`learn_download` 声明 normal。部署环境的飞书只读查询工具声明 safe；清华登录 / 短信验证工具声明 sensitive，并保留主人私聊的业务校验。邮件插件目前只注册事件轮询和通知通道，没有模型可调用工具，不需要虚构工具声明；这些生命周期任务不受模型工具审批控制。
+OneLearn 的 `learn_query` 声明 safe，`learn_download` 声明 normal。部署环境的飞书只读查询工具声明 safe。清华登录和短信验证工具声明 sensitive，保留主人私聊的业务校验。
+
+邮件插件的 `email_history` 是只读工具。主人默认可在 Agent 群聊、私聊和 WebUI 查询该插件已收录的邮件。其他用户需要角色或个人授权。授权覆盖该邮箱已收录的历史，群内回复可能包含邮件内容。轮询和通知任务独立运行。
 
 飞书、清华插件源码仍由部署环境单独维护，本次兼容修改提供在 `examples/plugins/session-permissions.patch`，可在仓库根目录运行 `git apply examples/plugins/session-permissions.patch`（本部署已应用，无需重复）。今后新增工具均需显式声明 risk。
 

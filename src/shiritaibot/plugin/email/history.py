@@ -154,6 +154,6 @@ def register_history(context: Context) -> None:
         history,
         risk="safe",
         read_only=True,
-        visibility="owner_private",
+        visibility="owner_any",
         assess=assess,
     )
