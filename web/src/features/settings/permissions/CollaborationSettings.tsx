@@ -9,7 +9,7 @@ import { SettingSection, SettingsFields } from "../SettingsFields";
 const defaults: CollaborationConfig = {
   paradigm: "pragmatism",
   member_roles: ["admin", "maintainer", "member"],
-  include_enabled_groups: true,
+  include_enabled_groups: false,
   unified_memory_profile: "default",
   unified_knowledge_library: "default",
 };

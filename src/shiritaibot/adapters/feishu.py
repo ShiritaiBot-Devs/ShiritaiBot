@@ -261,9 +261,7 @@ class Feishu:
             return
         rest = text[len(prefix):].lstrip(" \uFF0C,\uFF1A:\uFF01!\u3001\t\n") if prefix else settings.strip_wake_prefix(text)
         if not group or prefix or mentioned_command or not settings.group_command_require_wake:
-            reply = await link_reply(
-                self.dm, ctx, rest, busy=rest in {"1", "2"} and self.permissions.menu.accepts(channel, rest),
-            )
+            reply = await link_reply(self.dm, ctx, rest)
             if reply is not None:
                 await self.identity_notice(session, reply)
                 return

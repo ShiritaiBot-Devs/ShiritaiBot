@@ -709,9 +709,7 @@ class AdapterHub:
         resolved = thread_context(Context(channel, user, group=group, owner=owner), identity)
         rest = settings.strip_wake_prefix(text)
         if not group or wake or not settings.group_command_require_wake:
-            reply = await link_reply(
-                self.dm, resolved, rest, busy=rest in {"1", "2"} and self.permissions.menu.accepts(channel, rest),
-            )
+            reply = await link_reply(self.dm, resolved, rest)
             if reply is not None:
                 token = current_reply.set(anchor)
                 try:
@@ -998,7 +996,7 @@ class AdapterHub:
         resolved = thread_context(Context(channel, user, group=group, owner=user == cfg.owner_id, dm_friend=friend), identity)
         rest = settings.strip_wake_prefix(text)
         message_id = f"{cfg.id}:{event.get('message_id')}"
-        seen = bool(re.match(r"(?i)^/link(?:\s|$)", rest) or (not group and rest in {"1", "2"}))
+        seen = bool(re.match(r"(?i)^/link(?:\s|$)", rest))
         if seen:
             if group and not (mentioned or keyword or not settings.group_command_require_wake):
                 return
@@ -1006,9 +1004,7 @@ class AdapterHub:
                 "INSERT OR IGNORE INTO seen_messages VALUES(?,?)", (message_id, now().timestamp())
             ):
                 return
-            reply = await link_reply(
-                self.dm, resolved, rest, busy=rest in {"1", "2"} and self.permissions.menu.accepts(channel, rest),
-            )
+            reply = await link_reply(self.dm, resolved, rest)
             if reply is not None:
                 await self.identity_notice(session, reply)
                 return

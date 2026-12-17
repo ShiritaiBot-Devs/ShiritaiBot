@@ -41,19 +41,13 @@ CREATE TABLE IF NOT EXISTS identity_link_requests (
     expires_at INTEGER NOT NULL
 );
 
--- Backfill existing private endpoints. The resolver folds any duplicate
--- OneBot accounts on their next access, including directory sync at startup.
-INSERT OR IGNORE INTO user_pointers(binding,scope,actor_id,user_id,nickname,source,last_seen)
-    SELECT CASE platform WHEN 'onebot11' THEN 'onebot11'
-        WHEN 'feishu' THEN 'feishu.' || substr(channel_ref,length(adapter_id)+10,
-            instr(channel_ref,'/')-length(adapter_id)-10)
-        WHEN 'qq_official' THEN substr(channel_ref,length(adapter_id)+10,
-            instr(channel_ref,'/')-length(adapter_id)-10) END,
-        CASE platform WHEN 'qq_official' THEN 'c2c' ELSE '*' END,
-        platform_user_id,user_id,nickname_cache,
-        CASE user_id WHEN 'owner' THEN 'owner_config' ELSE 'auto' END,last_seen
-    FROM user_identities WHERE platform IN ('onebot11','feishu','qq_official')
-    ORDER BY user_id<>'owner',last_seen DESC;
+-- Keep the rolling quota independent of pending requests and their replies.
+CREATE TABLE IF NOT EXISTS identity_link_sends (
+    source_uid TEXT NOT NULL REFERENCES users(id),
+    sent_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_identity_link_sends_source ON identity_link_sends(source_uid, sent_at);
+CREATE INDEX IF NOT EXISTS idx_identity_link_sends_time ON identity_link_sends(sent_at);
 
 CREATE INDEX IF NOT EXISTS idx_turn_memory_scope
     ON records(json_extract(data,'$.memory_scope'), json_extract(data,'$.loop'), scope)

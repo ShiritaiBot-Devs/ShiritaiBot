@@ -785,9 +785,9 @@ class AgentRuntime:
     async def _turn(self, actor: SessionActor | None, ctx: Context, text: str, *, attempt=None) -> str | None:
         turn_started = now()
         settings = self.config.value
-        if ctx.user_id and ctx.channel_ref:
-            if not await self.store.dm.context_valid(ctx):
-                return
+        # Resolve the collaboration boundary below, before the turn starts.
+        if ctx.user_id and ctx.channel_ref and not await self.store.dm.identity_valid(ctx):
+            return
         if not settings.adapter_context_valid(ctx) or (
             not ctx.background and ctx.memory_profile != settings.context_memory(ctx)
         ):

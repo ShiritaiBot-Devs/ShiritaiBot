@@ -8,6 +8,7 @@ import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from shiritaibot.config import ROLE_ALIASES, is_feishu_session, is_qq_official_session
 from shiritaibot.core import PublicError, now
 
 ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -49,6 +50,48 @@ async def ensure_user(db, user, name, tier, stamp):
     )
 
 
+# Use both QQ delivery switches even when the event arrived before the first DM.
+REACHABLE = """COALESCE((SELECT COALESCE(json_extract(data,'$.active_messages'),1)
+    AND COALESCE(json_extract(data,'$.present'),1) FROM records
+    WHERE kind='qq_official_chat' AND id={channel}),1)"""
+
+
+async def backfill_endpoints(db):
+    """Reuse the live resolver for valid legacy DMs. Explicit links always win."""
+    rows = await db.execute_fetchall(
+        "SELECT i.* FROM user_identities i JOIN users u ON u.id=i.user_id "
+        "ORDER BY i.user_id<>'owner',i.last_seen DESC,i.channel_ref"
+    )
+    pointers = []
+    for row in rows:
+        channel, platform, actor = row["channel_ref"], row["platform"], row["platform_user_id"]
+        prefix = f"private:{row['adapter_id']}:"
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", row["adapter_id"]) or not channel.startswith(prefix) or not actor:
+            continue
+        recipient = channel[len(prefix):]
+        if platform == "onebot11":
+            if recipient != actor or not actor.isdecimal():
+                continue
+        elif platform in ("qq_official", "feishu"):
+            valid = is_qq_official_session if platform == "qq_official" else is_feishu_session
+            if not valid(channel) or recipient.partition("/")[2] != actor:
+                continue
+        else:
+            continue
+        origin = "owner_config" if row["user_id"] == "owner" else "auto"
+        pointers.append((
+            *pointer(channel, platform, actor), row["user_id"], row["nickname_cache"], origin, row["last_seen"],
+        ))
+    await db.executemany(
+        "INSERT OR IGNORE INTO user_pointers(binding,scope,actor_id,user_id,nickname,source,last_seen) "
+        "VALUES(?,?,?,?,?,?,?)", pointers,
+    )
+    await db.execute(
+        f"UPDATE user_identities SET reachable={REACHABLE.format(channel='user_identities.channel_ref')} "
+        "WHERE platform='qq_official'"
+    )
+
+
 async def endpoint(db, channel, platform, actor, name, user, seen, stamp):
     """Rotate the session on reassignment so the previous user's history stays private."""
     active = "sess:" + ulid() if await one(db, "SELECT 1 FROM chat_sessions WHERE id=?", (channel,)) else channel
@@ -61,8 +104,7 @@ async def endpoint(db, channel, platform, actor, name, user, seen, stamp):
     await db.execute(
         "INSERT INTO user_identities(channel_ref,adapter_id,platform,platform_user_id,user_id,"
         "active_session,nickname_cache,last_seen,reachable) VALUES(?,?,?,?,?,?,?,?,"
-        "COALESCE((SELECT json_extract(data,'$.active_messages') FROM records "
-        "WHERE kind='qq_official_chat' AND id=?),1)) ON CONFLICT(channel_ref) DO UPDATE SET "
+        f"{REACHABLE.format(channel='?')}) ON CONFLICT(channel_ref) DO UPDATE SET reachable=excluded.reachable,"
         "user_id=excluded.user_id,active_session=excluded.active_session,"
         "nickname_cache=excluded.nickname_cache,last_seen=excluded.last_seen",
         (channel, channel.split(":", 2)[1], platform, actor, user, active, name, stamp if seen else 0, channel),
@@ -74,6 +116,37 @@ async def revoke_links(db, user):
     await db.execute("DELETE FROM identity_link_requests WHERE target_uid=? OR source_uid=?", (user, user))
 
 
+async def reassign_history(db, target: str, source: str):
+    """Only rewrite identity metadata. Tool arguments, platform IDs and text are evidence."""
+    from shiritaibot.store import owner_memory_scope
+
+    old_profile = f"user:{source}"
+    profile = "default" if target == "owner" else f"user:{target}"
+    # A binding can appear in a subagent origin or a scheduled delivery as well
+    # as directly on watches, turns, approvals, outbox items and usage records.
+    for table, paths, old, new in (
+        ("records", ("user_id", "creator_id", "origin.user_id", "team_target",
+                     "event.payload.team_target", "event.payload.team_creator"), source, target),
+        ("messages", ("user_id", "creator_id", "_user_id"), source, target),
+        ("records", ("memory_profile", "origin.memory_profile"), old_profile, profile),
+        ("messages", ("_memory_profile",), old_profile, profile),
+        ("records", ("memory_scope",), owner_memory_scope(old_profile), owner_memory_scope(profile)),
+    ):
+        for path in paths:
+            await db.execute(
+                f"UPDATE {table} SET data=json_set(data,?,?) WHERE instr(data,?) AND json_extract(data,?)=?",
+                (f"$.{path}", new, old, f"$.{path}", old),
+            )
+    await db.execute(
+        "UPDATE records SET data=json_set(data,'$.target',?) WHERE kind='routine' "
+        "AND scope='team' AND json_extract(data,'$.target')=?", (target, source),
+    )
+    await db.execute(
+        "UPDATE records SET scope=?,data=json_set(data,'$.scope',?) WHERE kind='short_term' AND scope=?",
+        (owner_memory_scope(profile), owner_memory_scope(profile), owner_memory_scope(old_profile)),
+    )
+
+
 async def merge(db, target: str, source: str, reason: str):
     from shiritaibot.memory.longterm import merge_user_entities
 
@@ -82,25 +155,14 @@ async def merge(db, target: str, source: str, reason: str):
     users = await db.execute_fetchall("SELECT id,tier FROM users WHERE id IN (?,?)", (target, source))
     if len(users) != 2 or any(row["tier"] == "blocked" for row in users):
         raise PublicError("identity.invalidMerge")
+    await db.execute("UPDATE identity_link_sends SET source_uid=? WHERE source_uid=?", (target, source))
+    await db.execute("DELETE FROM identity_link_attempts WHERE user_id=?", (source,))
     await revoke_links(db, target)
     await revoke_links(db, source)
     await db.execute("UPDATE user_pointers SET user_id=?,source=? WHERE user_id=?", (target, reason, source))
     for table in ("user_identities", "chat_sessions", "dm_requests"):
         await db.execute(f"UPDATE {table} SET user_id=? WHERE user_id=?", (target, source))
-    for key in ("user_id", "creator_id"):
-        await db.execute(
-            f"UPDATE records SET data=json_set(data,'$.{key}',?) WHERE kind IN ('usage','routine','session') "
-            f"AND json_extract(data,'$.{key}')=?", (target, source),
-        )
-    await db.execute(
-        "UPDATE messages SET data=json_set(data,'$._memory_profile',?) "
-        "WHERE session IN (SELECT id FROM chat_sessions WHERE user_id=?) AND json_extract(data,'$._memory_profile')=?",
-        ("default" if target == "owner" else f"user:{target}", target, f"user:{source}"),
-    )
-    await db.execute(
-        "UPDATE records SET data=json_set(data,'$.target',?) WHERE kind='routine' "
-        "AND scope='team' AND json_extract(data,'$.target')=?", (target, source),
-    )
+    await reassign_history(db, target, source)
     await merge_user_entities(db, target, source)
     await db.execute("DELETE FROM users WHERE id=?", (source,))
 
@@ -225,8 +287,8 @@ class IdentityResolver:
                     first = not dm["last_seen"]
                     refresh |= bool(name) and name != dm["nickname_cache"]
                     await db.execute(
-                        "UPDATE user_identities SET last_seen=?,nickname_cache=COALESCE(NULLIF(?,''),nickname_cache) "
-                        "WHERE channel_ref=?", (stamp, name, channel),
+                        "UPDATE user_identities SET last_seen=?,nickname_cache=COALESCE(NULLIF(?,''),nickname_cache),"
+                        f"reachable={REACHABLE.format(channel='?')} WHERE channel_ref=?", (stamp, name, channel, channel),
                     )
                 if name and not owner and seen:
                     await db.execute(
@@ -240,7 +302,7 @@ class IdentityResolver:
             await self.load_labels("" if union or group else channel)
         return decode_user(result), first
 
-    async def context_valid(self, ctx) -> bool:
+    async def identity_valid(self, ctx) -> bool:
         if ctx.group:
             rows = await self.store.query(
                 "SELECT p.user_id,u.* FROM identity_group_activity a JOIN user_pointers p USING(binding,scope,actor_id) "
@@ -262,7 +324,7 @@ class IdentityResolver:
             await merge(db, target_uid, source_uid, "admin_merge")
         await self.load_labels()
 
-    async def unlink(self, user: str, key: tuple[str, str, str], tier: str):
+    async def unlink(self, user: str, key: tuple[str, str, str], default_tier: str):
         async with self.transaction() as db:
             row = await one(db, f"SELECT * FROM user_pointers WHERE {POINTER} AND user_id=?", (*key, user))
             if not row or row["source"] == "owner_config":
@@ -270,6 +332,9 @@ class IdentityResolver:
             await revoke_links(db, user)
             stamp = int(now().timestamp())
             separate = "u_" + ulid()
+            account = await one(db, "SELECT tier FROM users WHERE id=?", (user,))
+            ranks = ("blocked", "guest", "member", "maintainer", "admin", "owner")
+            tier = min(account["tier"], default_tier, key=lambda role: ranks.index(ROLE_ALIASES.get(role, role)))
             await ensure_user(db, separate, row["nickname"], tier, stamp)
             await db.execute(f"UPDATE user_pointers SET user_id=?,source='detached' WHERE {POINTER}", (separate, *key))
             endpoints = await db.execute_fetchall("SELECT * FROM user_identities WHERE user_id=?", (user,))
@@ -319,6 +384,13 @@ class IdentityResolver:
         stamp = int(now().timestamp())
         async with self.transaction() as db:
             await db.execute("DELETE FROM identity_link_requests WHERE expires_at<=?", (stamp,))
+            await db.execute("DELETE FROM identity_link_sends WHERE sent_at<=?", (stamp - 86400,))
+            recent = await one(
+                db, "SELECT COUNT(*) AS total, MAX(sent_at) AS latest FROM identity_link_sends WHERE source_uid=?",
+                (source,),
+            )
+            if recent["total"] >= 5 or (recent["latest"] is not None and recent["latest"] > stamp - 300):
+                raise PublicError("identity.requestLimited")
             dm = await one(db,
                 "SELECT i.* FROM user_identities i JOIN users u ON i.user_id=u.id "
                 "WHERE i.user_id=? AND i.last_seen>0 AND i.reachable=1 AND u.tier<>'blocked' "
@@ -332,6 +404,7 @@ class IdentityResolver:
             )
             if not cur.rowcount:
                 raise PublicError("identity.busy")
+            await db.execute("INSERT INTO identity_link_sends VALUES(?,?)", (source, stamp))
         return dict(dm, receipt=receipt)
 
     async def confirm_link(self, channel: str, user: str, accept: bool) -> bool:

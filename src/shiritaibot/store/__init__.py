@@ -14,6 +14,7 @@ from shiritaibot.core import EventBus, PublicError, canonical, now, session_dir,
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import LOCALES, Locale, Text, normalize, t
 from shiritaibot.store.dm import DirectChats
+from shiritaibot.store.identity import backfill_endpoints
 
 # Call sites log a readable line themselves; this keeps the raw activity kind for debugging.
 log = get_logger("chats.log.source")
@@ -159,6 +160,7 @@ class Store:
             for column, definition in additions.items():
                 if column not in existing:
                     await self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        await backfill_endpoints(self.db)
         await self.db.commit()
         await self.dm.load_labels()
         if not recover:

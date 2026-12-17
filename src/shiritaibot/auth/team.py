@@ -123,24 +123,26 @@ class TeamDirectory:
             raise PublicError("routine.missing")
         return ctx
 
-    async def validate(self, ctx: Context, args: dict) -> str:
+    def _authorize(self, ctx: Context, args: dict) -> None:
         if not ctx.collaborative or not ctx.access.granted("team_send", "team"):
             raise PublicError("approvals.policyDenied")
         if args.get("path") and ctx.access.files.request_denied(ctx.files(self.app.home).workspace, args["path"]):
             raise PublicError("tools.fileRead.denied")
+
+    async def validate(self, ctx: Context, args: dict) -> str:
+        self._authorize(ctx, args)
         key = await self.resolve(args["target"])
         await self.route(key, file=bool(args.get("path")))
         return key
 
     async def send(self, ctx: Context, args: dict) -> dict:
+        self._authorize(ctx, args)
         media = None
         if path := args.get("path"):
             data = await ctx.files(self.app.home).read_bytes(path, limit=FILE_LIMIT)
             media = Media("file", clean_name(path), content_type(data, complete=True) or "application/octet-stream", data)
         key = await self.resolve(args["target"])
         session = await self.route(key, file=bool(media))
-        if not ctx.collaborative or not ctx.access.granted("team_send", "team"):
-            raise PublicError("approvals.policyDenied")
         turn = (ctx.session, ctx.turn)
         count = self.sent.get(turn, 0)
         if count >= MAX_SENDS:

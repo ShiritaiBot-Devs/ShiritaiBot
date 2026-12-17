@@ -238,8 +238,9 @@ class Permissions:
     def target_context(self, session: str) -> Context:
         settings = self.config.value
         owner = settings.is_owner_session(session)
-        actor = session.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
-        return Context(session, actor, owner=owner, group=session.startswith("group:"))
+        group = session.startswith("group:")
+        actor = "" if group else session.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
+        return Context(session, actor, owner=owner, group=group)
 
     async def load_dm_policies(self) -> int:
         upgraded = 0
@@ -346,7 +347,7 @@ class Permissions:
         return self._context_for(ctx, self.tool_policy(ctx))
 
     async def set_autonomy(self, ctx: Context, update) -> SessionPolicy:
-        if not ctx.user_id or ctx.owner or ctx.group or not await self.store.dm.context_valid(ctx):
+        if not ctx.user_id or ctx.owner or ctx.group or not ctx.channel_ref or not await self.context_valid(ctx):
             raise PublicError("approvals.bindingChanged")
         updated = update(self.session_policy(ctx))
         if updated and updated.full_access:
@@ -928,10 +929,16 @@ class Permissions:
             return refreshed.context
         return result.context
 
-    async def _validate_origin(self, ctx: Context) -> None:
-        if ctx.channel_ref and ctx.user_id and not await self.store.dm.context_valid(ctx):
-            raise PublicError("approvals.bindingChanged")
+    async def context_valid(self, ctx: Context) -> bool:
+        """Revalidate a live turn against current DM overrides and the verified sender."""
         if ctx.turn and ctx.collaborative != self._collaborative(ctx):
+            return False
+        if ctx.channel_ref and ctx.user_id:
+            return await self.store.dm.identity_valid(ctx)
+        return True
+
+    async def _validate_origin(self, ctx: Context) -> None:
+        if not await self.context_valid(ctx):
             raise PublicError("approvals.bindingChanged")
 
     async def check(self, ctx: Context, tool: Tool, args: dict) -> None:

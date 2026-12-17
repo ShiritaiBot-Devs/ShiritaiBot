@@ -35,16 +35,20 @@ def thread_context(ctx: Context, identity: dict) -> Context:
     )
 
 
-async def link_reply(directory, ctx, text, *, busy=False):
+async def link_reply(directory, ctx, text):
     """Consume secrets before logging, recording group history, or running plugin hooks."""
     if not directory or not ctx.user_id:
         return None
     try:
-        if not ctx.group and text in ("1", "2") and not busy:
-            if await directory.confirm_link(ctx.channel, ctx.user_id, text == "1"):
-                return t("identity.confirmed" if text == "1" else "identity.rejected")
         if not (m := re.fullmatch(r"/link(?:\s+([\s\S]*))?", text.strip(), re.I)):
             return None
+        if reply := re.fullmatch(r"confirm[ \t]+([12])", m[1] or "", re.I):
+            if ctx.group:
+                return t("identity.private")
+            accept = reply[1] == "1"
+            if not await directory.confirm_link(ctx.channel, ctx.user_id, accept):
+                return t("identity.invalidCode")
+            return t("identity.confirmed" if accept else "identity.rejected")
         if m[1]:
             user = await directory.consume_link_code(ctx.user_id, m[1].strip())
             return t("identity.linked", user=user)

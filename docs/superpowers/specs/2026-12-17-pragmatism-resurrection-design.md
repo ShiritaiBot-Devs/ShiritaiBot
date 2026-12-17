@@ -1,7 +1,7 @@
 # ShiritaiBot 协作与权限双范式设计：`PRAGMATISM` vs `RESURRECTION`
 
-> **日期**：2026-12-17  
-> **状态**：设计已确认（待分阶段实施）  
+> **日期**：2026-12-17<br>
+> **状态**：设计已确认（待分阶段实施）<br>
 > **关联文档**：`docs/superpowers/specs/2026-12-07-permission-layer-renovation-design.md`、`docs/MULTI_USER_DM_UPGRADE.md`、`docs/MEMORY.md`、`docs/QQ-OFFICIAL-CAPABILITY-BOUNDARY.md`
 
 ---
@@ -161,7 +161,7 @@ CREATE TABLE IF NOT EXISTS identity_link_codes (
    - 在「设置 → 渠道与用户」中支持将两个独立用户一键合并，或从群近期活跃发言者列表中把未绑定的群 `member_openid` 直接指派给 `Owner` 或已有成员。
 3. **对话式双向确认认领（防口头冒充提权）**：
    - 严禁模型仅凭用户在群里自报家门就修改指针；
-   - Agent 可调用 `identity_link_request` 向目标 `user_id` **已绑定的可信私聊端**发送零 Token 确认菜单（`1 确认是我本人 / 2 拒绝`），本人确认后才落库生效。
+   - Agent 可调用 `identity_link_request` 向目标 `user_id` **已绑定的可信私聊端**发送零 Token 确认菜单。目标用户须在 5 分钟内私聊发送 `/link confirm 1` 确认或 `/link confirm 2` 拒绝。裸数字不触发绑定。每个发起账号每 5 分钟限 1 次，滚动 24 小时内最多 5 次。
 
 ---
 

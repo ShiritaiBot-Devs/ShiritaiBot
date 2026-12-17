@@ -40,13 +40,10 @@ async def register_builtin(app) -> None:
     registry.remove_plugin("builtin")
 
     async def identity_link_request(ctx, args):
-        if not await app.store.dm.context_valid(ctx):
+        if not ctx.channel_ref or not await app.permissions.context_valid(ctx):
             raise PublicError("identity.unavailable")
         destination = await app.store.dm.request_link(ctx.user_id, args["user_id"])
-        channel = destination["channel_ref"]
         try:
-            if app.permissions.menu.accepts(channel, "1"):
-                raise PublicError("identity.busy")
             await app.adapters.identity_notice(
                 destination["active_session"],
                 t("identity.confirm", channel=ctx.channel, actor=ctx.actor, user=ctx.user_id),
@@ -54,7 +51,7 @@ async def register_builtin(app) -> None:
             )
         except BaseException:
             await app.store.execute(
-                "DELETE FROM identity_link_requests WHERE source_uid=? AND target_uid=?", (ctx.user_id, args["user_id"]),
+                "DELETE FROM identity_link_requests WHERE receipt=?", (destination["receipt"],),
             )
             raise
         return {"status": "pending"}

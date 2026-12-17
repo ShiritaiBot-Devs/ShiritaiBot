@@ -203,7 +203,10 @@ async def command(runtime, ctx, text):
                     raise PublicError("identity.invalidMerge")
                 code = await runtime.store.dm.link_code("owner", ctx.session)
                 answer = t("identity.code", code=code["code"])
-            elif ctx.user_id and not ctx.background and await runtime.store.dm.context_valid(ctx):
+            elif (
+                ctx.user_id and ctx.channel_ref and not ctx.background
+                and await runtime.registry.permissions.context_valid(ctx)
+            ):
                 answer = await link_reply(runtime.store.dm, ctx, text)
             else:
                 raise PublicError("identity.unavailable")

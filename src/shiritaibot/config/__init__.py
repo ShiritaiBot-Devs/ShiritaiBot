@@ -939,7 +939,7 @@ class CollaborationConfig(Model):
     member_roles: list[Literal["admin", "maintainer", "member"]] = Field(
         default_factory=lambda: ["admin", "maintainer", "member"]
     )
-    include_enabled_groups: bool = True
+    include_enabled_groups: bool = False
     unified_memory_profile: ProfileId = "default"
     unified_knowledge_library: ProfileId = "default"
 
@@ -1473,13 +1473,12 @@ class Settings(Model):
 
     def collaborative(self, ctx: Context) -> bool:
         config = self.collaboration
-        choice = ctx.collaboration_override
+        # Explicit boundaries take precedence over saved DM and legacy policies.
+        choice = config.boundaries.get(ctx.session, config.boundaries.get(ctx.channel, ctx.collaboration_override))
         if choice == "inherit":
             for key in (ctx.session, ctx.channel):
-                if key in config.boundaries:
-                    choice = config.boundaries[key]
-                    break
-                if policy := self.policy.sessions.get(key):
+                policy = self.policy.sessions.get(key)
+                if policy and policy.collaboration != "inherit":
                     choice = policy.collaboration
                     break
         if choice == "isolated" or ctx.user_tier == "blocked":
@@ -1489,10 +1488,14 @@ class Settings(Model):
         group = ctx.group or ctx.channel.startswith("group:")
         if group and choice != "collaborative" and not config.include_enabled_groups:
             return False
-        if ctx.owner or ctx.background:
+        # Owner and system jobs skip member-role checks only after the session
+        # boundary. A job acting for a user still needs that user's membership.
+        if ctx.owner or (ctx.background and not ctx.user_id and not ctx.user_tier):
             return True
         if group and not ctx.user_id:
-            return not ctx.user_tier
+            # Routing probes inspect a group without a speaker. Never treat an
+            # unresolved sender as a probe just because its tier is missing.
+            return not ctx.actor and not ctx.user_tier
         role = ROLE_ALIASES.get(ctx.user_tier, ctx.user_tier)
         return bool(ctx.user_id and role in config.member_roles)
 
