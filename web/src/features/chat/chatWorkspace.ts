@@ -32,6 +32,7 @@ export function useWorkspaceChange(client: ApiClient) {
         ),
       );
       void cache.invalidateQueries({ queryKey: ["web-chats"] });
+      void cache.invalidateQueries({ queryKey: ["web-workspaces"] });
     },
   });
 }

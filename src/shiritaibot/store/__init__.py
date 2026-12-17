@@ -19,6 +19,11 @@ from shiritaibot.store.identity import backfill_endpoints
 # Call sites log a readable line themselves; this keeps the raw activity kind for debugging.
 log = get_logger("chats.log.source")
 GROUP_MESSAGES_KEPT = RuntimeLimits().group_messages
+WEB_WORKSPACE_LIMIT = 50
+PUT_RECORD = (
+    "INSERT INTO records VALUES(?,?,?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET "
+    "data=excluded.data,scope=excluded.scope,updated=excluded.updated"
+)
 MEMORY_PROFILE_FILTER = "COALESCE(json_extract(data,'$._memory_profile'),'default')=?"
 FINISH_WEB_RECEIPTS = (
     "UPDATE records SET data=json_remove(json_set(data,'$.status',?),'$.payload'),updated=? "
@@ -191,10 +196,7 @@ class Store:
     async def put(self, kind: str, key: str, data: dict, scope: str = "") -> dict:
         stamp = now().timestamp()
         body = {**data, "id": key, "scope": scope}
-        await self.execute(
-            "INSERT INTO records VALUES(?,?,?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data,scope=excluded.scope,updated=excluded.updated",
-            (kind, key, scope, canonical(body), stamp, stamp),
-        )
+        await self.execute(PUT_RECORD, (kind, key, scope, canonical(body), stamp, stamp))
         self.bus.emit({"kind": kind, "id": key})
         return body
 
@@ -565,6 +567,46 @@ class Store:
             (session, session, data, stamp, stamp, mode, path, path),
         )
         self.bus.emit({"kind": "web_context", "id": session})
+
+    async def _web_workspace_history(self) -> list[dict[str, str]]:
+        async with self.db.execute(
+            "SELECT data FROM records WHERE kind='web_workspace_history' AND id='owner'"
+        ) as cursor:
+            if history := await cursor.fetchone():
+                return json.loads(history["data"])["items"]
+        # Seed older installations before replacing a chat's last reference to its directory.
+        rows = await self.db.execute_fetchall(
+            "SELECT id, json_extract(data,'$.path') AS path FROM records "
+            "WHERE kind='web_workspace' AND id GLOB 'web:*' ORDER BY updated DESC, rowid DESC"
+        )
+        recent: dict[Path, dict[str, str]] = {}
+        for row in rows:
+            path = Path(row["path"] or "")
+            if path.is_absolute() and path != session_dir(self.home, "workspaces", row["id"]):
+                recent.setdefault(path, {"session": row["id"], "path": str(path)})
+                if len(recent) == WEB_WORKSPACE_LIMIT:
+                    break
+        return list(recent.values())
+
+    async def web_workspaces(self) -> list[dict[str, str]]:
+        async with self.lock:
+            return await self._web_workspace_history()
+
+    async def set_web_workspace(self, session: str, path: Path | None) -> None:
+        async with self.transaction() as db:
+            recent = await self._web_workspace_history()
+            stamp = now().timestamp()
+            if path is None:
+                await db.execute("DELETE FROM records WHERE kind='web_workspace' AND id=?", (session,))
+            else:
+                data = canonical({"id": session, "scope": session, "path": str(path)})
+                await db.execute(PUT_RECORD, ("web_workspace", session, session, data, stamp, stamp))
+                if path != session_dir(self.home, "workspaces", session):
+                    recent = [item for item in recent if Path(item["path"]) != path]
+                    recent.insert(0, {"session": session, "path": str(path)})
+            history = canonical({"id": "owner", "scope": "", "items": recent[:WEB_WORKSPACE_LIMIT]})
+            await db.execute(PUT_RECORD, ("web_workspace_history", "owner", "", history, stamp, stamp))
+        self.bus.emit({"kind": "web_workspace", "id": session})
 
     async def web_chats(self) -> list[dict]:
         rows = await self.query("""

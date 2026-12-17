@@ -1,12 +1,10 @@
-import * as Menu from "@radix-ui/react-dropdown-menu";
 import type { ChatWorkspaceInfo } from "../../api/types";
-import { FolderOpen, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { desktop } from "../../components/DesktopTitleBar";
 import type { PageProps } from "../../pages/common";
 import { ActionDialog } from "../../ui/workspace";
-import { ComposerMenu } from "./ComposerMenu";
+import { WorkspacePicker } from "./WorkspacePicker";
 import { useWorkspaceChange } from "./chatWorkspace";
 
 export function WorkspaceChip({
@@ -25,12 +23,9 @@ export function WorkspaceChip({
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
   const [suggestions, setSuggestions] = useState<string[] | null>(null);
-  const display = data?.custom
-    ? data.path.split(/[\\/]/).filter(Boolean).at(-1) || data.path
-    : t("defaultWorkspace");
 
   async function save(value: string, create = false) {
-    if (saving) return;
+    if (saving || disabled) return;
     await act(async () => {
       const result = await mutateAsync({ session, path: value, create });
       if ("missing" in result) {
@@ -56,21 +51,14 @@ export function WorkspaceChip({
 
   return (
     <>
-      <ComposerMenu
-        label={t("workspace")}
-        display={display}
-        icon={<FolderOpen size={15} />}
+      <WorkspacePicker
+        client={client}
+        session={session}
+        current={data?.custom ? data.path : ""}
         disabled={disabled || saving}
-      >
-        <Menu.Item onSelect={() => void choose()}>
-          <FolderOpen size={15} />
-          {t("changeWorkspace")}
-        </Menu.Item>
-        <Menu.Item disabled={!data?.custom} onSelect={() => void save("")}>
-          <RotateCcw size={15} />
-          {t("resetWorkspace")}
-        </Menu.Item>
-      </ComposerMenu>
+        onAdd={() => void choose()}
+        onSelect={(value) => void save(value)}
+      />
       <ActionDialog
         title={t(suggestions ? "workspaceMissing" : "workspace")}
         closeLabel={t("common:close")}

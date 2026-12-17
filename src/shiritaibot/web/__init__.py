@@ -965,6 +965,18 @@ def create_app(
     async def web_chats():
         return await runtime.store.web_chats()
 
+    def collaborative_workspace(session: str) -> bool:
+        return runtime.config.value.collaborative(Context(session, "owner", owner=True))
+
+    @api.get("/api/web-workspaces", dependencies=protected)
+    async def web_workspaces(session: WebChatId = "web:owner") -> list[str]:
+        if collaborative_workspace(session):
+            return []
+        return [
+            item["path"] for item in await runtime.store.web_workspaces()
+            if not collaborative_workspace(item["session"])
+        ]
+
     @api.get("/api/onebot/groups", dependencies=protected)
     async def onebot_groups() -> list[dict[str, str | bool]]:
         instances = runtime.adapters.instances
@@ -1029,7 +1041,7 @@ def create_app(
 
     @api.put("/api/web-chats/{session}/workspace", dependencies=protected)
     async def set_workspace(session: WebChatId, body: WebWorkspaceInput):
-        if runtime.config.value.collaborative(Context(session, "owner", owner=True)):
+        if collaborative_workspace(session):
             raise HTTPException(409, t("web.workspaceUnavailable"))
         value = body.path.strip()
         path = Path(value)
@@ -1062,10 +1074,7 @@ def create_app(
                 # A composer can select a workspace before its first message.
                 if await runtime.store.query("SELECT 1 FROM web_chat WHERE id=? AND deleted=1", (session,)):
                     await runtime.store.update_web_chat(session, None, None)
-                if value:
-                    await runtime.store.put("web_workspace", session, {"path": str(path)}, session)
-                else:
-                    await runtime.store.delete("web_workspace", session)
+                await runtime.store.set_web_workspace(session, path if value else None)
         return await get_workspace(session)
 
     @api.post("/api/web-chats/{session}/attachments", dependencies=protected)

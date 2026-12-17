@@ -1,0 +1,100 @@
+.thread-menu.workspace-picker {
+  display: flex;
+  flex-direction: column;
+  width: min(400px, calc(100vw - 24px));
+  max-width: none;
+  max-height: var(--radix-popover-content-available-height);
+  padding: 7px;
+  overflow: auto;
+}
+
+.workspace-picker .workspace-search {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  margin: 0 9px 4px;
+  padding: 0 2px 5px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.workspace-picker .workspace-search input,
+.workspace-picker .workspace-search input:focus {
+  width: 100%;
+  min-width: 0;
+  height: 33px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+}
+
+.workspace-results {
+  max-height: 172px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.workspace-picker-actions {
+  flex: none;
+  margin: 4px 9px 0;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.workspace-picker .workspace-results button,
+.workspace-picker-actions button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  text-align: start;
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.workspace-picker-actions button {
+  margin-inline: -9px;
+  width: calc(100% + 18px);
+}
+
+.workspace-picker button > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.workspace-picker button > span,
+.workspace-picker button small {
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.workspace-picker button svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.workspace-picker .workspace-results button[data-active="true"],
+.workspace-picker-actions button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.workspace-picker > small {
+  padding: 8px 11px;
+  overflow-wrap: anywhere;
+}

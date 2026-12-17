@@ -244,6 +244,7 @@ export interface ApiClient {
   onebotGroups(): Promise<OneBotGroup[]>;
   qqOfficialChats(adapter: string): Promise<QQOfficialChat[]>;
   chatWorkspace(session: string): Promise<ChatWorkspaceInfo>;
+  webWorkspaces(session: string): Promise<string[]>;
   setChatWorkspace(
     session: string,
     path: string,
@@ -608,6 +609,8 @@ export function createClient(getToken: () => string): ApiClient {
       ),
     chatWorkspace: (id) =>
       request("/web-chats/" + encodeURIComponent(id) + "/workspace"),
+    webWorkspaces: (session) =>
+      request("/web-workspaces?session=" + encodeURIComponent(session)),
     setChatWorkspace: (id, path, create = false) =>
       request("/web-chats/" + encodeURIComponent(id) + "/workspace", "PUT", {
         path,
