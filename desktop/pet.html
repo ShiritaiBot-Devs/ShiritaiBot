@@ -2,7 +2,7 @@
 <html>
   <head>
     <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; img-src file:">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; img-src file: blob:">
     <title>ShiritaiBot</title>
     <style>
       body {
@@ -147,6 +147,7 @@
       #compose button {
         display: grid;
         place-items: center;
+        flex: none;
         width: 32px;
         height: 32px;
         padding: 0;
@@ -159,6 +160,24 @@
       #compose button:disabled { opacity: .45; cursor: default; }
       #compose button:enabled:hover { filter: brightness(1.08); }
       #compose button:enabled:active { transform: translateY(1px); }
+      #compose #remove-image {
+        position: relative;
+        width: 42px;
+        background: #eeeaf6;
+        border-width: 1px;
+      }
+      #remove-image img { width: 40px; height: 30px; object-fit: contain; border-radius: 7px; }
+      #remove-image::after {
+        content: "×";
+        position: absolute;
+        right: -5px;
+        top: -5px;
+        width: 15px;
+        border-radius: 50%;
+        background: var(--ink);
+        color: white;
+        font: bold 13px/15px system-ui;
+      }
       #error { color: #ad2442; font-size: 12px; }
       #pet[data-state="approval"] .speech { cursor: pointer; --paper: #fff5d9; }
       @media (prefers-reduced-motion: reduce) {
@@ -177,9 +196,10 @@
     </button>
     <div class="speech" id="compose" hidden>
       <span class="frame"></span>
+      <button id="remove-image" type="button" hidden><img draggable="false" alt=""></button>
       <input type="text" autocomplete="off" maxlength="32000" enterkeyhint="send">
       <span id="error" role="alert" hidden></span>
-      <button type="button" disabled>
+      <button id="send" type="button" disabled>
         <!-- Lucide ArrowUp -->
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
              stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">

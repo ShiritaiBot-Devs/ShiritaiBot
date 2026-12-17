@@ -33,6 +33,7 @@ for (const name of tracked.split("\0").filter(Boolean)) {
 }
 cpSync(join(root, "web/dist"), join(core, "web/dist"), { recursive: true });
 copyFileSync(join(desktop, "backend.py"), join(runtime, "backend.py"));
+copyFileSync(join(desktop, "double_alt.py"), join(runtime, "double_alt.py"));
 if (process.platform === "darwin") copyFileSync(join(desktop, "update_macos.py"), join(runtime, "update_macos.py"));
 
 const paths = run(windows ? "where.exe" : "/usr/bin/which", [uvName],

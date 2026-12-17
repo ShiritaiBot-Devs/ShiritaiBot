@@ -1,0 +1,43 @@
+.shortcut-settings .setting-label {
+  gap: 8px;
+}
+.shortcut-settings .setting-label svg {
+  flex-shrink: 0;
+}
+.shortcut-settings .setting-description {
+  padding-inline-start: 23px;
+}
+.shortcut-settings kbd {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: pre-wrap;
+}
+.shortcut-settings .shortcut-recorder {
+  min-width: min(100%, 82px);
+  color: var(--text);
+}
+.shortcut-settings .shortcut-recorder[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+.shortcut-settings .setting-error {
+  max-width: 240px;
+}
+.shortcut-enable {
+  display: inline-block;
+  font-size: 13px;
+  color: var(--accent);
+  margin-top: 8px;
+}
+@container (max-width: 540px) {
+  .shortcut-settings .setting-row:has(.shortcut-recorder) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .shortcut-settings .setting-row:has(.shortcut-recorder) .setting-value {
+    text-align: start;
+    padding-inline-start: 23px;
+  }
+}

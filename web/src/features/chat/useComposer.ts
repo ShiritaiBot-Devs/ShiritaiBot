@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useChatQueue } from "../../hooks/useChatQueue";
+import { accelerator, useShortcuts } from "../../lib/shortcuts";
 import type { ApiClient } from "../../api/client";
 import type { ChatAttachment } from "../../api/types";
 import type { Action } from "../../pages/common";
@@ -46,6 +47,7 @@ export function useComposer({
 }: ComposerProps) {
   const [text, setText] = useState(() => readValue(draftKey(session)));
   const [lastSent, setLastSent] = useState("");
+  const { bindings } = useShortcuts();
   const queue = useChatQueue(client, act, session, !onConfigure);
   const [attachments, setAttachments] = useState<ChatAttachment[]>(() =>
     queue.initial?.text === text.trim() ? queue.initial.attachments : [],
@@ -255,19 +257,21 @@ export function useComposer({
         return;
       }
     }
-    if (event.key === "Escape") {
+    const key = accelerator(native);
+    if (!key) return;
+    if (key === bindings.stop) {
       if (running) {
         event.preventDefault();
         stop();
       }
       return;
     }
-    if (event.key === "ArrowUp" && text === "" && lastSent) {
+    if (key === bindings.recall && text === "" && lastSent) {
       event.preventDefault();
       setText(lastSent);
       return;
     }
-    if (event.key === "Enter" && !event.shiftKey) {
+    if (key === bindings.send) {
       event.preventDefault();
       send();
     }

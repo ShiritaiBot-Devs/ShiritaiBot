@@ -19,6 +19,12 @@ contextBridge.exposeInMainWorld("shiritaiDesktop", {
     return () => ipcRenderer.removeListener("desktop:update-state", receive);
   },
   preferences: () => ipcRenderer.invoke("desktop:preferences"),
+  recordShortcut: active => ipcRenderer.send("desktop:record-shortcut", active),
+  onShortcutStatus: listener => {
+    const receive = () => listener();
+    ipcRenderer.on("desktop:shortcut-status", receive);
+    return () => ipcRenderer.removeListener("desktop:shortcut-status", receive);
+  },
   savePreference: (key, value) => ipcRenderer.invoke("desktop:save-preferences", key, value),
   selectFolder: (current) => ipcRenderer.invoke("desktop:folder", "workspace", current),
   selectDataFolder: (current) => ipcRenderer.invoke("desktop:folder", "data", current),

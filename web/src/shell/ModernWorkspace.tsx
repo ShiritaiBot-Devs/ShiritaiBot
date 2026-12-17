@@ -1,5 +1,6 @@
 import { PageHeader } from "../ui/primitives";
 import { desktop } from "../components/DesktopTitleBar";
+import { accelerator, useShortcuts } from "../lib/shortcuts";
 import {
   useEffect,
   useLayoutEffect,
@@ -66,6 +67,7 @@ export function ModernWorkspace({
   const { t, i18n } = useTranslation(["shell", "chat", "common"]);
   const { session, client, onSelectSession, draftSessions } = chat;
   const cache = useQueryClient();
+  const { bindings } = useShortcuts();
   const directory = useThreadDirectory(client, draftSessions, session);
   const { data: threads, isFetching, isError } = directory.chats;
   const [newChatKey, setNewChatKey] = useState(0);
@@ -193,16 +195,18 @@ export function ModernWorkspace({
         event.defaultPrevented ||
         event.isComposing ||
         event.repeat ||
-        event.shiftKey ||
-        event.altKey ||
-        (!event.metaKey && !event.ctrlKey) ||
+        (!event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          !/^F\d/.test(event.key)) ||
         document.querySelector(
           'dialog[open],[role="dialog"][data-state="open"],[role="menu"][data-state="open"]',
         )
       )
         return;
-      const key = event.key.toLowerCase();
-      if (key === "s" && onSave) {
+      const key = accelerator(event);
+      if (!key) return;
+      if (key === bindings.save && onSave) {
         event.preventDefault();
         onSave();
         return;
@@ -213,15 +217,15 @@ export function ModernWorkspace({
           event.target.closest("input,textarea,select"))
       )
         return;
-      if (key === "k") {
+      if (key === bindings.search) {
         event.preventDefault();
         setPalette(true);
       }
-      if (key === ",") {
+      if (key === bindings.settings) {
         event.preventDefault();
         go("settings/general");
       }
-      if (key === "n") {
+      if (key === bindings.newChat) {
         event.preventDefault();
         newThread();
       }

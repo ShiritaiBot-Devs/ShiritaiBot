@@ -4,6 +4,7 @@ import {
   Smile,
   MonitorCog,
   Info,
+  Keyboard,
   Brain,
   Network,
   Orbit,
@@ -63,7 +64,10 @@ export const features: WorkspaceGroup[] = [
   },
 ];
 export const settingsSections = [
-  { id: "application", pages: ["general", "appearance", "persona", "limits"] },
+  {
+    id: "application",
+    pages: ["general", "appearance", "shortcuts", "persona", "limits"],
+  },
   {
     id: "abilities",
     pages: [
@@ -88,6 +92,11 @@ export const settingsGroups: WorkspaceGroup[] = [
     id: "appearance",
     icon: Sun,
     entries: [["settings/appearance", "settings"]],
+  },
+  {
+    id: "shortcuts",
+    icon: Keyboard,
+    entries: [["settings/shortcuts", "settings"]],
   },
   {
     id: "persona",

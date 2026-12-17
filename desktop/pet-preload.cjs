@@ -144,49 +144,81 @@ window.addEventListener("DOMContentLoaded", () => {
   });
 
   const input = composer.querySelector("input");
-  const send = composer.querySelector("button");
+  const send = composer.querySelector("#send");
+  const remove = composer.querySelector("#remove-image");
+  const thumbnail = remove.querySelector("img");
+  let imageId;
   const error = composer.querySelector("#error");
-  input.placeholder = chinese ? "问问ShiritaiBot..." : "Ask ShiritaiBot...";
+  const placeholder = chinese ? "问问ShiritaiBot..." : "Ask ShiritaiBot...";
+  input.placeholder = placeholder;
   input.setAttribute("aria-label", input.placeholder);
   send.title = chinese ? "发送" : "Send";
   send.setAttribute("aria-label", send.title);
+  remove.title = chinese ? "移除截图" : "Remove screenshot";
+  remove.setAttribute("aria-label", remove.title);
   error.textContent = chinese ? "发送失败，请重试" : "Failed. Try again.";
 
+  function updateControls() {
+    remove.disabled = input.readOnly;
+    send.disabled = input.readOnly || (!input.value.trim() && !imageId);
+    error.hidden = true;
+  }
+  function setImage(id, png) {
+    if (imageId) URL.revokeObjectURL(thumbnail.src);
+    imageId = id;
+    remove.hidden = !id;
+    if (id) thumbnail.src = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+    else thumbnail.removeAttribute("src");
+    updateControls();
+  }
+  remove.onclick = () => {
+    ipcRenderer.send("pet:remove-image", imageId);
+    setImage();
+    input.focus();
+  };
   function hideComposer() {
     setBubble({ composing: false });
+    setImage();
   }
   function closeComposer() {
     if (composer.hidden) return;
-    ipcRenderer.send("pet:cancel");
+    ipcRenderer.send("pet:cancel", imageId);
     hideComposer();
   }
   async function submit() {
     const text = input.value.trim();
-    if (input.readOnly || !text) return;
+    if (input.readOnly || (!text && !imageId)) return;
+    const sentImage = imageId;
     input.readOnly = true;
-    send.disabled = true;
-    error.hidden = true;
-    const accepted = await ipcRenderer.invoke("pet:submit", text).catch(() => false);
+    updateControls();
+    const accepted = await ipcRenderer.invoke("pet:submit", text, sentImage).catch(() => false);
     input.readOnly = false;
+    if (accepted) input.value = "";
+    updateControls();
+    if (sentImage !== imageId || composer.hidden) return;
     if (accepted) {
-      input.value = "";
       closeComposer();
     } else {
-      send.disabled = false;
       error.hidden = false;
       input.focus();
     }
   }
-  ipcRenderer.on("pet:compose", () => {
+  input.addEventListener("focus", () => { input.placeholder = placeholder; });
+  ipcRenderer.on("pet:compose", (_event, id, png, ready) => {
+    setImage(id, png);
     setBubble({ composing: true });
-    input.focus();
+    if (ready) input.focus();
+    else {
+      input.blur();
+      input.placeholder = chinese ? "点击此处输入问题" : "Click here to type";
+    }
+  });
+  window.addEventListener("focus", () => {
+    if (!composer.hidden) input.focus();
   });
   ipcRenderer.on("pet:cancel", hideComposer);
   window.addEventListener("blur", closeComposer);
-  input.oninput = () => {
-    send.disabled = !input.value.trim();
-    error.hidden = true;
-  };
+  input.oninput = updateControls;
   send.onclick = submit;
   window.addEventListener("keydown", event => {
     if (composer.hidden || event.isComposing || event.keyCode === 229) return;

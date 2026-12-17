@@ -2,6 +2,11 @@ import { Copy, Minus, Square, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BrandWordmark } from "./BrandWordmark";
+import type {
+  GlobalAction,
+  ShortcutAction,
+  ShortcutMap,
+} from "../lib/shortcuts";
 
 export interface DesktopUpdateState {
   phase:
@@ -31,6 +36,8 @@ declare global {
           | "relaunch",
       ) => void;
       preferences: () => Promise<DesktopPreferences>;
+      recordShortcut: (active: boolean) => void;
+      onShortcutStatus: (listener: () => void) => () => void;
       petSession: (session: string) => void;
       forgetPetSession: (session: string) => void;
       onPetAction: (
@@ -47,7 +54,7 @@ declare global {
           | "closeBehavior"
           | "notifications"
           | "petEnabled"
-          | "petShortcut"
+          | "shortcuts"
           | "launchAtLogin"
           | "theme"
           | "appearance",
@@ -69,8 +76,9 @@ export interface DesktopPreferences {
   closeBehavior: "ask" | "quit" | "tray";
   notifications: boolean;
   petEnabled: boolean;
-  petShortcut: string;
-  petShortcutActive: boolean;
+  shortcuts: ShortcutMap;
+  globalDefaults: Record<GlobalAction, string>;
+  unavailableShortcuts: ShortcutAction[];
   launchAtLogin?: boolean;
   dataDirectory: string;
   activeDirectory: string;

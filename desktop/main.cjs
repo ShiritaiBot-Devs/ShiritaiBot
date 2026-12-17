@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, screen, shell, Tray } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, screen, shell, Tray } = require("electron");
 const { execFile, spawn } = require("node:child_process");
 const { constants, existsSync, mkdirSync } = require("node:fs");
 const { access, mkdir, readFile, readdir } = require("node:fs/promises");
@@ -8,7 +8,10 @@ const { delimiter, dirname, join } = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
-const { closeBehaviors, dataFolder, isValidAppearance, loadPreferences, petShortcuts, writePreferences } = require("./preferences.cjs");
+const { closeBehaviors, dataFolder, isValidAppearance, loadPreferences, writePreferences } = require("./preferences.cjs");
+const { createShortcuts, globalDefaults, validShortcuts } = require("./shortcuts.cjs");
+const createCapture = require("./capture.cjs");
+const submitPetChat = require("./pet-submit.cjs");
 const createPet = require("./pet.cjs");
 const { createUpdater, launchWindowsInstaller } = require("./updates.cjs");
 const createCopyTextHandler = require("./copy-text.cjs");
@@ -96,17 +99,25 @@ function viewedChat() {
   return window.isVisible() && !window.isMinimized() && window.isFocused() ? currentChat : "";
 }
 
-async function submitPetChat(text, id) {
-  if (!server || quitting) return false;
-  const token = await readFile(join(activeDirectory, "web.token"), "utf8");
-  const response = await fetch(`http://127.0.0.1:${port}/api/messages`, {
-    method: "POST",
-    headers: { Authorization: "Bearer " + token.trim(), "Content-Type": "application/json" },
-    body: JSON.stringify({ session: "web:" + id, client_id: id, text, stream_reply: true }),
-    signal: AbortSignal.timeout(15000),
-    redirect: "error",
-  });
-  return response.ok && Boolean((await response.json()).status);
+const capture = createCapture({
+  tr,
+  onImage: png => pet.compose(png),
+  onError: message => void dialog.showMessageBox({ type: "warning", title: "ShiritaiBot", message }),
+});
+let recording = false;
+const shortcuts = createShortcuts({
+  globalShortcut,
+  trigger(action) {
+    if (quitting || recording || !preferences.petEnabled) return;
+    if (action === "pet") pet.compose();
+    else void capture.start(action);
+  },
+});
+
+function setRecording(active) {
+  if (recording === active || quitting) return;
+  recording = active;
+  shortcuts.configure(recording ? {} : preferences, server);
 }
 
 function updateTray() {
@@ -132,6 +143,8 @@ function hideInTray() {
 }
 
 function configurePet() {
+  if (!preferences.petEnabled) capture.cancel();
+  if (!recording) shortcuts.configure(preferences, server);
   pet.configure(preferences);
   server?.stdin.write(preferences.petEnabled ? "1" : "0");
   if (preferences.petEnabled || tray) updateTray();
@@ -225,8 +238,13 @@ function createWindow() {
   });
   nativeTheme.on("updated", updateWindowColors);
   window.on("focus", () => pet.read(viewedChat()));
+  window.on("blur", () => setRecording(false));
+  window.webContents.on("render-process-gone", () => setRecording(false));
   window.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
-    if (mainFrame && !inPlace) currentChat = "";
+    if (mainFrame && !inPlace) {
+      setRecording(false);
+      currentChat = "";
+    }
   });
   window.once("closed", () => nativeTheme.off("updated", updateWindowColors));
   window.on("close", (event) => {
@@ -417,6 +435,15 @@ async function runBackend() {
       if (!python) throw new Error("Python did not report a runtime environment.");
       if (!openingWindow) showStartupStage("starting");
       const code = await runPython(python, ["serve", home, String(port)], home, (message) => {
+        if (message.doubleAlt) {
+          shortcuts.doubleAlt();
+          return;
+        }
+        if (typeof message.doubleAltAvailable === "boolean") {
+          shortcuts.setAvailable(message.doubleAltAvailable);
+          if (!quitting) window.webContents.send("desktop:shortcut-status");
+          return;
+        }
         if (message.petClip) {
           if (preferences.petEnabled) pet.animate(message.petClip);
           return;
@@ -501,11 +528,15 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle("desktop:check-update", event => validSender(event) && updater.check());
     ipcMain.handle("desktop:install-update", event => validSender(event) && !quitting && updater.apply());
     const supportsLoginItem = app.isPackaged && (windows || process.platform === "darwin");
-    const settings = () => ({ ...preferences, activeDirectory, petShortcutActive: pet.shortcutActive(),
+    const settings = () => ({ ...preferences, activeDirectory, globalDefaults,
+      unavailableShortcuts: recording ? [] : shortcuts.unavailable(preferences),
       ...(supportsLoginItem ? { launchAtLogin: app.getLoginItemSettings().openAtLogin } : {}),
     });
     ipcMain.handle("desktop:preferences", (event) => {
       if (validSender(event)) return settings();
+    });
+    ipcMain.on("desktop:record-shortcut", (event, active) => {
+      if (validSender(event) && typeof active === "boolean" && (!active || window.isFocused())) setRecording(active);
     });
     ipcMain.handle("desktop:save-preferences", async (event, key, value) => {
       if (!validSender(event)) return;
@@ -513,8 +544,11 @@ if (!app.requestSingleInstanceLock()) {
         app.setLoginItemSettings({ openAtLogin: value });
       }
       if ((key === "petEnabled" && typeof value === "boolean") ||
-        (key === "petShortcut" && petShortcuts.has(value))) {
+        (key === "shortcuts" && validShortcuts(value))) {
         await savePreferences({ [key]: value });
+        // The renderer may still be finishing the recording effect. Report the
+        // actual registration result for the newly saved shortcuts.
+        if (key === "shortcuts") recording = false;
         if (!quitting) configurePet();
       }
       if ((key === "closeBehavior" && closeBehaviors.has(value)) ||
@@ -568,7 +602,7 @@ if (!app.requestSingleInstanceLock()) {
     pet = createPet({
       assets: startupAssets,
       tr,
-      submit: submitPetChat,
+      submit: (...args) => server && !quitting && submitPetChat({ activeDirectory, port }, ...args),
       open: (action, session) => {
         if (quitting) return;
         if (session && session !== currentChat) currentChat = "";
@@ -593,7 +627,11 @@ if (!app.requestSingleInstanceLock()) {
   app.on("activate", () => { if (window) showWindow(); });
   app.on("window-all-closed", () => app.quit());
   app.on("before-quit", (event) => {
-    if (!quitting) pet?.configure({ petEnabled: false });
+    if (!quitting) {
+      shortcuts.configure({});
+      capture.cancel();
+      pet?.configure({ petEnabled: false });
+    }
     if (stopped || (!dev && !child && !finishUpdate)) {
       quitting = true;
       return;

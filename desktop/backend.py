@@ -181,6 +181,7 @@ async def forward_notifications(events, pet_enabled):
 
 def serve(home, port):
     import uvicorn
+    from double_alt import watch_double_alt
 
     from shiritaibot.web import create_app
 
@@ -200,6 +201,13 @@ def serve(home, port):
         async def serve(self, sockets=None):
             loop = asyncio.get_running_loop()
             pet_enabled = asyncio.Event()
+            double_alt = None
+
+            def set_double_alt(enabled):
+                nonlocal double_alt
+                if double_alt:
+                    double_alt.cancel()
+                double_alt = asyncio.create_task(watch_double_alt(report)) if enabled else None
 
             def watch_host():
                 while command := os.read(sys.stdin.fileno(), 4096):
@@ -208,6 +216,8 @@ def serve(home, port):
                             loop.call_soon_threadsafe(request_restart)
                         elif byte in b"01":
                             loop.call_soon_threadsafe(pet_enabled.set if byte == ord("1") else pet_enabled.clear)
+                        elif byte in b"ax":
+                            loop.call_soon_threadsafe(set_double_alt, byte == ord("a"))
                 try:
                     loop.call_soon_threadsafe(setattr, self, "should_exit", True)
                 except RuntimeError:
@@ -224,6 +234,7 @@ def serve(home, port):
                 await super().serve(sockets=sockets)
             finally:
                 bus.subscribers.discard(events)
+                set_double_alt(False)
                 notifications.cancel()
                 pet.cancel()
                 await asyncio.gather(notifications, pet, return_exceptions=True)

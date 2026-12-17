@@ -98,6 +98,7 @@ export function HelpPopover({
 }
 export function SettingRow({
   label,
+  icon,
   help,
   description,
   error,
@@ -106,6 +107,7 @@ export function SettingRow({
   children,
 }: {
   label: string;
+  icon?: ReactNode;
   help?: string;
   description?: ReactNode;
   error?: ReactNode;
@@ -129,6 +131,7 @@ export function SettingRow({
     >
       <div className="setting-copy">
         <div className="setting-label">
+          {icon}
           <span id={id}>{label}</span>
           {help && <HelpPopover label={label}>{help}</HelpPopover>}
         </div>

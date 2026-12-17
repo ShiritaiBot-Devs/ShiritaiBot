@@ -3,10 +3,10 @@ const { randomUUID } = require("node:crypto");
 const { mkdir, readFile, realpath, rename, writeFile } = require("node:fs/promises");
 const { dirname, isAbsolute, join, relative, sep } = require("node:path");
 const { promisify } = require("node:util");
+const { validShortcuts } = require("./shortcuts.cjs");
 
 const exec = promisify(execFile);
 const closeBehaviors = new Set(["ask", "quit", "tray"]);
-const petShortcuts = new Set(["", "CommandOrControl+Shift+Space", "CommandOrControl+Shift+J", "Alt+Shift+Space"]);
 
 function isValidAppearance(value) {
   if (typeof value !== "string" || value.length > 2048) return false;
@@ -37,6 +37,7 @@ async function loadPreferences(userData, { useInstallerFolder = true } = {}) {
     if (error.code !== "ENOENT") throw error;
   }
   const installed = useInstallerFolder && !saved.dataDirectory ? await installerFolder() : "";
+  const shortcuts = saved.shortcuts ?? { pet: saved.petShortcut };
   return {
     closeBehavior: closeBehaviors.has(saved.closeBehavior) ? saved.closeBehavior : "ask",
     notifications: saved.notifications !== false,
@@ -44,7 +45,7 @@ async function loadPreferences(userData, { useInstallerFolder = true } = {}) {
     ...(isValidAppearance(saved.appearance) ? { appearance: saved.appearance } : {}),
     dataDirectory: saved.dataDirectory || installed || join(userData, "data"),
     petEnabled: saved.petEnabled === true,
-    petShortcut: petShortcuts.has(saved.petShortcut) ? saved.petShortcut : "CommandOrControl+Shift+Space",
+    shortcuts: validShortcuts(shortcuts) ? shortcuts : {},
     petPosition: saved.petPosition && Number.isInteger(saved.petPosition.x) && Number.isInteger(saved.petPosition.y)
       ? { x: saved.petPosition.x, y: saved.petPosition.y } : undefined,
   };
@@ -68,4 +69,4 @@ async function dataFolder(path, executable) {
   return resolved;
 }
 
-module.exports = { closeBehaviors, dataFolder, isValidAppearance, loadPreferences, petShortcuts, writePreferences };
+module.exports = { closeBehaviors, dataFolder, isValidAppearance, loadPreferences, writePreferences };

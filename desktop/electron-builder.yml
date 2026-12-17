@@ -11,7 +11,13 @@ files:
   - startup.html
   - pet.html
   - pet.cjs
+  - pet-focus.cjs
   - pet-preload.cjs
+  - pet-submit.cjs
+  - shortcuts.cjs
+  - capture.cjs
+  - capture.html
+  - capture-preload.cjs
   - preferences.cjs
   - updates.cjs
 extraResources:

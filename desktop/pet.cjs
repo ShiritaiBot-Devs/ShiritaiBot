@@ -1,7 +1,8 @@
-const { BrowserWindow, globalShortcut, ipcMain, Menu, screen } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, screen } = require("electron");
 const { randomUUID } = require("node:crypto");
 const { join } = require("node:path");
 const { pathToFileURL } = require("node:url");
+const windowsFocus = process.platform === "win32" ? require("./pet-focus.cjs") : null;
 
 // Reserve the full bubble from the start. The saved point still anchors the 148 x 150 pet.
 const width = 300, height = 180;
@@ -21,9 +22,9 @@ function position(point) {
 }
 
 module.exports = function createPet({ assets, tr, open, submit, savePosition, updateTray }) {
-  let pet, shortcut, timeout;
+  let pet, timeout, focusRetry;
   let anchor, offset, expanded = false, composing = false;
-  let pending, submitting = false;
+  let screenshot, pending, submitting = false;
   let clip = "idle";
   let result, resultTimer;
   const unread = new Set();
@@ -35,20 +36,42 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
     return pet && event.sender === pet.webContents && event.senderFrame === event.sender.mainFrame
       && event.senderFrame.url === url.href;
   }
-  function compose() {
+  function setScreenshot(png) {
+    if (!png && !screenshot) return;
+    screenshot = png && { id: randomUUID(), png };
+    pending = undefined;
+  }
+  function compose(png) {
     if (!pet) return;
+    clearTimeout(focusRetry);
+    const view = pet;
+    const previous = windowsFocus?.foreground();
+    const hidden = !view.isVisible();
+    if (png) setScreenshot(png);
     composing = true;
     render();
-    if (!pet.isVisible()) {
-      pet.show();
-      updateTray();
+    // Finish any native focus transitions before opening the bubble. A transient
+    // blur while switching input queues would otherwise immediately dismiss it.
+    if (hidden) view.showInactive();
+    if (process.platform === "darwin") app.focus({ steal: true });
+    function openInput() {
+      if (view !== pet || !composing || !view.isVisible()) return;
+      const ready = !windowsFocus || windowsFocus.activatePet(view, previous);
+      view.webContents.send("pet:compose", screenshot?.id, screenshot?.png, ready);
+      if (ready) {
+        if (!windowsFocus) view.focus();
+        view.webContents.focus();
+      }
+      return ready;
     }
-    if (!pet.isFocused()) pet.focus();
-    pet.webContents.send("pet:compose");
+    if (openInput() === false) focusRetry = setTimeout(openInput, 60);
+    if (hidden) updateTray();
   }
   function cancel() {
     if (!composing) return;
+    clearTimeout(focusRetry);
     composing = false;
+    setScreenshot();
     pet.webContents.send("pet:cancel");
     render();
   }
@@ -59,15 +82,23 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
     open("chat", session);
   }
   ipcMain.on("pet:chat", event => { if (valid(event)) activate(); });
-  ipcMain.on("pet:cancel", event => { if (valid(event)) cancel(); });
-  ipcMain.handle("pet:submit", async (event, text) => {
-    if (!valid(event) || !composing || submitting || typeof text !== "string" ||
-        !text.trim() || text.length > 32000) return false;
+  // A new capture can arrive while the previous bubble's IPC is still in transit.
+  ipcMain.on("pet:cancel", (event, imageId) => {
+    if (valid(event) && imageId === screenshot?.id) cancel();
+  });
+  ipcMain.on("pet:remove-image", (event, imageId) => {
+    if (valid(event) && imageId === screenshot?.id) setScreenshot();
+  });
+  ipcMain.handle("pet:submit", async (event, text, imageId) => {
+    if (!valid(event) || !composing || submitting || imageId !== screenshot?.id ||
+        typeof text !== "string" || (!text.trim() && !screenshot) || text.length > 32000) return false;
     // An acknowledgement may be lost after the inbox has already accepted a message.
-    if (pending?.text !== text) pending = { text, id: randomUUID() };
+    if (pending?.text !== text) {
+      pending = { text, id: randomUUID(), attachment: screenshot && { png: screenshot.png } };
+    }
     submitting = true;
     try {
-      if (!await submit(text, pending.id)) return false;
+      if (!await submit(text, pending.id, pending.attachment)) return false;
       pending = undefined;
       return true;
     } catch {
@@ -82,7 +113,7 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
   ipcMain.on("pet:menu", event => {
     if (!valid(event)) return;
     Menu.buildFromTemplate([
-      { label: tr("新对话", "New chat"), click: compose },
+      { label: tr("新对话", "New chat"), click: () => compose() },
       { label: tr("打开工作台", "Open workspace"), click: () => open() },
       { label: tr("查看待审批", "Review approvals"), click: () => open("approvals") },
       { type: "separator" },
@@ -203,15 +234,11 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
     render();
   }
 
-  function configure({ petEnabled, petPosition, petShortcut }) {
-    const desired = petEnabled && petShortcut;
-    if (shortcut && shortcut !== desired) {
-      globalShortcut.unregister(shortcut);
-      shortcut = undefined;
-    }
-    if (desired && !shortcut && globalShortcut.register(desired, activate)) shortcut = desired;
+  function configure({ petEnabled, petPosition }) {
     if (!petEnabled) {
+      clearTimeout(focusRetry);
       composing = false;
+      screenshot = undefined;
       pending = undefined;
       unread.clear();
       resetActivity();
@@ -255,8 +282,7 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
   }
 
   return {
-    configure, animate, output, finish, read, resetActivity,
-    shortcutActive: () => Boolean(shortcut),
+    configure, compose, animate, output, finish, read, resetActivity,
     visible: () => pet?.isVisible(),
     toggle() {
       cancel();

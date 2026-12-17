@@ -1,6 +1,12 @@
 import i18n, { LOCALES, tx } from "../../i18n";
 import { settingsGroups } from "../../router/workspaceNavigation";
 import { limitSections, limitTabs } from "./limitFields";
+import { desktop } from "../../components/DesktopTitleBar";
+import {
+  chatActions,
+  globalActions,
+  workspaceActions,
+} from "../../lib/shortcuts";
 
 const domains: Record<string, string[]> = {
   general: ["basicSettings"],
@@ -61,6 +67,11 @@ const legacyAccessFields: Record<string, string> = {
   autoGroups: "auto_enable_new_groups",
 };
 const extraFields: Record<string, string[]> = {
+  shortcuts: [
+    ...(desktop ? globalActions : []),
+    ...workspaceActions,
+    ...chatActions,
+  ].map((action) => "settings:shortcuts." + action),
   general: [
     "common:language.label",
     "settings:language.botLabel",

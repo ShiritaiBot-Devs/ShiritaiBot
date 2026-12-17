@@ -1,4 +1,5 @@
 import { AppearanceSettings } from "../features/settings/AppearanceSettings";
+import { ShortcutSettings } from "../features/settings/ShortcutSettings";
 import { dirtySettings } from "../providers/dirtySettings";
 import { LoadingBar } from "../components/LoadingBar";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
@@ -297,6 +298,8 @@ export function WorkspaceShell() {
         {busy && <LoadingBar label={t("busy.working")} />}
         {route.path === "settings/appearance" ? (
           <AppearanceSettings />
+        ) : route.path === "settings/shortcuts" ? (
+          <ShortcutSettings />
         ) : (
           page !== "chat" && content
         )}
