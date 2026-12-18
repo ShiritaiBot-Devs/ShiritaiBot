@@ -136,7 +136,11 @@ shiritaibot token             # 一键安装（macOS / Linux）
 
 欢迎参与ShiritaiBot的开发！
 
-[![贡献者](https://contrib.rocks/image?repo=ShiritaiBot-Devs/ShiritaiBot)](https://github.com/ShiritaiBot-Devs/ShiritaiBot/graphs/contributors)
+<a href="https://github.com/ShiritaiBot-Devs/ShiritaiBot/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=ShiritaiBot-Devs/ShiritaiBot&anon=1" />
+</a>
+
+Made with [contrib.rocks](https://contrib.rocks).
 
 加入ShiritaiBot Issue反馈群，参与ShiritaiBot的后续工作：1134225815
 
