@@ -16,6 +16,8 @@ license: AGPL-3.0-or-later
 
 先调用 `watch_lint` 检查脚本。已有监听可用 `{"id":"监听 ID","use_last_observation":true,"script":"..."}` 回放最近的完整样本及采样前的状态。也可用原探针定义加 `use_last_observation=true` 重试本会话的 live 试跑。试跑缓存最多保留最近 16 个会话与探针组合，重启后清空。两种回放都支持覆盖 `state`，样本上限为 4 MiB。试跑失败时查看 `error_type` 和 `error`。
 
+需要 Bearer 时，先由管理员为已有 Watch ID 和精确域名授权，再用 watch_update 在 HTTP params 设置 `"secret_ref":"secret:health"`。仅支持公共 HTTPS 443，脚本只读 `data["status"]`。不跟随重定向，不传自定义头或 allow_hosts，勿询问令牌明文。
+
 HTTP 探针可在 `params` 里设置 `"allow_hosts":["www.nmc.cn"]`，允许此域名解析到 Clash 的 `198.18.0.0/15` 或 `2001:2::/48` 网段。命令探针支持原有 `command` 或直接传 `argv`，例如 `["powershell","-NoProfile","-ExecutionPolicy","Bypass","-File","probe.ps1"]`。加 `"parse":"json"` 后可从 `data["json"]` 读取最多 256 KiB 的 UTF-8 JSON，stdout 和 stderr 的文本预览各保留 16 KiB。
 
 排查未通知时，用 `watch_list` 查看最近十条 `timeline`。`pending_semantic` 是排队等待语义核验的样本数，预算恢复后按顺序补判，不代表未命中。`probe_errors` 和 `last_probe_error` 表示采集失败，即使脚本正常返回也不能据此认定目标正常。推送在退避期间排队；有 ID 的事件按监听去重 30 天。取消、到期或重建规则会清空待处理队列。

@@ -16,6 +16,8 @@ Use routine_create for time-only reminders and periodic jobs. A scheduled check 
 
 Run `watch_lint` to check a script. Replay an existing watch's latest complete observation and pre-sample state with `{"id":"watch ID","use_last_observation":true,"script":"..."}`. To retry a live test in the same session, pass the same probe definition and `use_last_observation=true`. Live tests cache the 16 most recent session/probe pairs until restart. Both replay forms accept a `state` override and samples up to 4 MiB. Inspect `error_type` and `error` on failure.
 
+For Bearer authentication, have an admin grant an existing watch ID access to an exact host. Then use watch_update to set `"secret_ref":"secret:health"` in HTTP params. Public HTTPS on port 443 only. Scripts receive only `data["status"]`. Redirects, custom headers and allow_hosts are disabled. Never request a raw token.
+
 An HTTP probe can set `"allow_hosts":["www.nmc.cn"]` in `params` to allow that host to resolve into Clash's `198.18.0.0/15` or `2001:2::/48` range. Command probes accept either `command` or a direct argument vector such as `["powershell","-NoProfile","-ExecutionPolicy","Bypass","-File","probe.ps1"]`. Set `"parse":"json"` to read up to 256 KiB of UTF-8 JSON from `data["json"]`. The stdout and stderr previews each retain 16 KiB.
 
 To diagnose missed alerts, inspect the last ten `timeline` entries with `watch_list`. `pending_semantic` counts samples awaiting review, not negative results. Reviews resume in order when the budget resets. Check `probe_errors` and `last_probe_error` even when the script succeeds. Pushes queue during backoff; event IDs are deduplicated per watch for 30 days. Cancellation, expiry or a rule rebuild clears queued work.

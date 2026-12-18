@@ -17,6 +17,7 @@ import { MetricStrip, SectionHeader, Toolbar } from "../../ui/primitives";
 import { IconButton } from "../../ui/workspace";
 import { LoadingBar } from "../../components/LoadingBar";
 import i18n from "../../i18n";
+import { WatchCredentialsPanel } from "./WatchCredentialsPanel";
 import { WatchCard } from "./WatchCard";
 import { formatWatchScope } from "./watchFormat";
 import "./watches.css";
@@ -168,16 +169,19 @@ export function WatchesView({ client, act }: PageProps) {
         <SectionHeader
           title={t("overview")}
           actions={
-            <IconButton
-              label={t("refresh")}
-              disabled={watches.isFetching}
-              onClick={() => void watches.refetch()}
-            >
-              <RefreshCw
-                size={16}
-                className={watches.isFetching ? "spinner" : undefined}
-              />
-            </IconButton>
+            <>
+              <WatchCredentialsPanel client={client} act={act} watches={all} />
+              <IconButton
+                label={t("refresh")}
+                disabled={watches.isFetching}
+                onClick={() => void watches.refetch()}
+              >
+                <RefreshCw
+                  size={16}
+                  className={watches.isFetching ? "spinner" : undefined}
+                />
+              </IconButton>
+            </>
           }
         />
         {watches.data && (

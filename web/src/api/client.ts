@@ -115,6 +115,18 @@ type WatchResult =
   | "rule_error"
   | "semantic_error";
 
+export interface WatchCredentials {
+  names: string[];
+  grants: {
+    watch_id: string;
+    secret_id: string;
+    hosts: string[];
+    scope: string;
+    user_id: string;
+    last_used: string | null;
+  }[];
+}
+
 export interface WatchRecord {
   id: string;
   title: string;
@@ -162,6 +174,9 @@ export interface WatchRecord {
 
 export interface ApiClient {
   watches(): Promise<WatchRecord[]>;
+  watchCredentials(): Promise<WatchCredentials>;
+  setSecret(name: string, value: string): Promise<void>;
+  grantWatchSecret(id: string, name: string, hosts: string[]): Promise<void>;
   watchAction(id: string, action: string): Promise<{ webhook_url?: string }>;
   health(): Promise<Health>;
   sessionLocales(): Promise<SessionLocale[]>;
@@ -462,6 +477,15 @@ export function createClient(getToken: () => string): ApiClient {
 
   return {
     watches: () => request<WatchRecord[]>("/watch"),
+    watchCredentials: () => request<WatchCredentials>("/watch/credentials"),
+    setSecret: (name, value) =>
+      request<void>(`/secrets/${encodeURIComponent(name)}`, "PUT", { value }),
+    grantWatchSecret: (id, name, hosts) =>
+      request<void>(
+        `/watch/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`,
+        "PUT",
+        { hosts },
+      ),
     watchAction: (id, action) =>
       request<{ webhook_url?: string }>(
         `/watch/${encodeURIComponent(id)}/${action}`,
