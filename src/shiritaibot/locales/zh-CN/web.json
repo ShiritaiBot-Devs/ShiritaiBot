@@ -34,6 +34,9 @@
     "update": "收到管理后台更新请求：{kind} {ref}",
     "restart": "收到管理后台重启请求，正在关闭服务"
   },
+  "branchBusy": "请等待当前任务和审批结束后，再编辑消息或切换版本。",
+  "branchUnavailable": "这条消息已无法编辑或切换版本，请刷新对话。",
+  "editTextOnly": "请输入纯文本消息，不能包含命令或附件。",
   "chatBusy": "请先停止当前任务，再删除对话。",
   "chatNameEmpty": "对话名称不能为空",
   "mainOnly": "仅支持 Main 会话，Proactive Loop 请修改默认权限",

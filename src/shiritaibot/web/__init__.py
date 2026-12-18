@@ -27,6 +27,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from shiritaibot import __version__ as BOT_VERSION
 from shiritaibot.adapters.onebot11 import OneBot
 from shiritaibot.adapters.qq_official import MAX_CALLBACK_BYTES, CallbackError, QQOfficial
+from shiritaibot.agent import STOP_MESSAGES
 from shiritaibot.agent.commands import help_section_titles, visible_builtin_commands
 from shiritaibot.agent.context import context_usage
 from shiritaibot.agent.plan import read_plan
@@ -67,6 +68,7 @@ from shiritaibot.proactive import PREPARE_SESSION
 from shiritaibot.prompts import prompt as prompt_text
 from shiritaibot.routine import RoutineItem
 from shiritaibot.skill import MAX_ARCHIVE as MAX_SKILL_ARCHIVE
+from shiritaibot.store import branches
 from shiritaibot.store.statistics import (
     MAX_STATS_HOURS,
     statistics,
@@ -125,6 +127,16 @@ class MessageInput(Model):
 
 
 WebChatId = Annotated[str, Field(pattern=r"^web:[a-zA-Z0-9_-]{1,80}$")]
+MessageSeq = Annotated[int, Field(gt=0, le=2**63 - 1)]
+
+
+class EditMessageInput(Model):
+    text: str = Field(min_length=1, max_length=32000)
+    stream_reply: bool = True
+
+
+class BranchInput(Model):
+    target: MessageSeq
 
 
 class WebChatUpdate(Model):
@@ -783,6 +795,23 @@ def create_app(
         ctx = runtime.permissions.context(await runtime.permissions.stored_target_context(session))
         return settings.context_memory(ctx)
 
+    async def branch_busy(session: str) -> bool:
+        # Routine turns have their own actor key but read their origin's history.
+        if runtime.runtime.busy(session) or any(
+            actor.current and actor.context and actor.context.session == session
+            for actor in runtime.runtime.actors.values()
+        ):
+            return True
+        return bool(await runtime.store.query(
+            """SELECT 1 FROM records WHERE scope=? AND (
+              (kind IN ('turn','approval','subagent_run') AND json_extract(data,'$.status')
+                  IN ('queued','running','waiting_approval','pending'))
+              OR (kind='session_goals' AND json_extract(data,'$.status')
+                  IN ('active','evaluating','continuing','waiting_subagent'))
+              OR (kind='web_receipt' AND json_extract(data,'$.status')='waiting')
+            ) LIMIT 1""", (session,),
+        ))
+
     @api.get("/api/history", dependencies=protected)
     async def history(
         session: str = "web:owner", profile: str | None = None, timeline: bool = False
@@ -796,6 +825,8 @@ def create_app(
         )
         rows = [row for row in rows if not row.get("_goal_continuation")]
         if timeline:
+            if session.startswith("web:"):
+                await branches.annotate(runtime.store, session, rows, await branch_busy(session))
             await add_trace_summaries(runtime.store, rows, runtime.config.value.owner_notification_session())
         for row in rows:
             row.pop("_proactive_ids", None)
@@ -1192,8 +1223,30 @@ def create_app(
                 raise HTTPException(409, t("web.chatAlreadyDispatched"))
         return {"ok": True}
 
+    @api.post("/api/web-chats/{session}/messages/{seq}/branch", dependencies=protected)
+    async def switch_branch(session: WebChatId, seq: MessageSeq, body: BranchInput):
+        async with runtime.runtime.submit_locks.setdefault(session, asyncio.Lock()):
+            if await branch_busy(session):
+                raise HTTPException(409, t("web.branchBusy"))
+            async with runtime.runtime.history_locks.setdefault(session, asyncio.Lock()):
+                if not await branches.select_version(
+                    runtime.store, session, await stored_memory_profile(session), seq, body.target
+                ):
+                    raise HTTPException(409, t("web.branchUnavailable"))
+        return {"ok": True}
+
+    @api.post("/api/web-chats/{session}/messages/{seq}/edit", dependencies=protected)
+    async def edit_message(session: WebChatId, seq: MessageSeq, body: EditMessageInput):
+        text = body.text.strip()
+        if not branches.plain_text(text) or text.casefold() in STOP_MESSAGES:
+            raise HTTPException(422, t("web.editTextOnly"))
+        return await submit_message(MessageInput(session=session, text=text, stream_reply=body.stream_reply), seq)
+
     @api.post("/api/messages", dependencies=protected)
     async def message(body: MessageInput):
+        return await submit_message(body)
+
+    async def submit_message(body: MessageInput, edit_seq: int = 0):
         session, key = body.session, body.client_id or uid()
         receipt_id = f"{session}/{key}"
         async with runtime.runtime.submit_locks.setdefault(session, asyncio.Lock()):
@@ -1226,6 +1279,13 @@ def create_app(
                 "stream_reply": desktop or body.stream_reply,
                 "locale": locale, "memory_profile": runtime.config.value.session_memory(session),
             }
+            if edit_seq:
+                if await branch_busy(session):
+                    raise HTTPException(409, t("web.branchBusy"))
+                async with runtime.store.transaction() as db:
+                    if not await branches.can_edit(db, session, payload["memory_profile"], edit_seq):
+                        raise HTTPException(409, t("web.branchUnavailable"))
+                payload["edit_seq"] = edit_seq
             receipt = await runtime.store.put(
                 "web_receipt", receipt_id, {"client_id": key, "status": "waiting", "payload": payload}, session,
             )

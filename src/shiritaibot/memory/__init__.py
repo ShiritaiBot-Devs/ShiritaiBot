@@ -253,6 +253,13 @@ class ShortTermMemory:
         )
         cutoff = (now() - timedelta(days=self.days)).isoformat()
         rows = [r for r in rows if r.get("summary") and r["created"] >= cutoff]
+        if rows:
+            hidden = await self.store.query(
+                "SELECT DISTINCT turn FROM web_hidden WHERE turn IN (SELECT value FROM json_each(?))",
+                (canonical([row["id"] for row in rows]),),
+            )
+            excluded = {row["turn"] for row in hidden}
+            rows = [row for row in rows if row["id"] not in excluded]
         if memory_profile.startswith("team:") and self.config:
             from shiritaibot.memory.history import team_history_sessions
 

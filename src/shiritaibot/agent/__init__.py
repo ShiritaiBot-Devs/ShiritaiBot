@@ -55,7 +55,13 @@ from shiritaibot.proactive import (
     report_spec,
 )
 from shiritaibot.prompts import prompt as prompt_text
-from shiritaibot.store import context_window, memory_context_key, owner_memory_scope, visible_turns
+from shiritaibot.store import (
+    branches,
+    context_window,
+    memory_context_key,
+    owner_memory_scope,
+    visible_turns,
+)
 from shiritaibot.tools.deferred import ToolBundle
 
 # Minimum Jev probability for Chat; the LLM router is likewise told to prefer Work.
@@ -397,7 +403,8 @@ class SessionActor:
                     )
                     self.steering.clear()
                     self.ready.appendleft([(
-                        replace(ctx, web_message_ids=ids, group_input_seqs=origin.group_input_seqs, goal_id=""),
+                        replace(ctx, web_message_ids=ids, web_edit_seq=0,
+                                group_input_seqs=origin.group_input_seqs, goal_id=""),
                         followup,
                     )])
                     self.wake.set()
@@ -661,6 +668,7 @@ class AgentRuntime:
             )
             for m in recent
             if m.get("role") in {"user", "assistant"} and _plain(m)
+            and not (ctx.web_edit_seq and m.get("_client_ids") == list(ctx.web_message_ids))
         ]
         material = (
             (prompt_text("ROUTER_RECENT") + "\n".join(lines) + "\n\n" if lines else "") + prompt_text("ROUTER_NEW") + text[:2000]
@@ -797,10 +805,13 @@ class AgentRuntime:
         )
         if ctx.collaborative and self.memory_for and not ctx.interject:
             await self.memory_for(ctx.memory_profile).anchor_user(ctx)
+        edited_seq = None
         if isinstance(actor, SessionActor):
             # Publish the new turn before it can append history. A manual summary
             # holding this lock can safely exclude the entire in-flight turn.
             async with self.history_locks.setdefault(ctx.session, asyncio.Lock()):
+                if ctx.web_edit_seq:
+                    edited_seq = await branches.fork(self.store, ctx, text)
                 actor.context = ctx
         execution_session = runtime_session(ctx)
         proactive = execution_session.startswith(PREPARE_SESSION)
@@ -1207,7 +1218,10 @@ class AgentRuntime:
                     user["_client_ids"] = list(ctx.web_message_ids)
                 # Interject turns carry a synthetic observation, not something anyone said.
                 if not ctx.interject:
-                    if group_block.cursor_seq:
+                    if edited_seq is not None:
+                        await branches.complete_input(self.store, ctx, edited_seq, user)
+                        user["_seq"] = edited_seq
+                    elif group_block.cursor_seq:
                         await append(user, group_cursor=(group_block.cursor_seq, group_block.epoch_seq))
                     else:
                         await append(user)

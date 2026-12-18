@@ -393,7 +393,7 @@ class Services:
             scope = "EXISTS (SELECT 1 FROM chat_sessions s WHERE s.id=messages.session AND s.user_id=? AND s.deleted=0)"
             args = (ctx.user_id,)
         rows = await self.app.store.query(
-            f"SELECT seq,session,turn,data,created FROM messages WHERE seq=? AND {MEMORY_PROFILE_FILTER} AND {scope}",
+            f"SELECT seq,session,turn,data,created FROM active_messages AS messages WHERE seq=? AND {MEMORY_PROFILE_FILTER} AND {scope}",
             (seq, ctx.memory_profile, *args),
         )
         if not rows:

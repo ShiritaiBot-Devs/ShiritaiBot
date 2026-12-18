@@ -225,6 +225,12 @@ export interface ApiClient {
   helpMenuImage(id: string): Promise<Blob>;
   chatMedia(id: string): Promise<Blob>;
   history(session: string): Promise<HistoryMessage[]>;
+  editMessage(
+    session: string,
+    seq: number,
+    text: string,
+  ): Promise<{ status: string }>;
+  selectVersion(session: string, seq: number, target: number): Promise<unknown>;
   proactiveTrace(session: string, seq: number): Promise<ProactiveTrace[]>;
   taskPlan(session: string): Promise<PlanStep[]>;
   directUsers(): Promise<DirectUser[]>;
@@ -650,6 +656,18 @@ export function createClient(getToken: () => string): ApiClient {
     history: (session) =>
       request<HistoryMessage[]>(
         "/history?timeline=true&session=" + encodeURIComponent(session),
+      ),
+    editMessage: (session, seq, text) =>
+      request(
+        `/web-chats/${encodeURIComponent(session)}/messages/${seq}/edit`,
+        "POST",
+        { text },
+      ),
+    selectVersion: (session, seq, target) =>
+      request(
+        `/web-chats/${encodeURIComponent(session)}/messages/${seq}/branch`,
+        "POST",
+        { target },
       ),
     proactiveTrace: (session, seq) =>
       request<ProactiveTrace[]>(

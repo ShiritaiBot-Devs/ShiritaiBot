@@ -243,7 +243,7 @@ class HistoryIndex:
                 bounds = (cursor,) if cursor else ()
                 rows = await self.store.query(
                     "SELECT m.seq,m.session,m.data,m.created,message_fts.tokens AS tokens "
-                    "FROM message_fts JOIN messages m ON m.seq=message_fts.rowid "
+                    "FROM message_fts JOIN active_messages m ON m.seq=message_fts.rowid "
                     f"WHERE message_fts MATCH ? AND {scope} {before} "
                     f"ORDER BY {order} LIMIT ?",
                     (match, *args, *bounds, batch_size),
@@ -262,7 +262,7 @@ class HistoryIndex:
         if not hits and phrase:
             # Tokenization can split a name differently over time; fall back to a substring.
             rows = await self.store.query(
-                "SELECT m.seq,m.session,m.data,m.created FROM messages m "
+                "SELECT m.seq,m.session,m.data,m.created FROM active_messages m "
                 "WHERE json_extract(m.data,'$.role') IN ('user','assistant') "
                 "AND COALESCE(json_extract(m.data,'$._command'),0)=0 "
                 "AND instr(lower(COALESCE(json_extract(m.data,'$._original_content'),"

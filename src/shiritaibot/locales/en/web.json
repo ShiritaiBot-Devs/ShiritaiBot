@@ -34,6 +34,9 @@
     "update": "Update requested from the admin console: {kind} {ref}",
     "restart": "Restart requested from the admin console; shutting down"
   },
+  "branchBusy": "Wait until the current task and pending approvals finish before changing versions.",
+  "branchUnavailable": "This message is no longer available for editing or switching. Refresh the conversation.",
+  "editTextOnly": "Enter a plain text message without commands or attachments.",
   "chatBusy": "Stop the current task before deleting the chat.",
   "chatNameEmpty": "The chat name can't be empty",
   "mainOnly": "Only Main sessions are supported. For the Proactive Loop, change the default permissions.",

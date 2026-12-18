@@ -277,7 +277,7 @@ class ContextManager:
             self.store, session, memory_profile, dialogue_only=dialogue_only
         )
         query = (
-            "SELECT seq,turn,data FROM messages WHERE session=? AND seq>? AND turn!=? "
+            "SELECT seq,turn,data FROM active_messages AS messages WHERE session=? AND seq>? AND turn!=? "
             f"AND {MEMORY_PROFILE_FILTER} AND COALESCE(json_extract(data,'$._command'),0)=0"
         )
         args = (session, start, current_turn, memory_profile)
@@ -285,7 +285,7 @@ class ContextManager:
             # Keep the cursor before the active turn, even if another message
             # (such as a handoff) was appended after its first archived row.
             query += (
-                " AND seq < COALESCE((SELECT MIN(seq) FROM messages WHERE session=? AND turn=?),"
+                " AND seq < COALESCE((SELECT MIN(seq) FROM active_messages AS messages WHERE session=? AND turn=?),"
                 " messages.seq + 1)"
             )
             args = (*args, session, current_turn)
