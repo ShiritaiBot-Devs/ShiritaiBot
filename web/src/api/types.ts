@@ -440,8 +440,6 @@ export interface GroupContextConfig {
 }
 
 export type ToolPermission = "deny" | "manual" | "auto" | "allow";
-export type ToolVisibility =
-  "any" | "owner_any" | "owner_private" | "foreground_owner";
 export type PermissionDecision = "deny" | "approve" | "auto" | "allow";
 export type RiskPolicy = Record<ToolRisk, ToolPermission>;
 export type PermissionPreset =
@@ -542,7 +540,7 @@ export interface ToolInfo {
   /** 基础对话工具，在 Chat 模式下也可开放。 */
   chat: boolean;
   read_only?: boolean;
-  visibility?: ToolVisibility | string;
+  explanation?: string;
   permission: ToolPermission;
   decision: string;
   trace?: PermissionTrace;
@@ -716,7 +714,32 @@ export interface UserPointer {
 }
 
 export type GrantRole = MemberRole | "guest";
+export interface UserCapabilities {
+  groups: string[];
+  tools: UserCapability[];
+  preview?: {
+    mode: "agent" | "chat";
+    source:
+      | "tier"
+      | "group_default"
+      | "private_default"
+      | "owner_default"
+      | "session"
+      | "channel";
+    approval:
+      | "group_user"
+      | "user"
+      | NonNullable<UserCapabilities["preview"]>["source"];
+    collaborative: boolean;
+    forced_chat: boolean;
+    launch?: { decision: PermissionDecision; explanation: string };
+  };
+}
+
 export interface UserCapability {
+  trace?: PermissionTrace | null;
+  explanation?: string;
+  virtual?: boolean;
   scope: "user" | "role" | null;
   granted: boolean;
   builtin: boolean;

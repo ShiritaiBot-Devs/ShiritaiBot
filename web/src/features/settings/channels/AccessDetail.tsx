@@ -123,6 +123,18 @@ export function AccessDetail(
   const { config, setConfig, row, rules, user } = props;
   const { t } = useTranslation(["adapters", "common", "memory", "knowledge"]);
   const [target, selectTarget] = useState("");
+  const [member, setMember] = useState<{ id: string; actor: string }>();
+  const selected = member && props.accounts.get(member.id);
+  if (member && selected)
+    return (
+      <UserPermissions
+        {...props}
+        user={selected}
+        initialSession={row.channel}
+        actor={member.actor}
+        close={() => setMember(undefined)}
+      />
+    );
   const group = row.kind === "group";
   const sessions =
     user?.sessions.filter(
@@ -184,7 +196,13 @@ export function AccessDetail(
         )}
       </SettingSection>
       {user && <UserAccount {...props} user={user} />}
-      {group && <GroupPointers {...props} session={row.channel} />}
+      {group && (
+        <GroupPointers
+          {...props}
+          session={row.channel}
+          inspect={(id, actor) => setMember({ id, actor })}
+        />
+      )}
       {sessions.length > 0 && (
         <SettingSection title={t("dm.scope")}>
           <SettingRow label={t("dm.target")}>

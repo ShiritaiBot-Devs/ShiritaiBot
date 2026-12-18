@@ -59,7 +59,7 @@
     "risk": "Risk level",
     "name": "Tool"
   },
-  "toolTable": "Tool execution rules",
+  "toolTable": "Approval by tool",
   "accessSource": {
     "session": "Session override",
     "channel": "Current account or group",
@@ -83,7 +83,7 @@
   },
   "sessionsFailed": "Couldn't load sessions: {error}",
   "toolsFailed": "Couldn't load tools: {error}",
-  "chatHint": "Chat mode only offers basic conversation tools, such as the time, web search, and group chat history.",
+  "chatHint": "Chat offers basic conversation tools. Agent can use additional granted tools such as running commands.",
   "proactiveHint": "Only new Proactive Loops use this default; running tasks keep the permissions they were created with. Manual approvals are sent to the owner and wait for an answer or a timeout.",
   "unsaved": "Unsaved execution policy",
   "riskDefault": "Default execution for {risk} tools",
@@ -118,7 +118,7 @@
   "scopeSession": "A specific Main session",
   "scope": "Applies to",
   "availability": {
-    "hint": "Existing session overrides take priority over these defaults.",
+    "hint": "Choose how the bot requests approval. To grant access or check a blocked tool, open the person’s Tool access under Users and permissions. Existing conversation overrides take priority.",
     "title": "Default execution policy"
   },
   "denied": "Denied.",

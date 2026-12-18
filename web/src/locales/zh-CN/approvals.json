@@ -57,7 +57,7 @@
     "risk": "风险等级",
     "name": "工具名"
   },
-  "toolTable": "工具执行规则",
+  "toolTable": "按工具设置审批方式",
   "accessSource": {
     "session": "会话单独设置",
     "channel": "当前账号或群聊",
@@ -81,7 +81,7 @@
   },
   "sessionsFailed": "读取会话失败：{error}",
   "toolsFailed": "读取工具失败：{error}",
-  "chatHint": "Chat 模式只开放基础对话工具，例如时间、网页搜索和群聊上下文查询。",
+  "chatHint": "Chat 只提供基础对话工具。Agent 可以使用更多已授权工具，例如运行命令。",
   "proactiveHint": "仅新建的 Proactive Loop 使用此默认值，运行中的任务保留创建时的策略快照。人工审批会发送给主人，并等待审批或超时。",
   "unsaved": "执行策略待保存",
   "riskDefault": "{risk}工具默认执行方式",
@@ -116,7 +116,7 @@
   "scopeSession": "指定 Main 会话",
   "scope": "适用范围",
   "availability": {
-    "hint": "已有单独策略的会话继续沿用原设置。",
+    "hint": "这里设置 Bot 使用工具时是否需要审批。要给某个人开放工具或排查不可用原因，请到「用户与权限」选择该用户的「工具权限」。单独设置过的会话沿用原设置。",
     "title": "默认执行策略"
   },
   "denied": "已拒绝",

@@ -4,6 +4,7 @@ from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from shiritaibot.api import Context, PublicError, brief, schema
+from shiritaibot.auth.access import account_default
 from shiritaibot.core import ActionAssessment, canonical, now
 from shiritaibot.core.errors import redact
 from shiritaibot.i18n import t
@@ -154,6 +155,6 @@ def register_history(context: Context) -> None:
         history,
         risk="safe",
         read_only=True,
-        visibility="owner_any",
+        default_access=account_default,
         assess=assess,
     )

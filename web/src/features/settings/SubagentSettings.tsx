@@ -54,8 +54,12 @@ export function SubagentSettings({
         item,
         models,
         (tools.data?.tools ?? [])
-          .map((t) => t.name)
-          .filter((name) => !/^(subagent_|skill_)/.test(name)),
+          .filter(
+            (tool) =>
+              tool.category !== "subagent" &&
+              !(tool.category === "skills" && tool.plugin === "builtin"),
+          )
+          .map((t) => t.name),
         (skills.data ?? [])
           .filter((s) => config.skills.enabled && s.enabled && !s.error)
           .map((s) => s.name),

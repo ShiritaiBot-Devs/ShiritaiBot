@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from shiritaibot.agent.plan import PLAN_SCHEMA, update_plan
 from shiritaibot.auth.access import Services
+from shiritaibot.auth.delegation import can_access_run
 from shiritaibot.core import (
     ActionAssessment,
     PublicError,
@@ -324,7 +325,7 @@ async def register_builtin(app) -> None:
 
     async def subagent_instances(ctx, args):
         return [item for item in app.subagents.instances()
-                if ctx.access.granted("subagent_cli") or item["kind"] == "shiritaibot"]
+                if ctx.access.subagent_kind(item["kind"])]
 
     async def subagent_start(ctx, args):
         row = await app.subagents.start(ctx, args["instance"], args["prompt"])
@@ -365,11 +366,7 @@ async def register_builtin(app) -> None:
 
     async def subagent_list(ctx, args):
         rows = await app.store.list("subagent_run", scope=ctx.session)
-        return [row for row in rows if ctx.access.private or (
-            (row.get("kind") == "shiritaibot" or ctx.access.granted("subagent_cli"))
-            and ctx.user_id and row.get("origin", {}).get("user_id") == ctx.user_id
-            and row.get("origin", {}).get("memory_profile") == ctx.memory_profile
-        )]
+        return [row for row in rows if can_access_run(ctx, row)]
 
     async def subagent_cancel(ctx, args):
         await services.cancel_subagent(ctx, args["id"])

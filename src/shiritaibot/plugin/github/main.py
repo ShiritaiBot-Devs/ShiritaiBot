@@ -22,6 +22,7 @@ from urllib.parse import quote
 import httpx
 
 from shiritaibot.api import Plugin, PublicError, check_proxy, hook, run_process, schema
+from shiritaibot.auth.access import account_default
 from shiritaibot.core import ActionAssessment
 from shiritaibot.core.errors import describe_error
 from shiritaibot.i18n import Text, join_list, t
@@ -384,7 +385,7 @@ class GitHubPlugin(Plugin):
             self.read,
             read_only=True,
             risk="safe",
-            visibility="owner_any",
+            default_access=account_default,
             assess=make_github_assess("github_read"),
         )
         register(
@@ -411,7 +412,7 @@ class GitHubPlugin(Plugin):
             ),
             self.write,
             risk="normal",
-            visibility="owner_any",
+            default_access=account_default,
             assess=make_github_assess("github_write"),
         )
         register(
@@ -444,7 +445,7 @@ class GitHubPlugin(Plugin):
             ),
             self.publish,
             risk="sensitive",
-            visibility="owner_any",
+            default_access=account_default,
             assess=make_github_assess("github_publish"),
         )
         register(
@@ -473,7 +474,7 @@ class GitHubPlugin(Plugin):
             ),
             self.admin,
             risk="dangerous",
-            visibility="owner_any",
+            default_access=account_default,
             assess=make_github_assess("github_admin"),
         )
         register(
@@ -493,7 +494,7 @@ class GitHubPlugin(Plugin):
             self.push,
             risk="sensitive",
             timeout=300,
-            visibility="owner_any",
+            default_access=account_default,
             assess=make_github_assess("github_push"),
         )
 

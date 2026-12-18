@@ -603,9 +603,13 @@ export function groupToolsByCategory({
       if (!query) return true;
       return (
         groupMatchesQuery ||
-        [name, tool?.plugin, tool?.category, tool?.description].some((text) =>
-          text?.toLowerCase().includes(query),
-        )
+        [
+          name,
+          i18n.t(`permissions:toolNames.${name}`, { defaultValue: name }),
+          tool?.plugin,
+          tool?.category,
+          tool?.description,
+        ].some((text) => text?.toLowerCase().includes(query))
       );
     });
 
@@ -667,8 +671,8 @@ const TRACE_LAYER_META: Record<
     tone: "warn",
   },
   guard: { label: () => i18n.t("permissions:trace.layer.guard"), tone: "warn" },
-  visibility: {
-    label: () => i18n.t("permissions:trace.layer.visibility"),
+  isolation: {
+    label: () => i18n.t("permissions:trace.layer.isolation"),
     tone: "danger",
   },
   available: {
@@ -694,26 +698,7 @@ const TRACE_LAYER_META: Record<
   },
 };
 
-const VISIBILITY_LABELS: Record<string, () => string> = {
-  owner_any: () => i18n.t("permissions:trace.visibility.owner_any"),
-  owner_private: () => i18n.t("permissions:trace.visibility.owner_private"),
-  foreground_owner: () =>
-    i18n.t("permissions:trace.visibility.foreground_owner"),
-};
-
 function traceBadgeFromServer(trace: PermissionTrace): TraceBadge {
-  if (trace.layer === "visibility" && trace.reason.startsWith("visibility:")) {
-    const key = trace.reason.slice("visibility:".length);
-    const label = VISIBILITY_LABELS[key];
-    if (label) {
-      return {
-        layer: trace.layer,
-        label: label(),
-        tone: "danger",
-        reason: trace.reason,
-      };
-    }
-  }
   const meta = TRACE_LAYER_META[trace.layer];
   if (meta) {
     return {
@@ -736,7 +721,7 @@ export const HARD_L1_LAYERS = new Set([
   "capability",
   "guard",
   "adapter",
-  "visibility",
+  "isolation",
   "available",
   "interactive",
   "allowed_tools",

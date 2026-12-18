@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, RotateCcw, Search } from "lucide-react";
+import { ArrowLeft, RotateCcw, Search, RefreshCw } from "lucide-react";
 import type { DirectUser, UserCapability, GrantRole } from "../../../api/types";
+import { ChoiceMenu } from "../../../ui/ChoiceMenu";
+import { sessionOptions } from "../../../components/SessionPicker";
+import { useSessionDirectory } from "../../../hooks/useSessionDirectory";
 import { LoadingBar } from "../../../components/LoadingBar";
 import { QueryErrorNotice } from "../../../components/QueryErrorNotice";
 import {
@@ -21,6 +24,7 @@ import "./permissions.css";
 const common = [
   "shell",
   "subagent",
+  "subagent_cli",
   "team_send",
   "job",
   "memory_forget:personal",
@@ -30,23 +34,46 @@ const common = [
 
 export function UserPermissions({
   user,
+  initialSession = "",
+  actor = "",
   close,
   ...props
-}: PageProps & { user: DirectUser; close: () => void }) {
-  const { t } = useTranslation(["permissions", "adapters"]);
+}: PageProps & {
+  user: DirectUser;
+  initialSession?: string;
+  actor?: string;
+  close: () => void;
+}) {
+  const { t } = useTranslation(["permissions", "adapters", "approvals"]);
   const { client, busy, run } = useAccountAction(props);
   const { saved } = useWorkspaceDraft();
+  const [session, select] = useState(initialSession);
+  const { directory } = useSessionDirectory(client);
+  const [runner, setRunner] = useState("");
+  const sender = initialSession === session ? actor : "";
   const catalog = useQuery({
     queryKey: [
       "user-capabilities",
       user.id,
+      session,
+      sender,
+      runner,
       user.tier,
       user.grants,
       saved?.revision,
     ],
-    queryFn: () => client.userCapabilities(user.id),
+    queryFn: () => client.userCapabilities(user.id, session, sender, runner),
   });
   const tier = user.tier === "owner" ? "owner" : roleForTier(user.tier);
+  const preview = catalog.data?.preview;
+  const options = sessionOptions({
+    ids: [
+      ...user.sessions.map((row) => row.id),
+      ...(catalog.data?.groups ?? []),
+      ...(session ? [session] : []),
+    ],
+    directory,
+  });
   const locked = tier === "owner" || tier === "blocked";
   return (
     <div className="settings-stack">
@@ -67,6 +94,83 @@ export function UserPermissions({
         >
           {t(`adapters:dm.tiers.${tier}`)}
         </SettingRow>
+        <SettingRow label={t("check.session")} description={t("check.hint")}>
+          <div className="grant-actions">
+            <ChoiceMenu
+              label={t("check.session")}
+              value={session}
+              onChange={(value) => {
+                select(value);
+                setRunner("");
+              }}
+              options={[{ value: "", label: t("check.none") }, ...options]}
+            />
+            <IconButton
+              label={t("check.refresh")}
+              disabled={catalog.isFetching}
+              onClick={() => void catalog.refetch()}
+            >
+              <RefreshCw size={15} />
+            </IconButton>
+          </div>
+        </SettingRow>
+        {session && (
+          <SettingRow
+            label={t("check.runner")}
+            description={t(runner ? "check.childHint" : "check.runnerHint")}
+          >
+            <ChoiceMenu
+              label={t("check.runner")}
+              value={runner}
+              onChange={setRunner}
+              options={[
+                { value: "", label: t("check.main") },
+                { value: "dynamic", label: t("check.dynamic") },
+                ...(saved?.settings.subagents ?? [])
+                  .filter((s) => s.enabled && s.kind === "shiritaibot")
+                  .map((s) => ({
+                    value: "instance:" + s.id,
+                    label: s.id,
+                    group: t("check.native"),
+                  })),
+              ]}
+            />
+          </SettingRow>
+        )}
+        {preview && (
+          <div role="status" className="grant-context">
+            {preview.launch && (
+              <span
+                className="grant-result"
+                data-decision={preview.launch.decision}
+              >
+                <strong>
+                  {t("check.launch", {
+                    status: t(`check.decisions.${preview.launch.decision}`),
+                  })}
+                </strong>{" "}
+                {preview.launch.explanation}
+              </span>
+            )}
+            <span>
+              {[
+                preview.mode === "agent" ? "Agent" : "Chat",
+                t(preview.collaborative ? "check.team" : "check.isolated"),
+                t("check.approval", {
+                  source: t(`check.sources.${preview.approval}`),
+                }),
+              ].join(" · ")}
+            </span>
+            <span>
+              {preview.forced_chat
+                ? t("approvals:mode.feishuGroup")
+                : t("check.modeSource", {
+                    source: t(`check.sources.${preview.source}`),
+                  })}{" "}
+              {t("check.limit")}
+            </span>
+          </div>
+        )}
       </SettingSection>
       {catalog.error ? (
         <QueryErrorNotice message={catalog.error.message} />
@@ -145,6 +249,8 @@ function GrantList({
 }) {
   const { t } = useTranslation(["permissions", "approvals"]);
   const [search, setSearch] = useState("");
+  const [blockedOnly, setBlockedOnly] = useState(false);
+  const checking = items.some((item) => item.trace);
   const [view, setView] = useState<"tools" | "groups" | "custom">("tools");
   const tools = new Map(items.map((item) => [item.name, item]));
   const groups = new Set<string>();
@@ -193,6 +299,14 @@ function GrantList({
   }
   const rows = keys.flatMap((name) => {
     const item = tools.get(name);
+    const trace = item?.trace;
+    if (
+      checking &&
+      blockedOnly &&
+      view === "tools" &&
+      trace?.decision !== "deny"
+    )
+      return [];
     const group = groups.has(name);
     const builtin = common.find((key) => key === name);
     const label = builtin
@@ -201,7 +315,7 @@ function GrantList({
         )
       : group
         ? categoryLabel(name).title
-        : name;
+        : t(`toolNames.${name}`, { defaultValue: name });
     const category = item?.category ? categoryLabel(item.category).title : "";
     if (
       query &&
@@ -221,30 +335,62 @@ function GrantList({
         )
       : [];
     const count = members.filter((tool) => tool.granted).length;
-    const note = keyGroup
-      ? t("personal.groupCount", { open: count, total: members.length })
-      : !item
-        ? t("personal.unloaded")
-        : name === "team_send"
-          ? t("personal.teamOnly")
-          : roleView
-            ? category
-            : item.scope === "user"
-              ? t("personal.customTool")
-              : t("personal.fromRole");
+    const source = item?.scope ? t(`check.${item.scope}`) : t("check.builtin");
+    const origin =
+      item?.source && item.source !== name
+        ? source + " · " + categoryLabel(item.source).title
+        : source;
+    const note = keyGroup ? (
+      t("personal.groupCount", { open: count, total: members.length })
+    ) : !item ? (
+      t("personal.unloaded")
+    ) : (
+      <>
+        <span className="grant-origin">
+          {[label !== name ? name : category, origin]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+        {trace ? (
+          <span className="grant-result" data-decision={trace.decision}>
+            <strong>{t(`check.decisions.${trace.decision}`)}</strong>
+            {" · "}
+            {item.explanation ||
+              (trace.reason === "require_manual_approval"
+                ? t("check.forcedReview")
+                : trace.layer === "full_access"
+                  ? t("preset.full_access.shortLabel")
+                  : t(`trace.layer.${trace.layer}`, {
+                      defaultValue: trace.layer,
+                    }))}
+            {trace.rule_id && " · " + trace.rule_id}
+          </span>
+        ) : item.virtual ? (
+          <span className="grant-result">
+            {t(
+              name === "subagent_cli"
+                ? "check.cliHint"
+                : name === "subagent"
+                  ? "check.subagentHint"
+                  : "check.virtual",
+            )}
+          </span>
+        ) : checking ? (
+          <span className="grant-result">{t("check.otherScope")}</span>
+        ) : null}
+      </>
+    );
     return [
       <SettingRow
         key={name}
-        label={
-          name.startsWith("memory_forget:") || label === name
-            ? label
-            : label + " · " + name
-        }
+        label={label}
         description={note}
-        help={shared ? t("personal.sharedKey") : item?.description}
+        help={[shared ? t("personal.sharedKey") : null, item?.description]
+          .filter(Boolean)
+          .join(" ")}
       >
         <div className="grant-actions">
-          {!roleView && direct && !locked && (
+          {direct && !locked && (
             <IconButton
               label={t("personal.reset", { name })}
               disabled={busy}
@@ -286,6 +432,9 @@ function GrantList({
       title={t(roleView ? "personal.grants" : "personal.title")}
       help={t("personal.priority")}
     >
+      <p className="setting-description">
+        {t(roleView ? "check.roleHelp" : "check.userHelp")}
+      </p>
       <div className="grant-filter">
         <SegmentedControl
           label={t("personal.title")}
@@ -294,16 +443,12 @@ function GrantList({
           options={[
             { value: "tools", label: t("personal.tools") },
             { value: "groups", label: t("personal.groups") },
-            ...(roleView
-              ? []
-              : [
-                  {
-                    value: "custom" as const,
-                    label: t("personal.custom", {
-                      count: Object.keys(grants).length,
-                    }),
-                  },
-                ]),
+            {
+              value: "custom",
+              label: t("personal.custom", {
+                count: Object.keys(grants).length,
+              }),
+            },
           ]}
         />
         <label>
@@ -317,6 +462,16 @@ function GrantList({
           />
         </label>
       </div>
+      {checking && view === "tools" && (
+        <label className="grant-blocked">
+          <Switch
+            label={t("check.blockedOnly")}
+            value={blockedOnly}
+            onChange={setBlockedOnly}
+          />
+          {t("check.blockedOnly")}
+        </label>
+      )}
       {rows.length ? (
         rows
       ) : (

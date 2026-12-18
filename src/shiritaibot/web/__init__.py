@@ -25,6 +25,7 @@ from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from shiritaibot import __version__ as BOT_VERSION
+from shiritaibot.adapters.dm import thread_context
 from shiritaibot.adapters.onebot11 import OneBot
 from shiritaibot.adapters.qq_official import MAX_CALLBACK_BYTES, CallbackError, QQOfficial
 from shiritaibot.agent import STOP_MESSAGES
@@ -32,6 +33,7 @@ from shiritaibot.agent.commands import help_section_titles, visible_builtin_comm
 from shiritaibot.agent.context import context_usage
 from shiritaibot.agent.plan import read_plan
 from shiritaibot.app import Application
+from shiritaibot.auth import denial_message
 from shiritaibot.config import (
     BUILTIN_MEMORY_PROFILES,
     MAIN_SESSION,
@@ -696,10 +698,10 @@ def create_app(
                     "safe": tool.safe,
                     "chat": tool.chat,
                     "read_only": tool.read_only,
-                    "visibility": runtime.permissions.visibility_for(tool),
                     "permission": runtime.permissions.configured(ctx, tool),
                     "decision": decision,
                     "trace": trace.to_dict(),
+                    "explanation": denial_message(trace) if decision == "deny" else "",
                 }
             )
         return {
@@ -898,9 +900,8 @@ def create_app(
             row["quota"] = report
         return rows
 
-    def capabilities(tier: str, grants: dict[str, bool], user_id: str = "preview"):
-        # Compare only the binary grant. No real channel, approval policy or
-        # tool availability checks participate in this hypothetical preview.
+    def capabilities(tier: str, grants: dict[str, bool], user_id: str = "preview", *, preview: Context | None = None):
+        # Without a selected conversation show grant defaults only. Never execute a tool.
         ctx = Context(
             "private:preview:" + user_id, user_id, owner=user_id == "owner", user_id=user_id,
             user_tier=tier, user_grants=grants, memory_profile=f"user:{user_id}",
@@ -922,13 +923,22 @@ def create_app(
         rows = []
         for name, (category, description) in sorted(catalog.items()):
             tool = runtime.registry.tools.get(name)
-            targets = [(name, team if name == "team_send" else isolated)]
+            targets = [(name, preview.access if preview else team if name == "team_send" else isolated)]
             if name == "memory_forget":
                 targets = [(f"{name}:personal", isolated), (f"{name}:team", team)]
             for key, access in targets:
                 rule = access.grant_rule(name, category)
+                matches = name != "memory_forget" or (
+                    preview and (preview.personal_memory and not preview.collaborative) == (access is isolated)
+                )
+                trace = None
+                if tool and preview and matches:
+                    _, trace = runtime.permissions.evaluate(preview, tool)
                 rows.append({
                     "name": key, "category": category, "description": t(description),
+                    "trace": trace.to_dict() if trace else None,
+                    "explanation": denial_message(trace) if trace and trace.decision == "deny" else "",
+                    "virtual": tool is None,
                     "granted": access.tool_granted(tool) if tool else access.granted(name, category),
                     "builtin": access.tool_builtin_granted(tool) if tool else access.builtin_granted(name, category),
                     "source": rule[1] if rule else None,
@@ -941,11 +951,67 @@ def create_app(
         return capabilities(role, {})
 
     @api.get("/api/users/{user_id}/capabilities", dependencies=protected)
-    async def user_capabilities(user_id: str):
+    async def user_capabilities(user_id: str, session: str = "", actor: str = "", runner: str = ""):
         rows = await runtime.store.query("SELECT tier,grants FROM users WHERE id=?", (user_id,))
         if not rows:
             raise HTTPException(404, t("commands.dm.missing"))
-        return capabilities(rows[0]["tier"], json.loads(rows[0]["grants"]), user_id)
+        groups = await runtime.store.query(
+            "SELECT a.session,a.actor_id FROM identity_group_activity a "
+            "JOIN user_pointers p USING(binding,scope,actor_id) "
+            "WHERE p.user_id=? ORDER BY a.last_seen DESC,a.actor_id", (user_id,),
+        )
+        result: dict = {"groups": list(dict.fromkeys(row["session"] for row in groups))}
+        if not session:
+            return result | capabilities(rows[0]["tier"], json.loads(rows[0]["grants"]), user_id)
+
+        # Reconstruct the verified sender. Never fall back to the owner or a group's last speaker.
+        if session.startswith("group:"):
+            actor = next((g["actor_id"] for g in groups if g["session"] == session
+                          and (not actor or actor == g["actor_id"])), "")
+            identity = await runtime.store.dm.group_identity(session, actor) if actor else {}
+            if identity.get("user_id") != user_id:
+                raise HTTPException(404, t("approvals.bindingChanged"))
+            ctx = thread_context(Context(session, actor, group=True), identity)
+        else:
+            thread = await runtime.store.dm.session(session)
+            if (not thread or thread["user_id"] != user_id or thread["bound_user"] != user_id
+                    or thread["archived"] or thread["deleted"]):
+                raise HTTPException(404, t("approvals.bindingChanged"))
+            ctx = await runtime.permissions.stored_target_context(session)
+            if ctx.user_id != user_id:
+                raise HTTPException(404, t("approvals.bindingChanged"))
+        settings = runtime.config.value
+        ctx = runtime.permissions.context(replace(ctx, memory_profile=settings.context_memory(ctx)))
+        _, source = runtime.permissions.resolve_session_policy(ctx)
+        approval = source
+        if ctx.user_autonomy and ctx.access.approval_scope != "session":
+            group_override = ctx.group and await runtime.store.query(
+                "SELECT 1 FROM group_user_autonomy WHERE user_id=? AND session=?", (user_id, session),
+            )
+            approval = "group_user" if group_override else "user"
+        result["preview"] = {
+            "mode": ctx.mode, "source": source, "approval": approval, "collaborative": ctx.collaborative,
+            "forced_chat": ctx.group and runtime.permissions.caps(ctx.channel).force_chat_in_group,
+        }
+        if runner:
+            from shiritaibot.auth.delegation import native_context
+            from shiritaibot.subagent.native import DynamicSubagentSpec
+
+            dynamic = runner == "dynamic"
+            if dynamic:
+                instance = DynamicSubagentSpec(id="preview")
+            else:
+                instance = next((item for item in settings.subagents if item.enabled
+                                 and item.kind == "shiritaibot" and runner == f"instance:{item.id}"), None)
+                if instance is None:
+                    raise HTTPException(404, t("approvals.block.instances"))
+            entry = runtime.registry.tools["subagent_spawn" if dynamic else "subagent_start"]
+            decision, trace = runtime.permissions.evaluate(ctx, entry)
+            result["preview"]["launch"] = {
+                "decision": decision, "explanation": denial_message(trace) if decision == "deny" else "",
+            }
+            ctx = native_context(replace(ctx, subagent_run="preview"), instance, runtime.registry.tools, dynamic=dynamic)
+        return result | capabilities(ctx.user_tier, ctx.user_grants, user_id, preview=ctx)
 
     @api.put("/api/users/{user_id}", dependencies=protected)
     async def update_user(user_id: str, body: UserTierInput):

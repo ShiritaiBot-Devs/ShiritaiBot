@@ -4,6 +4,7 @@ import type {
   AccessDraft,
   DirectUser,
   UserCapability,
+  UserCapabilities,
   GrantRole,
   DirectUserTier,
   UserPointer,
@@ -250,7 +251,12 @@ export interface ApiClient {
   taskPlan(session: string): Promise<PlanStep[]>;
   directUsers(): Promise<DirectUser[]>;
   roleCapabilities(role: GrantRole): Promise<{ tools: UserCapability[] }>;
-  userCapabilities(id: string): Promise<{ tools: UserCapability[] }>;
+  userCapabilities(
+    id: string,
+    session?: string,
+    actor?: string,
+    runner?: string,
+  ): Promise<UserCapabilities>;
   accessDirectory(draft?: AccessDraft): Promise<AccessDirectory>;
   removeAccessPolicy(session: string): Promise<unknown>;
   updateDirectUser(
@@ -600,9 +606,14 @@ export function createClient(getToken: () => string): ApiClient {
     directUsers: () => request<DirectUser[]>("/users"),
     roleCapabilities: (role) =>
       request<{ tools: UserCapability[] }>("/roles/" + role + "/capabilities"),
-    userCapabilities: (id) =>
-      request<{ tools: UserCapability[] }>(
-        "/users/" + encodeURIComponent(id) + "/capabilities",
+    userCapabilities: (id, session = "", actor = "", runner = "") =>
+      request<UserCapabilities>(
+        "/users/" +
+          encodeURIComponent(id) +
+          "/capabilities" +
+          (session
+            ? "?" + new URLSearchParams({ session, actor, runner })
+            : ""),
       ),
     accessDirectory: (draft) =>
       draft

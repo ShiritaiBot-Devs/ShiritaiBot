@@ -5,6 +5,7 @@ import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from shiritaibot.auth.access import personal_default
 from shiritaibot.core.errors import describe_error
 from shiritaibot.i18n import Text, t
 from shiritaibot.plugin_api.base import (
@@ -71,7 +72,7 @@ class OneLearnPlugin(Plugin):
             risk="safe",
             read_only=True,
             timeout=240,
-            visibility="owner_private",
+            default_access=personal_default,
         )
         self.context.register_tool(
             "learn_download",
@@ -91,7 +92,7 @@ class OneLearnPlugin(Plugin):
             self.query,
             risk="normal",
             timeout=240,
-            visibility="owner_private",
+            default_access=personal_default,
         )
         interval = max(300, int(self.context.settings.get("poll_seconds", 900)))
         self.task = (
@@ -144,15 +145,17 @@ class OneLearnPlugin(Plugin):
                 raise PublicError("learn.invalidJson") from None
 
     async def query(self, ctx, args):
-        if not ctx.owner or ctx.group:
-            raise PublicError("commands.ownerPrivateOnly")
+        # Tool access was checked by the registry. Keep account sign-in off delegated channels.
+        interactive = ctx.access.private and ctx.access.foreground
         result = await self.invoke(
             args["operation"],
             {k: v for k, v in args.items() if k != "operation"},
-            background=ctx.background,
+            background=not interactive,
         )
-        if ctx.background and not result.get("ok") and result.get("status") in AUTH_FAILURES:
-            raise InteractionRequired("auth", t("learn.loginHint"))
+        if not interactive and not result.get("ok") and result.get("status") in AUTH_FAILURES:
+            if ctx.background:
+                raise InteractionRequired("auth", t("learn.loginHint"))
+            raise PublicError("learn.loginHint")
         return result
 
     async def sync_once(self):

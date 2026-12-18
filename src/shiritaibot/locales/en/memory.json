@@ -16,7 +16,7 @@
     },
     "get": "Show the details of one memory: original evidence and source, what it replaced, and related conflicts; for an entity, its aliases, facts, and related events. Entity details include alias sources in alias_details, platform identities and conflict IDs.",
     "forget": "Forget a memory (archive it so it's no longer searched and won't be learned again automatically). Use only when the owner asks, or confirms it's wrong.",
-    "resolve": "Resolve a conflict using the owner's verbatim answer this turn as owner_quote. Use keep:<ID>, both_valid, neither, same_entity or different_entity.",
+    "resolve": "Resolve a conflict using the authorized user's verbatim answer this turn as owner_quote. Use keep:<ID>, both_valid, neither, same_entity or different_entity.",
     "save": "Save an entity, a fact about an entity, or an event. Use absolute dates and quote evidence for facts and events verbatim from the owner's message or a tool result this turn."
   },
   "log": {

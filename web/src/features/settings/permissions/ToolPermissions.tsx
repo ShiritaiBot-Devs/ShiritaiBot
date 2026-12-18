@@ -20,7 +20,7 @@ import { HelpPopover, IconButton, Switch } from "../../../ui/workspace";
 import { LoadingBar } from "../../../components/LoadingBar";
 
 export function ToolPermissions({ state }: { state: PolicyTarget }) {
-  const { t } = useTranslation(["approvals", "common"]);
+  const { t } = useTranslation(["approvals", "common", "permissions"]);
   const [search, setSearch] = useState("");
   const [risk, setRisk] = useState<ToolRisk | "all">("all");
   const [custom, setCustom] = useState(false);
@@ -241,6 +241,9 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
                   {group.items.length > 0 ? (
                     <ul className="policy-tool-list">
                       {group.items.map(({ name, tool }) => {
+                        const label = t(`permissions:toolNames.${name}`, {
+                          defaultValue: name,
+                        });
                         const level = toolRisk(tool);
                         const inherited = inheritedSource(profile, tool);
                         const statusText = resolvedStatus(name, tool);
@@ -257,7 +260,7 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
                           <li className="ui-record" key={name}>
                             <div className="policy-tool-info">
                               <div className="policy-tool-name-row">
-                                <strong>{name}</strong>
+                                <strong>{label}</strong>
                                 <HelpPopover label={name}>
                                   <p>
                                     {tool?.description ||
@@ -289,8 +292,11 @@ export function ToolPermissions({ state }: { state: PolicyTarget }) {
                                 )}
                               </div>
                               <small>
-                                {tool ? RISK_META[level].label : t("unknown")} ·{" "}
-                                {t("col.status")} · {statusText}
+                                {label !== name && name + " · "}
+                                {tool
+                                  ? RISK_META[level].label
+                                  : t("unknown")} · {t("col.status")} ·{" "}
+                                {statusText}
                               </small>
                             </div>
                             <div className="policy-tool-choice">

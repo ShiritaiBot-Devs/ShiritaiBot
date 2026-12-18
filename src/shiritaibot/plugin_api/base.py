@@ -80,6 +80,7 @@ class PluginContext:
         visibility: Visibility = "any",
         assess: Callable[[Context, dict[str, Any]], ActionAssessment] | None = None,
         category: str | None = None,
+        default_access: Callable[[Context], bool] | None = None,
     ) -> None:
         if risk not in {"safe", "normal", "sensitive", "dangerous"}:
             raise ValueError("tool risk must be safe, normal, sensitive or dangerous")
@@ -98,6 +99,7 @@ class PluginContext:
                 read_only=read_only,
                 category=category or f"plugin:{self.id}",
                 visibility=visibility,
+                default_access=default_access,
                 assess=assess,
                 catalog=self.directory,
             )

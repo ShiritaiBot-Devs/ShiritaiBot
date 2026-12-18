@@ -36,7 +36,6 @@ from shiritaibot.core import (
     PermissionTrace,
     PublicError,
     Tool,
-    Visibility,
     canonical,
     fingerprint,
     now,
@@ -191,7 +190,15 @@ class _Evaluation:
         if self.trace.decision == "deny":
             if self.trace.layer == "guard" and not self.trace.sensitive_guard:
                 raise PublicError(self.trace.reason)
-            raise PublicError("approvals.policyDenied")
+            raise PublicError(denial_message(self.trace))
+
+
+def denial_message(trace: PermissionTrace) -> str:
+    # Never expose arguments, matching policy text or host paths in chat errors.
+    key = trace.layer if trace.layer in {"tool", "category", "risk", "rule", "delegate", "guard"} else trace.reason
+    label = f"approvals.block.{key}"
+    message = t(label)
+    return message if message != label else t("approvals.policyDenied")
 
 
 class Permissions:
@@ -427,11 +434,6 @@ class Permissions:
         return self.session_policy(ctx)
 
     @staticmethod
-    def visibility_for(tool: Tool) -> Visibility:
-        from shiritaibot.auth.access import SessionAccess
-        return SessionAccess.visibility_for(tool)
-
-    @staticmethod
     def category_override(profile: ToolPolicy, category: str) -> tuple[str, str] | None:
         """解析分组策略覆写；MCP / 插件工具支持精确分组与总分组回落。"""
         if profile.full_access or not category:
@@ -569,6 +571,8 @@ class Permissions:
         self, ctx: Context, tool: Tool, profile: ToolPolicy, args: dict | None,
     ) -> PermissionTrace | None:
         # 先确认请求仍属于当前绑定，避免旧会话继承其他用户的授权。
+        if ctx.user_tier == "blocked":
+            return PermissionTrace("deny", "capability", effective_risk=tool.risk, reason="blocked")
         if not self.config.value.adapter_context_valid(ctx):
             return PermissionTrace(
                 "deny", "adapter", effective_risk=tool.risk, reason="adapter_invalid"
@@ -583,18 +587,14 @@ class Permissions:
             )
         service = tool.service
 
-        def unavailable() -> bool:
-            return bool(
-                (service and service.available and not service.available(ctx))
-                or (tool.available and not tool.available(ctx))
-            )
-
         # L1 applies to every approval preset, including full_access.
         if not ctx.access.tool_granted(tool):
-            return PermissionTrace("deny", "capability", effective_risk=tool.risk, reason="capability_denied")
+            rule = ctx.access.grant_rule(tool.name, tool.category)
+            source = rule[0] if rule else "default"
+            return PermissionTrace("deny", "capability", effective_risk=tool.risk, reason=f"grant_{source}")
         isolation = ctx.collaborative or isinstance(profile, SessionPolicy) and profile.shell_workspace_isolation
         if self._command(tool) and not ctx.owner and not isolation:
-            return PermissionTrace("deny", "visibility", effective_risk=tool.risk, reason="unavailable")
+            return PermissionTrace("deny", "isolation", effective_risk=tool.risk, reason="isolation")
         policy = self.config.value.policy
         if not ctx.background and ctx.mode != "agent" and not tool.chat:
             return PermissionTrace(
@@ -604,16 +604,18 @@ class Permissions:
             return PermissionTrace(
                 "deny", "interactive", effective_risk=tool.risk, reason="background_interactive"
             )
-        if unavailable():
-            return PermissionTrace(
-                "deny", "available", effective_risk=tool.risk, reason="unavailable"
-            )
+        if ctx.allowed_tools is not None and tool.name not in ctx.allowed_tools:
+            reason = "not_in_allowed_tools"
+            if ctx.subagent_run:
+                reason = "nested" if tool.category == "subagent" else "subagent_tools"
+            return PermissionTrace("deny", "allowed_tools", effective_risk=tool.risk, reason=reason)
+        if service and service.available and not service.available(ctx):
+            why = service.unavailable_reason
+            return PermissionTrace("deny", "available", effective_risk=tool.risk, reason=why() if callable(why) else why)
+        if tool.available and not tool.available(ctx):
+            return PermissionTrace("deny", "available", effective_risk=tool.risk, reason="unavailable")
         if args is not None and service and service.limit and (reason := service.limit(ctx, args)):
             return PermissionTrace("deny", "guard", effective_risk=tool.risk, reason=reason)
-        if ctx.allowed_tools is not None and tool.name not in ctx.allowed_tools:
-            return PermissionTrace(
-                "deny", "allowed_tools", effective_risk=tool.risk, reason="not_in_allowed_tools"
-            )
         if any(fnmatch.fnmatchcase(tool.name, x) for x in policy.denied_tools):
             return PermissionTrace(
                 "deny", "legacy", effective_risk=tool.risk, reason="denied_tools"
@@ -697,7 +699,7 @@ class Permissions:
                     decision, layer, rule_id, reason = "approve", "guard", "", guard
             else:
                 decision, layer, rule_id, reason = "deny", "guard", "", guard
-        if args is not None and ctx.require_manual_approval and decision in {"allow", "auto"}:
+        if ctx.require_manual_approval and decision in {"allow", "auto"}:
             decision, layer, rule_id, reason = (
                 "approve",
                 "guard",

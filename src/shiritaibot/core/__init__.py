@@ -6,7 +6,7 @@ import json
 import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Literal, Protocol
@@ -313,8 +313,8 @@ class Tool:
     brief: str | Text = ""
     core_when: Callable[[Context], bool] | None = None
     read_only: bool = False
-    # 声明式会话可见性约束，由权限层 L1 统一裁决。
-    visibility: Visibility = "any"
+    # Old plugin constructors may still supply visibility. It is only a grant default.
+    visibility: InitVar[Visibility] = "any"
     boundary: Literal["workspace", "system"] = "system"
     # 可选参数级评估钩子（纯函数、无 I/O），产出风险、委托目标与 0-token 摘要。
     assess: Callable[[Context, dict[str, Any]], ActionAssessment] | None = None
@@ -325,6 +325,13 @@ class Tool:
     normalize: Callable[[dict, dict], dict] | None = None
     # A plugin's folder: parameter descriptions may be keys of its locales/.
     catalog: Path | None = None
+
+    default_access: Callable[[Context], bool] | None = None
+
+    def __post_init__(self, visibility: Visibility) -> None:
+        if visibility != "any":
+            from shiritaibot.auth.access import legacy_default
+            self.default_access = legacy_default(visibility)
 
     def deferred(self, ctx: Context) -> bool:
         return self.tier == "deferred" and not (self.core_when and self.core_when(ctx))

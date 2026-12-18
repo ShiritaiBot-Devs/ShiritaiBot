@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from shiritaibot.agent.context import context_usage
 from shiritaibot.agent.help_menu import HelpSection, render_help_menu
 from shiritaibot.auth import commands as command_policy
+from shiritaibot.auth import denial_message
 from shiritaibot.auth.commands import DM_COMMANDS, can_manage_dm
 from shiritaibot.auth.menu import RISK_LABELS
 from shiritaibot.config import SessionPolicy, Settings, ToolPolicy
@@ -463,6 +464,24 @@ async def command(runtime, ctx, text):
                 if not tool.plugin.startswith("mcp:") and registry.permissions.decision(ctx, tool) != "deny"
             ]
             answer = "\n".join(visible) or t("commands.dm.noTools")
+        elif name in {"tools", "permissions"} and argument.startswith("check "):
+            key = argument.split(maxsplit=1)[1]
+            tool = runtime.registry.tools.get(key)
+            if tool is not None:
+                decision, trace = runtime.registry.permissions.evaluate(ctx, tool)
+                rule = ctx.access.grant_rule(tool.name, tool.category)
+                status = denial_message(trace) if decision == "deny" else t(
+                    "commands.permission." + ("manual" if decision == "approve" else decision)
+                )
+            elif key in command_policy.OPERATION_GRANTS:
+                category = command_policy.OPERATION_GRANTS[key]
+                rule = ctx.access.grant_rule(key, category)
+                status = t("commands.permissions.enabled" if ctx.access.granted(key, category)
+                           else "commands.permissions.disabled")
+            else:
+                raise PublicError("tools.missing")
+            source = t(f"commands.permissions.grant_{rule[0] if rule else 'default'}")
+            answer = f"{key} · {ctx.mode} · {source}\n{status}"
         elif name in {"tools", "permissions", "mode"}:
             permissions = runtime.registry.permissions
             profile = permissions.session_policy(ctx).model_copy(deep=True)
@@ -616,15 +635,10 @@ async def command(runtime, ctx, text):
                         )
                     ]
                     if items:
-                        lines.extend(
-                            f"{tool.name} · {labels[permissions.configured(ctx, tool)]}"
-                            + (
-                                t("commands.tools.unavailable")
-                                if permissions.decision(ctx, tool) == "deny"
-                                else ""
-                            )
-                            for tool in items
-                        )
+                        for tool in items:
+                            decision, trace = permissions.evaluate(ctx, tool)
+                            status = denial_message(trace) if decision == "deny" else labels[permissions.configured(ctx, tool)]
+                            lines.append(f"{tool.name} · {status}")
                     else:
                         lines.append(t("commands.tools.groupEmpty"))
                     answer += "\n" + "\n".join(lines)

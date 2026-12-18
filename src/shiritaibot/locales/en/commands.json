@@ -211,7 +211,7 @@
     "groupCustom_other": ", {count} custom overrides",
     "groupUnavailable": ", {count} unavailable",
     "groupEmpty": "No loaded tools in this group.",
-    "groupHint": "/{command} <group> shows details. Use /help {command} for full usage.",
+    "groupHint": "/{command} <group> shows details. Use /help {command} for full usage.\n/{command} check <tool> checks this conversation. Try /{command} check shell.",
     "fullAccess": "\nNo approval is active for authorized tools. Chat mode, Shell isolation and system safeguards still apply.",
     "chatHint": "\nChat mode only offers basic conversation tools; switch to Agent for the rest.",
     "summary": "Session: {session}\nMode: {mode}\nPreset: {preset_name} ({risk_summary})",
@@ -257,8 +257,13 @@
     "saved": "Saved tool access for {user}: {tool} → {action}. Personal approvals are unchanged."
   },
   "permissions": {
+    "enabled": "Granted. The actual tool and conversation mode are checked separately.",
+    "disabled": "Not granted. Enable access for the user or their role.",
+    "grant_user": "Personal override",
+    "grant_role": "Role preset",
+    "grant_default": "Built-in default",
     "description": "Set approvals for tools you can use (alias /permission)",
-    "view": "/{command} lists permissions and tool groups.\n/{command} <group> shows its tools. Try /{command} files.",
+    "view": "/{command} lists permissions and tool groups.\n/{command} <group> shows its tools. Try /{command} files.\n/{command} check <tool> checks this conversation. Try /{command} check shell.",
     "readOnly": "Permissions are read-only in this chat.",
     "groupPersonal": "Approval changes apply only to your actions in this group. They cannot expand your access. Use reset to inherit again.",
     "personal": "These preferences only affect your own approvals. They cannot expand your account's access.",

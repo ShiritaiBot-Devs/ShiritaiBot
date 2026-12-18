@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Callable
 
 from shiritaibot.auth.guards import FileAccess
@@ -56,6 +56,8 @@ class SessionAccess:
         ctx = self.ctx
         if ctx.user_tier == "blocked":
             return False
+        if name in {"job", "subagent"} and not (self.private or self.team_agent):
+            return False
         if name == "subagent_cli":
             return self.private
         if ctx.owner:
@@ -68,19 +70,18 @@ class SessionAccess:
             return self.role in {"admin", "maintainer"}
         return True
 
-    @staticmethod
-    def visibility_for(tool: Tool) -> Visibility:
-        declared = tool.visibility
-        if declared == "any" and tool.service is not None:
-            declared = tool.service.visibility
-        if not tool.multi_user and declared in {"any", "owner_any"}:
-            return "owner_private"
-        return declared
-
     def tool_builtin_granted(self, tool: Tool) -> bool:
+        # All audience defaults are overridable. Resource availability is checked separately.
+        if not tool.multi_user and not self.private:
+            return False
         if tool.service and tool.service.default_access and not tool.service.default_access(self.ctx):
             return False
-        return self.visible(self.visibility_for(tool)) and self.builtin_granted(tool.name, tool.category)
+        if tool.default_access and not tool.default_access(self.ctx):
+            return False
+        return self.builtin_granted(tool.name, tool.category)
+
+    def subagent_kind(self, kind: str | None) -> bool:
+        return kind == "shiritaibot" or self.granted("subagent_cli")
 
     def tool_granted(self, tool: Tool) -> bool:
         if self.grant_rule(tool.name, tool.category):
@@ -133,19 +134,6 @@ class SessionAccess:
             return "user"
         return None
 
-    def visible(self, visibility: Visibility) -> bool:
-        match visibility:
-            case "any":
-                return True
-            case "owner_any":
-                return self.account
-            case "owner_private":
-                return self.private
-            case "foreground_owner":
-                return self.private and self.foreground
-            case _:
-                return False
-
     @property
     def files(self) -> FileAccess:
         return FileAccess()
@@ -187,6 +175,25 @@ class SessionAccess:
         return kb.library_for(ctx.session, owner=self.private)
 
 
+def account_default(ctx: Context) -> bool:
+    return ctx.owner
+
+
+def personal_default(ctx: Context) -> bool:
+    return ctx.access.private
+
+
+def legacy_default(visibility: Visibility) -> Callable[[Context], bool]:
+    # Compatibility for plugin API v1/v2. No visibility check at dispatch time.
+    if visibility == "owner_any":
+        return account_default
+    if visibility == "owner_private":
+        return personal_default
+    if visibility == "foreground_owner":
+        return lambda ctx: ctx.access.private and ctx.access.foreground
+    raise ValueError("invalid tool visibility")
+
+
 @dataclass(frozen=True, slots=True)
 class Service:
     """内置服务声明。仅 Permissions 解释，目录查询不带参数，调用时可进一步收窄。"""
@@ -196,7 +203,7 @@ class Service:
     preflight: Callable | None = None
     command: bool = False
     watchable: bool = True
-    visibility: Visibility = "any"
+    unavailable_reason: str | Callable[[], str] = "unavailable"
     default_access: Callable[[Context], bool] | None = None
 
 
@@ -212,12 +219,8 @@ def _routine(ctx: Context, args: dict) -> str | None:
         args.get("kind") != "reminder" or not ctx.collaborative or not ctx.access.granted("team_send", "team")
     ):
         return "tools.team.unavailable"
-    if args.get("kind") == "job" and not (
-        ctx.access.granted("job", "routine") and (
-            ctx.access.private or ctx.access.team_agent or ctx.access.grant_rule("job", "routine")
-        )
-    ):
-        return "approvals.policyDenied"
+    if args.get("kind") == "job" and not ctx.access.granted("job", "routine"):
+        return "approvals.block.job"
     return None
 
 
@@ -226,50 +229,52 @@ class Services:
 
     clock = Service(watchable=False)
     plan = Service(available=lambda ctx: ctx.access.foreground)
-    history = Service(available=lambda ctx: ctx.access.history)
+    history = Service(available=lambda ctx: ctx.access.history, unavailable_reason="history")
     shell = Service(command=True)
     task_runs = Service(default_access=lambda ctx: ctx.access.private or ctx.access.team_agent)
-    proactive_memory = Service(visibility="owner_any")
+    proactive_memory = Service(default_access=account_default)
 
     def __init__(self, app):
         self.app = app
-        self.knowledge = Service(lambda ctx: self.library_id(ctx) is not None)
+        self.knowledge = Service(lambda ctx: self.library_id(ctx) is not None, unavailable_reason="knowledge")
 
         def shared(ctx):
             return ctx.access.private or ctx.access.team_agent
 
-        self.knowledge_edit = Service(lambda ctx: self.library_id(ctx) is not None, default_access=shared)
-        self.skills = Service(lambda _: app.config.value.skills.enabled, visibility="owner_any")
-        self.skill_content = Service(
-            self.skills.available, limit=_skill,
+        self.knowledge_edit = replace(self.knowledge, default_access=shared)
+        self.skills = Service(lambda _: app.config.value.skills.enabled, unavailable_reason="skills", default_access=account_default)
+        self.skill_content = replace(
+            self.skills, limit=_skill,
             default_access=lambda ctx: ctx.access.account or ctx.access.team_agent,
         )
-        self.memory_read = Service(lambda ctx: ctx.access.memory(app.config.value))
-        self.memory_write = Service(lambda ctx: ctx.access.memory(app.config.value, write=True))
-        self.memory_admin = Service(lambda ctx: ctx.access.memory(app.config.value, write=True), default_access=shared)
-        self.memes = Service(lambda ctx: app.config.value.meme.enabled and not is_feishu_session(ctx.channel))
-        self.meme_edit = Service(self.memes.available, visibility="owner_any")
+        self.memory_read = Service(lambda ctx: ctx.access.memory(app.config.value), unavailable_reason="memory_read")
+        self.memory_write = Service(lambda ctx: ctx.access.memory(app.config.value, write=True), unavailable_reason="memory_write")
+        self.memory_admin = replace(self.memory_write, default_access=shared)
+        self.memes = Service(lambda ctx: app.config.value.meme.enabled and not is_feishu_session(ctx.channel), unavailable_reason="meme")
+        self.meme_edit = replace(self.memes, default_access=account_default)
         self.instances = Service(lambda ctx: any(
-            row.enabled and (ctx.access.granted("subagent_cli") or row.kind == "shiritaibot")
+            row.enabled and ctx.access.subagent_kind(row.kind)
             for row in app.config.value.subagents
-        ), limit=self._instance, default_access=shared)
-        self.dynamic = Service(lambda ctx: app.config.value.policy.dynamic_subagent, default_access=shared)
+        ), limit=self._instance, default_access=shared,
+            unavailable_reason=lambda: "cli" if any(row.enabled for row in app.config.value.subagents) else "instances",
+        )
+        self.dynamic = Service(lambda ctx: app.config.value.policy.dynamic_subagent, default_access=shared, unavailable_reason="dynamic")
         self.group_history = Service(lambda ctx: (
             ctx.session.startswith("group:") and app.config.value.group_context_enabled(ctx.session)
             and app.config.value.group_context.query_tool
-        ))
+        ), unavailable_reason="group_history")
         self.workspace = Service(limit=self._workspace)
         self.routines_write = Service(limit=_routine, preflight=self._routine_target)
         self.routines_edit = Service(preflight=self._routine_edit)
         self.resume = Service(default_access=shared, preflight=self._instance_send)
         self.team_send = Service(
-            lambda ctx: ctx.access.team_agent, preflight=self._preflight_send, watchable=False,
+            lambda ctx: ctx.access.team_agent, preflight=self._preflight_send, watchable=False, unavailable_reason="team",
         )
         self.feishu_files = Service(
-            lambda ctx: self._feishu(ctx) is not None,
+            lambda ctx: self._feishu(ctx) is not None, unavailable_reason="feishu",
             limit=lambda ctx, args: "tools.feishu.sendPathDenied" if self._workspace(ctx, args) else None,
         )
-        self.watches = Service(lambda ctx: app.config.value.watch.enabled and ctx.access.foreground, visibility="owner_any")
+        self.watches = Service(lambda ctx: app.config.value.watch.enabled and ctx.access.foreground, unavailable_reason="watch", default_access=account_default)
 
     async def _preflight_send(self, ctx, args):
         args["target"] = await self.app.team.validate(ctx, args)
@@ -288,11 +293,12 @@ class Services:
             require_run(ctx, await self.app.store.get("subagent_run", args["id"]))
 
     def _instance(self, ctx: Context, args: dict) -> str | None:
-        if "instance" in args and not ctx.access.granted("subagent_cli") and not any(
-            row.enabled and row.id == args["instance"] and row.kind == "shiritaibot"
-            for row in self.app.config.value.subagents
-        ):
-            return "approvals.policyDenied"
+        if "instance" in args:
+            item = next((row for row in self.app.config.value.subagents if row.id == args["instance"]), None)
+            if not item or not item.enabled:
+                return "approvals.block.instances"
+            if not ctx.access.subagent_kind(item.kind):
+                return "approvals.block.cli"
         return None
 
     def _workspace(self, ctx: Context, args: dict) -> str | None:
@@ -305,7 +311,7 @@ class Services:
         from shiritaibot.tools.web_search import search_token
 
         ready = bool(await search_token(self.app.config.value.web_search, self.app.vault))
-        return Service(lambda _: ready and self.app.config.value.web_search.enabled)
+        return Service(lambda _: ready and self.app.config.value.web_search.enabled, unavailable_reason="search")
 
     def library_id(self, ctx: Context) -> str | None:
         return ctx.access.library(self.app.config.value)

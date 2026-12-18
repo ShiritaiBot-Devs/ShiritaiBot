@@ -279,8 +279,12 @@ export function IdentitySettings({
 
 export function GroupPointers({
   session,
+  inspect,
   ...props
-}: IdentityProps & { session: string }) {
+}: IdentityProps & {
+  session: string;
+  inspect: (id: string, actor: string) => void;
+}) {
   const { t, i18n } = useTranslation(["adapters", "common"]);
   const { data, error, isPending } = useQuery({
     queryKey: ["access", "group-pointers", session],
@@ -318,15 +322,26 @@ export function GroupPointers({
                 .filter(Boolean)
                 .join(" · ")}
             >
-              {pointer.user_id === "owner" ? (
-                t("dm.tiers.owner")
-              ) : (
-                <MergeUser
-                  source={pointer.user_id}
-                  groupActor={pointer.actor_id}
-                  {...props}
-                />
-              )}
+              <div className="grant-actions">
+                {user && (
+                  <button
+                    type="button"
+                    className="ui-quiet"
+                    onClick={() => inspect(user.id, pointer.actor_id)}
+                  >
+                    {t("dm.permissions")}
+                  </button>
+                )}
+                {pointer.user_id === "owner" ? (
+                  t("dm.tiers.owner")
+                ) : (
+                  <MergeUser
+                    source={pointer.user_id}
+                    groupActor={pointer.actor_id}
+                    {...props}
+                  />
+                )}
+              </div>
             </SettingRow>
           );
         })

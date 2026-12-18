@@ -16,7 +16,7 @@
     },
     "get": "查看一条记忆的详情：原文证据与来源、取代关系、相关冲突；实体则返回别名、事实和相关事件。 实体详情含 alias_details 的来源、平台身份和冲突编号。",
     "forget": "遗忘一条记忆（归档，不再参与检索，也不会被自动重新学回来）。仅在主人要求或确认记错时使用。",
-    "resolve": "按主人本轮原话 owner_quote 解决冲突。decision 可用 keep:<ID>、both_valid、neither、same_entity 或 different_entity。",
+    "resolve": "按获授权用户本轮原话 owner_quote 解决冲突。decision 可用 keep:<ID>、both_valid、neither、same_entity 或 different_entity。",
     "save": "保存实体（entity）、实体事实（fact）或事件（event）。时间写绝对日期，事实和事件的 evidence 须逐字摘自本轮主人消息或工具结果。"
   },
   "log": {

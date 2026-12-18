@@ -5,6 +5,7 @@ from __future__ import annotations
 from shiritaibot.core import Context, PublicError
 from shiritaibot.i18n import t
 
+OPERATION_GRANTS = {"job": "routine", "subagent": "subagent", "subagent_cli": ""}
 DM_COMMANDS = {"sessions", "switch", "rename", "archive", "delete"}
 PRIVATE_COMMANDS = {"tasks", "memory", "grants"}
 CONTEXT_COMMANDS = {"new", "clear", "compact"}
@@ -82,7 +83,7 @@ async def manage_access(runtime, ctx: Context, argument: str) -> str:
         raise PublicError("commands.help.syntax.access")
     user, key, action = parts
     tools = runtime.registry.tools
-    virtual = {"job", "subagent", "subagent_cli", "memory_forget:personal", "memory_forget:team"}
+    virtual = {*OPERATION_GRANTS, "memory_forget:personal", "memory_forget:team"}
     if key not in tools and key not in virtual and key not in {tool.category for tool in tools.values()}:
         raise PublicError("commands.help.syntax.access")
     await runtime.store.dm.set_user_grant(ctx, user, key, action)

@@ -54,8 +54,6 @@ class ToolRegistry:
             raise ValueError(t("tools.deferred.invalid"))
         if tool.risk not in {"safe", "normal", "sensitive", "dangerous"}:
             raise ValueError(t("tools.riskInvalid"))
-        if tool.visibility not in {"any", "owner_any", "owner_private", "foreground_owner"}:
-            raise ValueError("invalid tool visibility")
         Draft202012Validator.check_schema(tool.schema)
 
     def remove_plugin(self, plugin: str) -> None:

@@ -448,7 +448,7 @@
     },
     "native_tools": {
       "label": "Allowed tools",
-      "help": "Granted by tool name. Every call still has to pass the originating session's permission checks."
+      "help": "Only selected tools already available to the caller are included. An empty list gives no regular tools. Skill readers are configured separately. Subagents cannot manage other subagents."
     },
     "native_skills": {
       "label": "Allowed Skills",

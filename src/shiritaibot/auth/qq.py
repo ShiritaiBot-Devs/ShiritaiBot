@@ -8,7 +8,7 @@ from typing import Literal, overload
 
 from shiritaibot.adapters.onebot11 import OneBot
 from shiritaibot.adapters.qq_official import OPEN_ID, QQOfficial
-from shiritaibot.auth.access import Service
+from shiritaibot.auth.access import Service, account_default
 from shiritaibot.config import is_feishu_session, is_qq_official_session
 from shiritaibot.core import Context, PublicError
 
@@ -17,17 +17,17 @@ class QQSession:
     def __init__(self, app):
         self.app = app
         self.send = Service(
-            self.can_send_to_chat, limit=self._recipient_error,
+            self.can_send_to_chat, limit=self._recipient_error, unavailable_reason="qq",
             default_access=lambda ctx: ctx.access.account or self.own_private(ctx) is not None,
         )
-        self.read = Service(self.can_read_chat)
-        self.account = Service(self.connected, visibility="owner_any")
+        self.read = Service(self.can_read_chat, unavailable_reason="qq")
+        self.account = Service(self.connected, unavailable_reason="qq", default_access=account_default)
         self.recall = Service(
             lambda ctx: self.connected(ctx) or isinstance(self.session_bot(ctx), QQOfficial),
-            visibility="owner_any",
+            unavailable_reason="qq", default_access=account_default,
         )
-        self.group_admin = Service(self.group_admin_tools, visibility="owner_any")
-        self.download = Service(self.can_download)
+        self.group_admin = Service(self.group_admin_tools, unavailable_reason="qq", default_access=account_default)
+        self.download = Service(self.can_download, unavailable_reason="qq")
 
     def wakeup(self, ctx, args):
         return bool(args.get("is_wakeup") and ctx.access.qq_account)

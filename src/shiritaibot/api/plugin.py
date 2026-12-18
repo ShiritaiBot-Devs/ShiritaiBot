@@ -68,7 +68,7 @@ class Context(PluginContext):
                 timeout=tool.timeout,
                 chat=tool.chat,
                 interactive=tool.interactive,
-                visibility=tool.visibility,
+                default_access=tool.default_access,
                 assess=tool.assess,
                 category=tool.category or None,
             )

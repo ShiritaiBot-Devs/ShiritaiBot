@@ -510,7 +510,7 @@ class MemoryManager:
     # ---- evidence ----------------------------------------------------------
 
     async def evidence(
-        self, ctx: Context, quote: str, *, strict: bool = False, min_len: int = 2
+        self, ctx: Context, quote: str, *, strict: bool = False, min_len: int = 2, personal: bool = False
     ) -> tuple[str, str, str]:
         """Return authority, source and an actual span of this turn's archived text."""
         target = normalize(quote)
@@ -530,7 +530,9 @@ class MemoryManager:
                 continue
             if message["role"] == "user" and ctx.owner and not ctx.background:
                 authority, kind = "owner", "owner"
-            elif message["role"] == "user" and ctx.access.collaborative and ctx.user_id and not ctx.background:
+            elif message["role"] == "user" and ctx.user_id and not ctx.background and (
+                ctx.access.collaborative or (personal and ctx.personal_memory and not ctx.group)
+            ):
                 authority, kind = "direct", f"member:{ctx.user_id}"
             else:
                 authority = "derived"
@@ -1440,8 +1442,10 @@ class MemoryManager:
         row = await self.row("c", key)
         if row["status"] != "open":
             raise PublicError("memory.longterm.conflictHandled", key=key)
-        authority, source, _ = await self.evidence(ctx, owner_quote, strict=True, min_len=1)
-        if authority != "owner" and not (authority == "direct" and ctx.access.collaborative):
+        authority, source, _ = await self.evidence(ctx, owner_quote, strict=True, min_len=1, personal=True)
+        if authority != "owner" and not (
+            authority == "direct" and (ctx.access.collaborative or ctx.personal_memory)
+        ):
             raise PublicError("memory.longterm.ownerQuote")
         items = json.loads(row["items"])
         stamp = now().timestamp()

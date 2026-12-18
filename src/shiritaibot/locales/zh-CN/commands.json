@@ -208,7 +208,7 @@
     "groupCustom": "，{count} 项单独覆写",
     "groupUnavailable": "，{count} 项不可用",
     "groupEmpty": "该分组当前没有已加载的工具。",
-    "groupHint": "/{command} <分组名> 查看详情，/help {command} 查看完整用法。",
+    "groupHint": "/{command} <分组名> 查看详情，/help {command} 查看完整用法。\n/{command} check <工具名> 检查当前会话，例如 /{command} check shell",
     "fullAccess": "\n已启用全部免审。仅对已授权的工具生效，保留当前模式、Shell 隔离和系统安全限制。",
     "chatHint": "\nChat 模式仅开放基础对话工具，扩展功能需切换为 Agent。",
     "summary": "当前会话：{session}\n模式：{mode}\n预设：{preset_name}（{risk_summary}）",
@@ -254,8 +254,13 @@
     "saved": "已保存用户 {user} 的工具授权：{tool} → {action}。个人审批偏好保持不变。"
   },
   "permissions": {
+    "enabled": "已授权。还需检查实际调用的工具和会话模式。",
+    "disabled": "未授权。可在用户的工具权限或角色预设中开放。",
+    "grant_user": "个人设置",
+    "grant_role": "角色预设",
+    "grant_default": "内置默认",
     "description": "调整本人已获授权工具的执行与审批策略（别名 /permission）",
-    "view": "/{command} 查看当前权限和分组\n/{command} <分组名> 展开工具列表，例如 /{command} files",
+    "view": "/{command} 查看当前权限和分组\n/{command} <分组名> 展开工具列表，例如 /{command} files\n/{command} check <工具名> 检查当前会话，例如 /{command} check shell",
     "readOnly": "当前会话只能查看权限。",
     "groupPersonal": "审批设置仅对你在本群发起的操作生效，不能扩大账号授权范围。reset 恢复继承。",
     "personal": "以下设置只调整个人审批偏好，不能扩大账号授权范围。",

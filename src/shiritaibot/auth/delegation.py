@@ -26,10 +26,11 @@ def native_context(ctx: Context, instance, tools: dict[str, Tool], *, dynamic: b
         manual = ctx.require_manual_approval
     else:
         allowed = set(instance.native_tools) - skill_tools
-        skills = tuple(instance.native_skills)
+        skills = tuple(name for name in instance.native_skills
+                       if ctx.allowed_skills is None or name in ctx.allowed_skills)
         if skills:
             allowed.update(skill_readers)
-        manual = instance.native_manual_approval
+        manual = ctx.require_manual_approval or instance.native_manual_approval
     # 根据已注册服务的类别识别委派能力，工具改名不影响授权。
     allowed.difference_update(name for name, tool in tools.items() if tool.category == "subagent")
     if ctx.allowed_tools is not None:
@@ -59,23 +60,26 @@ def resume_context(ctx: Context, row: dict) -> Context:
     return origin
 
 
+def can_access_run(ctx: Context, row: dict) -> bool:
+    if ctx.access.private:
+        return True
+    origin = row.get("origin", {})
+    return bool(
+        ctx.user_id and row.get("scope") == ctx.session
+        and origin.get("user_id") == ctx.user_id and origin.get("memory_profile") == ctx.memory_profile
+        and ctx.access.subagent_kind(row.get("kind"))
+    )
+
+
 def require_run(ctx: Context, row: dict | None) -> dict:
-    if not row or (row.get("scope") != ctx.session and not ctx.owner):
+    if not row or not can_access_run(ctx, row):
         raise PublicError("subagent.taskMissing")
-    if not ctx.access.private:
-        origin = row.get("origin", {})
-        if (
-            not ctx.user_id or row["scope"] != ctx.session
-            or origin.get("user_id") != ctx.user_id or origin.get("memory_profile") != ctx.memory_profile
-            or (row.get("kind") != "shiritaibot" and not ctx.access.granted("subagent_cli"))
-        ):
-            raise PublicError("subagent.taskMissing")
     return row
 
 
 def require_cli(ctx: Context) -> None:
     if not ctx.access.granted("subagent_cli"):
-        raise PublicError("approvals.policyDenied")
+        raise PublicError("approvals.block.cli")
 
 
 def require_dynamic(ctx: Context, settings, model: str) -> None:
