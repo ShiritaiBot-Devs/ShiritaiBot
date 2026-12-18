@@ -868,6 +868,11 @@ class ProactiveEngine:
                 await self.act(row)
             limit = self.config.value.policy.max_turn_seconds + 60
             for row in await self.store.with_status("event", ("running", "preparing")):
+                # Cancelled turns persist their final state without calling prepared().
+                turns = await self.store.list("turn", scope=PREPARE_SESSION + row["id"], limit=1)
+                if turns and turns[0].get("status") == "cancelled" and turns[0].get("finished"):
+                    await self.finish(row, "", failed=True)
+                    continue
                 if (
                     now().timestamp() - row.get("loop_started", row.get("prepare_started", 0))
                     > limit
