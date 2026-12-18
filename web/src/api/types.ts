@@ -1158,6 +1158,8 @@ export interface ChatMedia {
 }
 
 export interface HistoryMessage {
+  _editable?: boolean;
+  _versions?: number[];
   _tool_elapsed_ms?: number;
   _help_image?: string;
   _media?: ChatMedia;

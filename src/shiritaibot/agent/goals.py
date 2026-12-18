@@ -39,7 +39,7 @@ def goal_context(ctx):
     # Re-resolve permissions in the actor. Keep the original restrictions, but
     # discard fields that belong to the triggering message or turn.
     return asdict(replace(
-        ctx, goal_id="", turn="", tool_call_id="", web_message_ids=(),
+        ctx, goal_id="", turn="", tool_call_id="", web_message_ids=(), web_edit_seq=0,
         reply_anchor=None, group_wake="",
     ))
 

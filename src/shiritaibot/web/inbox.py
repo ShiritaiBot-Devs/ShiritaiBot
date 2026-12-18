@@ -11,7 +11,7 @@ from shiritaibot.core import Context, PublicError
 from shiritaibot.core.errors import describe_error
 from shiritaibot.i18n import t, use_locale
 from shiritaibot.plugin.core.hooks import builtin_control
-from shiritaibot.store import web_input_text
+from shiritaibot.store import branches, web_input_text
 
 
 class WebInbox:
@@ -54,7 +54,8 @@ class WebInbox:
                 status = await self.app.runtime.submit_locked(
                     Context(
                         session, "owner", "agent", True,
-                        web_message_ids=(key,), stream_reply=payload["stream_reply"],
+                        web_message_ids=(key,), web_edit_seq=payload.get("edit_seq", 0),
+                        stream_reply=payload["stream_reply"],
                     ),
                     text,
                     actor_session=session,
@@ -77,6 +78,15 @@ class WebInbox:
                 await self.store.fail_web_receipt(
                     row, t("web.chatDispatchFailed", locale=row["payload"]["locale"]), "interrupted",
                 )
+            elif seq := row["payload"].get("edit_seq"):
+                # A reset or profile change can invalidate a queued edit before restart.
+                session = row["scope"]
+                profile = self.app.config.value.session_memory(session)
+                async with self.store.transaction() as db:
+                    valid = profile == row["payload"]["memory_profile"] and await branches.can_edit(
+                        db, session, profile, seq
+                    )
+                await self.save(row, "waiting" if valid else "interrupted", terminal=not valid)
             else:
                 await self.save(row, "waiting")
 

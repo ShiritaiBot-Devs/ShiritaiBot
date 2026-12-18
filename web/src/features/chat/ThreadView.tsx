@@ -40,6 +40,7 @@ export function ThreadView({
 }) {
   const { t } = useTranslation("chat");
   const [reviewing, setReviewing] = useState(false);
+  const [changingVersion, setChangingVersion] = useState(false);
   const viewport = useRef<HTMLDivElement>(null),
     stream = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -159,6 +160,35 @@ export function ThreadView({
             client={client}
             session={session}
             history={messages}
+            busy={changingVersion || waiting || !!live || approvals.length > 0}
+            onVersionChange={async (seq, change) => {
+              setChangingVersion(true);
+              let accepted = false;
+              try {
+                await act(async () => {
+                  if ("text" in change) {
+                    await client.editMessage(session, seq, change.text);
+                    follow.current = true;
+                  } else {
+                    follow.current = false;
+                    await client.selectVersion(session, seq, change.target);
+                  }
+                  accepted = true;
+                }, "");
+                if (accepted && "target" in change) {
+                  requestAnimationFrame(() => {
+                    const current = stream.current?.querySelector<HTMLElement>(
+                      `[data-seq="${change.target}"] .thread-versions [role="status"]`,
+                    );
+                    current?.focus({ preventScroll: true });
+                    current?.scrollIntoView({ block: "nearest" });
+                  });
+                }
+                return accepted;
+              } finally {
+                setChangingVersion(false);
+              }
+            }}
           />
           <AnimatedItems items={approvals}>
             {(row, leaving, ref) => (

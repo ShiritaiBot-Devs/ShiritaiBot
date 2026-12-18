@@ -123,6 +123,7 @@ class Context:
     memory_profile: str = "default"
     reply_anchor: ReplyAnchor | None = None
     web_message_ids: tuple[str, ...] = ()
+    web_edit_seq: int = 0
     stream_reply: bool = False
     tool_call_id: str = ""
     subagent_run: str = ""

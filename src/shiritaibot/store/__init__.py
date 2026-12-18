@@ -82,7 +82,7 @@ async def visible_turns(
         _, _, cutoff = await context_window(store, session, memory_profile, dialogue_only=dialogue_only)
     marks = ",".join("?" * len(turns))
     rows = await store.query(
-        f"SELECT turn, MIN(seq) AS seq FROM messages WHERE session=? AND turn IN ({marks}) "
+        f"SELECT turn, MIN(seq) AS seq FROM active_messages WHERE session=? AND turn IN ({marks}) "
         f"AND {MEMORY_PROFILE_FILTER} GROUP BY turn",
         (session, *turns, memory_profile),
     )
@@ -319,6 +319,13 @@ class Store:
                         FINISH_WEB_RECEIPTS + ACTIVE_WEB_RECEIPT + "AND id IN (SELECT value FROM json_each(?))",
                         ("archived", stamp, session, canonical([f"{session}/{key}" for key in ids])),
                     )
+                if require_turn and cur.rowcount:
+                    # Delayed plugin follow-ups belong to the path of the originating command.
+                    await self.db.execute(
+                        "INSERT INTO web_hidden SELECT ?,h.root,h.turn FROM web_hidden h "
+                        "JOIN web_versions v ON v.seq=h.root WHERE h.turn=? AND v.session=? LIMIT 1",
+                        (cur.lastrowid, turn, session),
+                    )
                 await self.db.commit()
                 return cur.lastrowid if cur.rowcount else None
             except BaseException:
@@ -381,7 +388,8 @@ class Store:
                 cur = await self.db.execute(
                     FINISH_WEB_RECEIPTS + ACTIVE_WEB_RECEIPT + "AND id=?", (status, stamp, session, key)
                 )
-                if cur.rowcount:
+                # A failed edit has no new path yet. Never append its input to the original.
+                if cur.rowcount and not payload.get("edit_seq"):
                     await self.db.executemany(
                         "INSERT INTO messages(session,turn,data,created) VALUES(?,?,?,?)",
                         [(session, turn, canonical(item), stamp) for item in (user, reply)],
@@ -423,7 +431,7 @@ class Store:
             condition += " AND seq=?"
             args += (message_seq,)
         recent = (
-            "SELECT seq,turn,data FROM messages WHERE session=? AND seq>?"
+            "SELECT seq,turn,data FROM active_messages AS messages WHERE session=? AND seq>?"
             f" AND {MEMORY_PROFILE_FILTER}" + condition + " ORDER BY seq DESC LIMIT ?"
         )
         args += (limit,)
@@ -431,6 +439,14 @@ class Store:
             rows = await self.query(f"SELECT data FROM ({recent}) ORDER BY seq", args)
             return [json.loads(row["data"]) for row in rows]
 
+        if session.startswith("web:") and message_seq is None:
+            # Keep the navigation points reachable even after a long tool-heavy turn.
+            recent = (
+                f"SELECT * FROM ({recent}) UNION SELECT seq,turn,data FROM active_messages "
+                f"WHERE session=? AND seq>? AND {MEMORY_PROFILE_FILTER} "
+                "AND seq IN (SELECT seq FROM web_versions WHERE session=?)"
+            )
+            args += (session, epoch["seq"] if epoch else 0, memory_profile, session)
         return await self._timeline(session, recent, args)
 
     async def proactive_timeline(self, session: str, tool_session: str) -> list[dict]:
@@ -525,7 +541,7 @@ class Store:
         # Keep recent tool evidence, but reserve space for the dialogue that prompted it.
         rows = await self.query(
             f"""WITH scoped AS NOT MATERIALIZED (
-                SELECT seq,turn,data FROM messages WHERE session=? AND seq>?
+                SELECT seq,turn,data FROM active_messages AS messages WHERE session=? AND seq>?
                 AND {MEMORY_PROFILE_FILTER} AND COALESCE(json_extract(data,'$._command'),0)=0
             ), recent AS (
                 SELECT * FROM scoped ORDER BY seq DESC LIMIT 12
@@ -622,7 +638,7 @@ class Store:
                 json_extract(w.data,'$.path') AS workspace,
                 (SELECT substr(coalesce(json_extract(data,'$._original_content'),
                                         json_extract(data,'$.content')),1,320)
-                 FROM messages WHERE session=i.id AND json_extract(data,'$.role')='user'
+                 FROM active_messages WHERE session=i.id AND json_extract(data,'$.role')='user'
                  AND (COALESCE(json_extract(data,'$._command'),0)=0
                       OR NOT is_settings_command(json_extract(data,'$.content')))
                  ORDER BY seq LIMIT 1) AS opening
@@ -665,6 +681,12 @@ class Store:
                     "DELETE FROM message_fts WHERE rowid IN (SELECT seq FROM messages WHERE session=?)",
                     (session,),
                 )
+                for table in ("web_hidden", "web_branch_state"):
+                    await self.db.execute(
+                        f"DELETE FROM {table} WHERE root IN (SELECT seq FROM web_versions WHERE session=?)",
+                        (session,),
+                    )
+                await self.db.execute("DELETE FROM web_versions WHERE session=?", (session,))
                 await self.db.execute("DELETE FROM messages WHERE session=?", (session,))
                 await self.db.execute(
                     "DELETE FROM records WHERE kind IN "

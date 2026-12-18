@@ -152,9 +152,9 @@ async def register_builtin(app) -> None:
             content = json.dumps(content, ensure_ascii=False)
         end = offset + READ_CHARS
         nearby = await app.store.query(
-            "SELECT * FROM (SELECT seq,data,created FROM messages WHERE session=? AND seq<? "
+            "SELECT * FROM (SELECT seq,data,created FROM active_messages WHERE session=? AND seq<? "
             f"AND {MEMORY_PROFILE_FILTER} AND json_extract(data,'$.role') IN ('user','assistant') "
-            "ORDER BY seq DESC LIMIT ?) UNION ALL SELECT * FROM (SELECT seq,data,created FROM messages "
+            "ORDER BY seq DESC LIMIT ?) UNION ALL SELECT * FROM (SELECT seq,data,created FROM active_messages "
             f"WHERE session=? AND seq>? AND {MEMORY_PROFILE_FILTER} "
             "AND json_extract(data,'$.role') IN ('user','assistant') ORDER BY seq LIMIT ?)",
             (
@@ -199,7 +199,7 @@ async def register_builtin(app) -> None:
         if not query:
             # Browse the current chat backwards, newest first page.
             rows = await app.store.query(
-                f"SELECT seq,data,created FROM messages WHERE session=? AND {MEMORY_PROFILE_FILTER} "
+                f"SELECT seq,data,created FROM active_messages WHERE session=? AND {MEMORY_PROFILE_FILTER} "
                 "AND (?=0 OR seq<?) AND json_extract(data,'$.role') IN ('user','assistant') "
                 "AND COALESCE(json_extract(data,'$._command'),0)=0 ORDER BY seq DESC LIMIT ?",
                 (ctx.session, ctx.memory_profile, before, before, limit * 4),

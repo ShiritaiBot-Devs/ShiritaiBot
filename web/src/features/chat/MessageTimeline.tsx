@@ -1,17 +1,20 @@
 import { lazy, Suspense, useId, useState, type ReactNode } from "react";
-import { ChevronRight, Download, Layers } from "lucide-react";
+import { ChevronRight, Layers } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { ApiClient } from "../../api/client";
-import type { ChatMedia, HistoryMessage } from "../../api/types";
-import { formatBytes } from "../library/knowledge/KnowledgeDocumentRow";
-import { buildTimeline, type TimelineEntry } from "../../lib/timeline";
+import type { HistoryMessage } from "../../api/types";
+import {
+  buildTimeline,
+  messageText,
+  type TimelineEntry,
+} from "../../lib/timeline";
 import { formatDateTime, formatTime } from "../../lib/utils";
 import { LoadingBar } from "../../components/LoadingBar";
 import { Collapse } from "../../ui/Collapse";
 import { ChatAttachments } from "./ChatAttachments";
+import { MessageActions, type VersionActions } from "./MessageActions";
 import { ToolCallRow } from "./ToolCallRow";
-import { useImageUrl } from "./useImageUrl";
 import "./thread-messages.css";
 
 const MessageBody = lazy(() => import("./MessageBody"));
@@ -145,96 +148,12 @@ function ProactiveSteps({
   );
 }
 
-function HelpImage({
-  client,
-  id,
-  text,
-}: {
-  client: ApiClient;
-  id: string;
-  text: string;
-}) {
-  const image = useQuery({
-    queryKey: ["help-menu-image", id],
-    queryFn: () => client.helpMenuImage(id),
-    staleTime: Infinity,
-    retry: false,
-  });
-  const url = useImageUrl(image.data);
-  return url ? (
-    <img src={url} alt={text} loading="lazy" />
-  ) : (
-    <span className="whitespace-pre-wrap">{text}</span>
-  );
-}
-
-/** A plugin's picture (shown inline) or file (downloaded on click), with its caption. */
-function PluginMedia({
-  client,
-  media,
-}: {
-  client: ApiClient;
-  media: ChatMedia;
-}) {
-  const { t } = useTranslation("chat");
-  const image = useQuery({
-    queryKey: ["chat-media", media.id],
-    queryFn: () => client.chatMedia(media.id),
-    enabled: media.kind === "image",
-    staleTime: Infinity,
-    retry: false,
-  });
-  const url = useImageUrl(image.data);
-  const [failed, setFailed] = useState(false);
-  async function download() {
-    try {
-      const href = URL.createObjectURL(await client.chatMedia(media.id));
-      const link = document.createElement("a");
-      link.href = href;
-      link.download = media.name;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    }
-  }
-  const missing = failed || image.isError;
-  return (
-    <div className="thread-media">
-      {media.caption && (
-        <span className="whitespace-pre-wrap">{media.caption}</span>
-      )}
-      {media.kind === "image" ? (
-        url && (
-          <img src={url} alt={media.caption || media.name} loading="lazy" />
-        )
-      ) : (
-        <button
-          type="button"
-          className="ui-control thread-media-file"
-          aria-label={t("media.download", { name: media.name })}
-          onClick={() => void download()}
-        >
-          <Download size={16} aria-hidden="true" />
-          <span>{media.name}</span>
-          <small>{formatBytes(media.size)}</small>
-        </button>
-      )}
-      {missing && (
-        <small role="status">
-          {t("media.unavailable", { name: media.name })}
-        </small>
-      )}
-    </div>
-  );
-}
-
 export function MessageTimeline({
   client,
   session,
   history,
-}: {
+  ...actions
+}: VersionActions & {
   client: ApiClient;
   session: string;
   history: HistoryMessage[];
@@ -261,12 +180,7 @@ export function MessageTimeline({
     }
     const message = entry.message;
     const trace = message._proactive_trace;
-    const text =
-      (entry.kind === "user"
-        ? (message._display_content ??
-          message._original_content ??
-          message.content?.split("\n<context")[0])
-        : message.content) ?? "";
+    const text = messageText(message);
     const elapsed =
       message._elapsed_seconds === undefined
         ? null
@@ -281,65 +195,64 @@ export function MessageTimeline({
           message._seq ??
           index
         }
-        className="thread-message"
+        className="thread-entry"
         data-author={entry.kind}
+        data-seq={message._seq}
       >
-        {entry.kind === "user" && message._attachments?.length ? (
-          <ChatAttachments
-            client={client}
-            session={session}
-            files={message._attachments}
-          />
-        ) : null}
-        {trace && message._seq !== undefined ? (
-          <TimelineFold
-            label={
-              trace.elapsed_seconds == null
-                ? t("proactive.origin")
-                : t("proactive.elapsed", {
-                    time: elapsedTime(trace.elapsed_seconds),
-                  })
-            }
-          >
-            <ProactiveSteps
+        <div className="thread-message">
+          {entry.kind === "user" && message._attachments?.length ? (
+            <ChatAttachments
               client={client}
               session={session}
-              seq={message._seq}
-              renderEntry={renderEntry}
+              files={message._attachments}
             />
-          </TimelineFold>
-        ) : (
-          elapsed &&
-          (entry.kind === "assistant" && entry.steps?.length ? (
-            <TimelineFold label={elapsed}>
-              <div className="thread-steps">{entry.steps.map(renderEntry)}</div>
+          ) : null}
+          {trace && message._seq !== undefined ? (
+            <TimelineFold
+              label={
+                trace.elapsed_seconds == null
+                  ? t("proactive.origin")
+                  : t("proactive.elapsed", {
+                      time: elapsedTime(trace.elapsed_seconds),
+                    })
+              }
+            >
+              <ProactiveSteps
+                client={client}
+                session={session}
+                seq={message._seq}
+                renderEntry={renderEntry}
+              />
             </TimelineFold>
           ) : (
-            <small>{elapsed}</small>
-          ))
-        )}
-        {message._turn_status === "failed" && (
-          <small className="text-[var(--danger)]">{t("timeline.failed")}</small>
-        )}
-        {message._media ? (
-          <PluginMedia client={client} media={message._media} />
-        ) : message._help_image ? (
-          <HelpImage
-            key={message._help_image}
-            client={client}
-            id={message._help_image}
-            text={text}
-          />
-        ) : text ? (
-          <Suspense
-            fallback={<span className="whitespace-pre-wrap">{text}</span>}
-          >
-            <MessageBody client={client} text={text} />
-          </Suspense>
-        ) : null}
-        {"sendFailed" in message && message.sendFailed === true && (
-          <small role="status">{t("timeline.sendFailed")}</small>
-        )}
+            elapsed &&
+            (entry.kind === "assistant" && entry.steps?.length ? (
+              <TimelineFold label={elapsed}>
+                <div className="thread-steps">
+                  {entry.steps.map(renderEntry)}
+                </div>
+              </TimelineFold>
+            ) : (
+              <small>{elapsed}</small>
+            ))
+          )}
+          {message._turn_status === "failed" && (
+            <small className="text-[var(--danger)]">
+              {t("timeline.failed")}
+            </small>
+          )}
+          {text || message._media || message._help_image ? (
+            <Suspense
+              fallback={<span className="whitespace-pre-wrap">{text}</span>}
+            >
+              <MessageBody client={client} message={message} />
+            </Suspense>
+          ) : null}
+          {"sendFailed" in message && message.sendFailed === true && (
+            <small role="status">{t("timeline.sendFailed")}</small>
+          )}
+        </div>
+        <MessageActions message={message} {...actions} />
       </article>
     );
   }

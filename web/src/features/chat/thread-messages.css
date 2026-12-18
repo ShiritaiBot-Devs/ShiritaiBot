@@ -69,15 +69,84 @@ button.thread-fold.ui-quiet {
   padding-inline-start: 8px;
   border-inline-start: 1px solid var(--border);
 }
+.thread-entry,
 .thread-message {
   min-width: 0;
 }
-.thread-message[data-author="user"] {
+.thread-entry[data-author="user"] {
   justify-self: end;
   max-width: 85%;
+}
+.thread-entry[data-author="user"] > .thread-message {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline-start: auto;
   padding: 8px 12px;
   border-radius: 12px;
   background: var(--panel-strong);
+}
+.thread-actions,
+.thread-hover-actions,
+.thread-versions,
+.thread-editor > div {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.thread-actions {
+  flex-wrap: wrap;
+  margin-block-start: 4px;
+}
+.thread-entry[data-author="user"] > .thread-actions,
+.thread-editor > div {
+  justify-content: end;
+}
+.thread-versions {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.thread-versions strong {
+  color: var(--accent);
+}
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .thread-entry:not(:hover, :focus-within)
+    > .thread-actions
+    > .thread-hover-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+@media (any-pointer: coarse) {
+  .thread-actions .work-icon {
+    height: 36px;
+    width: 36px;
+  }
+}
+.thread-entry:has(> .thread-editor) {
+  width: 100%;
+}
+.thread-entry:has(> .thread-editor) > .thread-message {
+  display: none;
+}
+.thread-editor textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font: inherit;
+  line-height: 1.55;
+  resize: vertical;
+}
+.thread-editor textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.thread-editor small {
+  color: var(--danger);
+}
+.thread-editor > div {
+  margin-block-start: 8px;
+  gap: 8px;
 }
 .thread-message > small {
   display: block;

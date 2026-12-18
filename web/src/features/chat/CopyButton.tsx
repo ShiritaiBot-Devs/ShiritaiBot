@@ -20,7 +20,10 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
   return (
     <IconButton
       label={copied ? t("shell.copied") : label}
-      onClick={() => void copy()}
+      onClick={(event) => {
+        event.currentTarget.focus({ preventScroll: true });
+        void copy();
+      }}
       onBlur={() => setCopied(false)}
     >
       {copied ? <Check size={14} /> : <Copy size={14} />}

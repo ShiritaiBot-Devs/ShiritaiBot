@@ -311,7 +311,7 @@ class MemoryExtractor:
             )
             args += (session, self.scope)
         rows = await self.store.query(
-            "SELECT seq,turn,data,created FROM messages WHERE session=? AND seq>? "
+            "SELECT seq,turn,data,created FROM active_messages WHERE session=? AND seq>? "
             f"AND {MEMORY_PROFILE_FILTER}{eligibility} ORDER BY seq LIMIT 400",
             args,
         )
@@ -457,7 +457,7 @@ class MemoryExtractor:
         names: dict[str, str] = {}
         session = PREPARE_SESSION + key
         loop = await self.store.query(
-            f"SELECT seq,data,created FROM messages WHERE session=? AND {MEMORY_PROFILE_FILTER} ORDER BY seq",
+            f"SELECT seq,data,created FROM active_messages WHERE session=? AND {MEMORY_PROFILE_FILTER} ORDER BY seq",
             (session, self.profile),
         )
         chars = len(lines[0].text)
