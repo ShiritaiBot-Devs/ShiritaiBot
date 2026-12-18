@@ -192,7 +192,11 @@ Contributions are welcome!
 
 When you add text that users will read, follow the [internationalization guide](docs/I18N.md) so it can be translated.
 
-[![Contributors](https://contrib.rocks/image?repo=ShiritaiBot-Devs/ShiritaiBot)](https://github.com/ShiritaiBot-Devs/ShiritaiBot/graphs/contributors)
+<a href="https://github.com/ShiritaiBot-Devs/ShiritaiBot/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=ShiritaiBot-Devs/ShiritaiBot&anon=1" />
+</a>
+
+Made with [contrib.rocks](https://contrib.rocks).
 
 To help shape what comes next, join the ShiritaiBot feedback group on QQ: **1134225815**.
 
