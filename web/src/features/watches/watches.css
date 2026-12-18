@@ -247,3 +247,33 @@
     gap: 4px;
   }
 }
+.watch-vault {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.watch-vault .ui-record {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.watch-vault .ui-details {
+  white-space: normal;
+}
+.watch-vault .settings-secret,
+.watch-vault .secret-buttons {
+  display: flex;
+  align-items: center;
+}
+.watch-vault .settings-secret input {
+  min-width: 0;
+  flex: 1;
+}
+.watch-vault .secret-buttons {
+  position: static;
+}
+.watch-vault .settings-secret input {
+  padding-inline-end: 12px;
+}

@@ -4,10 +4,40 @@ import json
 
 from fastapi import HTTPException, Request
 
+from shiritaibot.watch.credentials import WatchGrant, set_grant
 from shiritaibot.watch.models import Observation
 
 
 def register_watch_routes(api, runtime, protected):
+    @api.get("/api/watch/credentials", dependencies=protected)
+    async def credentials():
+        grants = await runtime.store.list("watch_grant", limit=-1)
+        usage = await runtime.store.query(
+            """SELECT scope, json_extract(data,'$.secret_id') AS name,
+                      MAX(json_extract(data,'$.timestamp')) AS last_used
+               FROM records WHERE kind='watch_secret_audit'
+                 AND json_extract(data,'$.phase')='inject'
+                 AND json_extract(data,'$.result')='allow'
+               GROUP BY scope, name"""
+        )
+        latest = {(r["scope"], r["name"]): r["last_used"] for r in usage}
+        for grant in grants:
+            grant["last_used"] = latest.get((grant["watch_id"], grant["secret_id"]))
+        names = await runtime.store.query("SELECT id FROM records WHERE kind='secret' ORDER BY id")
+        return {"names": [row["id"] for row in names], "grants": grants}
+
+    @api.put("/api/watch/{key}/secrets/{name}", dependencies=protected)
+    async def grant_secret(key: str, name: str, body: WatchGrant):
+        try:
+            await set_grant(runtime.store, key, name, body)
+        except KeyError:
+            raise HTTPException(404) from None
+        return {"ok": True}
+
+    @api.get("/api/watch/{key}/secret-audit", dependencies=protected)
+    async def secret_audit(key: str):
+        return await runtime.store.list("watch_secret_audit", key)
+
     @api.get("/api/watch", dependencies=protected)
     async def listing():
         return await runtime.watch.list()

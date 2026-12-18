@@ -555,6 +555,7 @@ async def evaluate(script, data, state, default, config):
         sys.executable,
         "-IS",
         WORKER,
+        env={},
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,

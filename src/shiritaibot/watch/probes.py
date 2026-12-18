@@ -17,6 +17,7 @@ from shiritaibot.auth.watch import WatchAccess
 from shiritaibot.core import Context
 from shiritaibot.core.process import run_process
 from shiritaibot.tools import schema
+from shiritaibot.watch.credentials import Credential
 from shiritaibot.watch.models import Observation
 
 STRING = {"type": "string", "minLength": 1}
@@ -49,6 +50,10 @@ SCHEMAS = {
     "http": schema(
         {
             "url": STRING,
+            "secret_ref": {
+                "type": "string",
+                "description": "secret:NAME, requires a grant for this existing watch. HTTPS Bearer, status only.",
+            },
             "method": {"enum": ["GET", "HEAD"]},
             "allow_hosts": {
                 "type": "array",
@@ -181,11 +186,7 @@ def command_description(params):
     return str(params.get("command", "")).strip()
 
 
-async def http(params, cursor, private, *, baseline=False):
-    url, headers = http_params(params)
-    if baseline:
-        headers.pop("if-none-match", None)
-        headers.pop("if-modified-since", None)
+async def public_addresses(url, params, private):
     addresses = await asyncio.get_running_loop().getaddrinfo(
         url.raw_host.decode(),
         url.port or (443 if url.scheme == "https" else 80),
@@ -212,6 +213,16 @@ async def http(params, cursor, private, *, baseline=False):
         )
     ):
         raise ValueError("HTTP destination is not public")
+    return ips
+
+
+async def http(params, cursor, private, *, baseline=False):
+    url, headers = http_params(params)
+    if baseline:
+        headers.pop("if-none-match", None)
+        headers.pop("if-modified-since", None)
+    ips = await public_addresses(url, params, private)
+    host = url.raw_host.decode()
     # Connect to the validated address. Preserve Host and TLS identity without a second DNS lookup.
     headers["Host"] = url.netloc.decode()
     headers["Accept-Encoding"] = "identity"
@@ -354,20 +365,25 @@ class ProbeRegistry:
             )
         return INTERVALS[kind]
 
-    async def validate(self, probe, ctx, workspace):
+    async def validate(self, probe, ctx, workspace, watch_id=""):
         kind, p = probe.type, probe.params
         spec = (
             self.plugins()[kind].options["schema"] if kind in self.plugins() else SCHEMAS.get(kind)
         )
         if spec is None:
             raise ValueError("unknown watch probe")
+        credential = Credential(self.app, ctx, watch_id, p) if kind == "http" and "secret_ref" in p else None
         try:
             Draft202012Validator(spec).validate(p)
         except ValidationError as err:
+            if credential:
+                await credential.deny("validate", "invalid_params")
             raise ValueError(
                 f"invalid params for {kind} probe at {err.json_path}: {err.message}"
             ) from err
-        if kind == "http":
+        if credential:
+            await credential.resolve("validate")
+        elif kind == "http":
             http_params(p)
         if kind == "tool":
             self.target(p, ctx)
@@ -396,6 +412,8 @@ class ProbeRegistry:
         if kind == "file":
             return await asyncio.to_thread(file, p, cursor, workspace, self.app.home, access)
         if kind == "http":
+            if "secret_ref" in p:
+                return await Credential(self.app, ctx, row["id"], p).observe(public_addresses)
             try:
                 async with asyncio.timeout(20):
                     return await http(

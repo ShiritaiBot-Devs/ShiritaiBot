@@ -171,7 +171,7 @@ class WatchManager:
             memory_profile=row["memory_profile"],
         )
 
-    async def validate(self, item, ctx, bound_workspace=None):
+    async def validate(self, item, ctx, bound_workspace=None, watch_id=""):
         self.probes.access.context(ctx)
         workspace = session_dir(self.app.home, "workspaces", ctx.session)
         if bound_workspace:
@@ -181,7 +181,7 @@ class WatchManager:
             if selected:
                 workspace = Path(selected["path"])
         with stage("probe_error"):
-            await self.probes.validate(item.probe, ctx, workspace)
+            await self.probes.validate(item.probe, ctx, workspace, watch_id)
         with stage("script_error"):
             sandbox.parse(item.script)
         minimum = self.probes.minimum(item.probe.type, item.probe.params)
@@ -404,6 +404,11 @@ class WatchManager:
             with stage("script_error"):
                 sandbox.parse(item.script)
             workspace = stored["workspace"]
+            if "secret_ref" in item.probe.params or "secret_ref" in stored["probe"]["params"]:
+                with stage("probe_error"):
+                    if item.probe.model_dump() != stored["probe"]:
+                        raise ValueError("update the credential probe before testing")
+                    await self.probes.validate(item.probe, ctx, workspace, stored["id"])
         else:
             workspace = await self.validate(item, ctx)
         cache_key = (
@@ -787,7 +792,7 @@ class WatchManager:
                 item = WatchItem.model_validate(
                     {**{k: row[k] for k in WatchItem.model_fields}, **changes}
                 )
-                await self.validate(item, ctx, row["workspace"])
+                await self.validate(item, ctx, row["workspace"], key)
                 changed_probe = item.probe.model_dump() != row["probe"]
                 definition = item.model_dump(mode="json")
                 rebuild = changed_probe or any(
