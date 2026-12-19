@@ -45,6 +45,7 @@ from shiritaibot.api.adapter import Adapter
 from shiritaibot.api.channel import ChannelHints, ReplyStream
 from shiritaibot.api.event import MessageEvent
 from shiritaibot.commands import collaboration_text, identity_text
+from shiritaibot.config import AdapterConfig
 from shiritaibot.core import (
     DIRECT_CHAT,
     GROUP_CHAT,
@@ -89,7 +90,7 @@ class AdapterHub:
         self.permissions: ApprovalPort | None = None
         # Friend / group requests become events so PE decides whether to tell the owner.
         self.emit: Callable[[ExternalEvent], Awaitable[str]] | None = None
-        self.on_group_join: Callable[[OneBot | QQOfficial, str], Awaitable[None]] | None = None
+        self.on_group_join: Callable[[AdapterConfig, object, str], Awaitable[None]] | None = None
         self.qq_reply_lock = asyncio.Lock()
         # shiritaibot.meme.MemeManager: collects group stickers, turns markers into stickers.
         self.memes: Any = None
@@ -466,7 +467,7 @@ class AdapterHub:
         if event == "FRIEND_ADD" and settings.access.uses_friends(cfg, settings.dm_access):
             await register_dm(self.store, settings, cfg, target, seen=False)
         if event == "GROUP_ADD_ROBOT" and settings.access.auto_groups(cfg) and self.on_group_join:
-            await self.on_group_join(bot, target)
+            await self.on_group_join(bot.config, bot, target)
         if event == "GROUP_ADD_ROBOT":
             await self.qq_group_name(bot, session, target)
 
@@ -484,7 +485,7 @@ class AdapterHub:
                 and re.fullmatch(r"[1-9][0-9]*", group_id)
                 and self.on_group_join is not None
             ):
-                await self.on_group_join(bot, group_id)
+                await self.on_group_join(bot.config, bot, group_id)
             return
         assert self.runtime is not None
         # Replies sent before the agent runs (approvals, plugin commands) use the chat's

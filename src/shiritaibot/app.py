@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 from functools import partial
 from pathlib import Path
-from typing import Any
 
 from shiritaibot.adapters.hub import AdapterHub
 from shiritaibot.agent import AgentRuntime
@@ -498,27 +497,27 @@ class Application:
                 settings, expected_version=expected_version, preserve_adapter_secrets=False
             )
 
-    async def enable_joined_group(self, bot: Any, group_id: str) -> None:
+    async def enable_joined_group(self, cfg: AdapterConfig, bot: object, group_id: str) -> None:
         async with self.configure_lock:
-            if self.adapters.instances.get(bot.config.id) is not bot:
+            if self.adapters.instances.get(cfg.id) is not bot:
                 return
             # A socket disconnect can cancel the consumer during the TOML write.
             # Finish publishing this update before releasing the configuration lock.
-            commit = asyncio.create_task(self._save_joined_group(bot, group_id))
+            commit = asyncio.create_task(self._save_joined_group(cfg, group_id))
             try:
                 await asyncio.shield(commit)
             except asyncio.CancelledError:
                 await commit
                 raise
 
-    async def _save_joined_group(self, bot: Any, group_id: str) -> None:
+    async def _save_joined_group(self, cfg: AdapterConfig, group_id: str) -> None:
         while True:
             version = self.config.version
             settings = self.config.value.model_copy(deep=True)
-            adapter = next((item for item in settings.adapters if item.id == bot.config.id), None)
+            adapter = next((item for item in settings.adapters if item.id == cfg.id), None)
             if (
                 adapter is None
-                or adapter != bot.config
+                or adapter != cfg
                 or not settings.access.enable_joined_group(adapter, group_id)
             ):
                 return
@@ -527,7 +526,7 @@ class Application:
             except ConfigRevisionConflict:
                 continue
             self.bus.emit({"kind": "onebot_group_enabled"})
-            bot.log.log(Text("adapters.log.groupAutoEnabled", target=group_id))
+            get_logger(cfg.id).log(Text("adapters.log.groupAutoEnabled", target=group_id))
             return
 
     async def add_feishu_adapter(self, adapter: AdapterConfig) -> int:

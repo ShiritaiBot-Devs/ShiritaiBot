@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 import re
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from shiritaibot.adapters.dm import link_reply, register_dm, thread_context
 from shiritaibot.adapters.drivers import AdapterDriver
@@ -46,14 +46,14 @@ def extension_driver(hub: AdapterHub, adapter: Adapter) -> AdapterDriver:
                 await receive_message(hub, adapter, cfg, data)
             elif isinstance(data, GroupJoined):
                 if hub.on_group_join:
-                    await hub.on_group_join(bot, data.group_id)
+                    await hub.on_group_join(cfg, bot, data.group_id)
             elif isinstance(data, AdapterNotice) and hub.emit:
                 await hub.emit(ExternalEvent(
                     source=adapter.name, kind=data.topic, title=data.title,
                     dedup_key=f"{adapter.name}:{cfg.id}:{data.event_id}", payload=data.payload,
                 ))
 
-        bot = adapter.connect(cfg, receive)  # type: ignore[assignment]
+        bot = adapter.connect(cfg, receive)
         return bot
 
     def matches(channel: str) -> bool:
@@ -72,7 +72,9 @@ def extension_driver(hub: AdapterHub, adapter: Adapter) -> AdapterDriver:
             return settings.access.group_allowed(cfg, peer)
         return settings.dm_allowed(cfg, peer)
 
-    async def deliver(bot: Transport, row: dict, kind: Literal["private", "group"], target: str):
+    async def deliver(bot: Transport, row: dict, kind: str, target: str):
+        if kind not in ("private", "group"):
+            raise ValueError("Invalid delivery kind")
         row["status"] = "uncertain"
         await hub.store.put("outbox", row["id"], row, row["scope"])
         try:
@@ -125,7 +127,8 @@ async def receive_message(
         hub.store, settings, cfg, actor, incoming.sender_name, group=group or "",
     )
     ctx = thread_context(Context(
-        channel, actor, owner=actor == cfg.owner_id, group=bool(group), channel_ref=channel,
+        channel, actor, "agent" if actor == cfg.owner_id and not group else "chat",
+        owner=actor == cfg.owner_id, group=bool(group), channel_ref=channel,
         actor_name=incoming.sender_name, channel_capabilities=adapter.group if group else adapter.direct,
     ), identity)
     if not settings.adapter_context_valid(ctx):
@@ -150,7 +153,8 @@ async def receive_message(
             user_name=ctx.user_name, verified_owner=ctx.verified_owner,
         )
         if hub.hooks:
-            await hub.hooks.watch_message(event)
+            if observer := getattr(hub.hooks, 'watch_message', None):
+                await observer(event)
             dispatch = hub.hooks.dispatch_command if command and not wake else hub.hooks.dispatch
             if await dispatch(event):
                 return
