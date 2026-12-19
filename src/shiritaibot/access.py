@@ -50,7 +50,7 @@ def binding_key(adapter: AdapterConfig) -> str:
         return f"{adapter.id}:qqofficial.{adapter.app_id}"
     if adapter.type == "feishu":
         return f"{adapter.id}:{adapter.feishu_binding}"
-    return adapter.id
+    return f"{adapter.id}:{adapter.type}" if adapter.extension else adapter.id
 
 
 class AccessControl(Model):

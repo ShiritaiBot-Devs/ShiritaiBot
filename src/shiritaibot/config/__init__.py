@@ -325,7 +325,14 @@ class ModelConfig(Instance):
 
 
 class AdapterConfig(Instance):
-    type: Literal["onebot11", "feishu", "qq_official"] = "onebot11"
+    type: Literal["onebot11", "feishu", "qq_official"] | Annotated[
+        str, Field(pattern=r"^ext_[a-z][a-z0-9_]{0,58}$")
+    ] = "onebot11"
+
+    @property
+    def extension(self) -> bool:
+        return self.type.startswith("ext_")
+
     url: str = "ws://127.0.0.1:3001"
     token: str = ""
     self_id: str = ""
@@ -401,6 +408,8 @@ class AdapterConfig(Instance):
             target = f"{self.feishu_binding}/{target}"
         elif self.type == "qq_official":
             target = f"qqofficial.{self.app_id}/{target}"
+        elif self.extension:
+            target = f"{self.type}/{target}"
         kind = "group" if group else "private"
         return f"{kind}:{self.id}:{target}"
 
@@ -1598,6 +1607,19 @@ class Settings(Model):
         verified = ctx.verified_owner and ctx.user_id == "owner"
         if ctx.user_tier == "blocked":
             return False
+        if ctx.channel_ref and channel.startswith(("private:", "group:")):
+            _, instance, target = channel.split(":", 2)
+            if target.startswith("ext_") and "/" in target:
+                name, _, peer = target.partition("/")
+                cfg = next((a for a in self.adapters if a.id == instance and a.type == name), None)
+                return bool(
+                    cfg and cfg.enabled and not ctx.background
+                    and channel == cfg.session(peer, group=ctx.group)
+                    and ctx.owner == (verified or ctx.actor == cfg.owner_id)
+                    and not self.access.ignored(cfg, ctx.actor)
+                    and (self.access.group_allowed(cfg, peer) if ctx.group
+                         else peer == ctx.actor and self.dm_allowed(cfg, peer))
+                )
         if is_qq_official_session(channel):
             adapter = self.active_qq_official_session(channel, friend=ctx.dm_friend)
             return (

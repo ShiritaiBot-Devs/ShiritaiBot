@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from shiritaibot.adapters.dm import link_reply, register_dm, rejection_text, thread_context
 from shiritaibot.adapters.drivers import AdapterDriver, builtin_drivers
+from shiritaibot.adapters.extension import extension_driver
 from shiritaibot.adapters.feishu import Feishu
 from shiritaibot.adapters.feishu_transport import FeishuSendError
 from shiritaibot.adapters.onebot11 import (
@@ -40,6 +41,7 @@ from shiritaibot.agent.commands import (
     builtin_slash,
     slash_command,
 )
+from shiritaibot.api.adapter import Adapter
 from shiritaibot.api.channel import ChannelHints, ReplyStream
 from shiritaibot.api.event import MessageEvent
 from shiritaibot.commands import collaboration_text, identity_text
@@ -72,7 +74,7 @@ if TYPE_CHECKING:
 
 
 class AdapterHub:
-    def __init__(self, config, vault, store):
+    def __init__(self, config, vault, store, *, adapters: tuple[Adapter, ...] = ()):
         self.config, self.vault, self.store = config, vault, store
         self.dm = getattr(store, "dm", None)
         self.team: Any = None
@@ -80,6 +82,8 @@ class AdapterHub:
         self.drivers: dict[str, AdapterDriver] = {}
         for driver in builtin_drivers(self):
             self.register(driver)
+        for adapter in adapters:
+            self.register(extension_driver(self, adapter))
         self.tasks: list[asyncio.Task] = []
         self.runtime: RuntimePort | None = None
         self.permissions: ApprovalPort | None = None
@@ -131,7 +135,9 @@ class AdapterHub:
         # Persisted addresses with account bindings must never change transports.
         binding = next((d for d in self.drivers.values() if d.matches and d.matches(channel)), None)
         if cfg is None:
-            return binding or self.drivers.get("onebot11")  # Legacy numeric addresses.
+            return binding or (self.drivers.get("onebot11") if parts[2].isdecimal() else None)
+        if parts[2].startswith("ext_") and "/" in parts[2] and not binding:
+            return None
         driver = self.drivers.get(cfg.type)
         if binding or (driver and driver.matches):
             return driver if binding is driver else None

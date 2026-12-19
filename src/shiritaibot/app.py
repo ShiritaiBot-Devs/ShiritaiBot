@@ -3,11 +3,11 @@ from __future__ import annotations
 import asyncio
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 from shiritaibot.adapters.hub import AdapterHub
-from shiritaibot.adapters.onebot11 import OneBot
-from shiritaibot.adapters.qq_official import QQOfficial
 from shiritaibot.agent import AgentRuntime
+from shiritaibot.api.adapter import Adapter
 from shiritaibot.auth import Permissions, Vault
 from shiritaibot.commands import command
 from shiritaibot.config import (
@@ -67,7 +67,8 @@ class FeishuAdapterConflict(PublicError):
 
 
 class Application:
-    def __init__(self, home: Path, *, desktop: bool = False):
+    def __init__(self, home: Path, *, desktop: bool = False, adapters: tuple[Adapter, ...] = ()):
+        self.adapter_types = adapters
         self.home = home.resolve()
         self.desktop = desktop
         self.bus = EventBus()
@@ -114,7 +115,7 @@ class Application:
         await self.open_knowledge_libraries(self.config.value)
         from shiritaibot.auth.team import TeamDirectory
 
-        self.adapters = AdapterHub(self.config, self.vault, self.store)
+        self.adapters = AdapterHub(self.config, self.vault, self.store, adapters=self.adapter_types)
         self.team = TeamDirectory(self)
         self.permissions.approval_endpoint = self.team.connected
         self.adapters.team = self.team
@@ -497,7 +498,7 @@ class Application:
                 settings, expected_version=expected_version, preserve_adapter_secrets=False
             )
 
-    async def enable_joined_group(self, bot: OneBot | QQOfficial, group_id: str) -> None:
+    async def enable_joined_group(self, bot: Any, group_id: str) -> None:
         async with self.configure_lock:
             if self.adapters.instances.get(bot.config.id) is not bot:
                 return
@@ -510,7 +511,7 @@ class Application:
                 await commit
                 raise
 
-    async def _save_joined_group(self, bot: OneBot | QQOfficial, group_id: str) -> None:
+    async def _save_joined_group(self, bot: Any, group_id: str) -> None:
         while True:
             version = self.config.version
             settings = self.config.value.model_copy(deep=True)
@@ -555,6 +556,7 @@ class Application:
         expected_version: int | None = None,
         preserve_adapter_secrets: bool = True,
     ) -> None:
+        self.adapters.validate(settings)
         log.log("app.log.reloading")
         previous = self.config.value
         settings = settings.model_copy(deep=True)
