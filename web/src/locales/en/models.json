@@ -87,7 +87,7 @@
   },
   "intro": {
     "embedding": "Models that compute vectors for long-term memory. Supports OpenAI-compatible /embeddings and Gemini APIs, and can reuse a language model's provider.",
-    "decision": "Decision models such as Jev (systemone protocol) only classify and score; they don't generate text. They can only be used in the split, triage, memory, auto-approval, and sticker category routes. When they fail, the text model in the same route takes over.",
+    "decision": "Decision models use System One to classify and score options for routing, triage, memory, approval, Computer Use and stickers. Computer Use asks for help on uncertain selections.",
     "text": "Models that generate text and call tools."
   },
   "categories": {
@@ -95,6 +95,11 @@
     "text": "Language models"
   },
   "routes": {
+    "cua": {
+      "label": "Computer Use model",
+      "description": "Select browser and desktop actions for the built-in computer_use tool.",
+      "help": "Use the first enabled compatible decision or generation model, falling back to light then agent. When image sharing is permitted, only image-capable models on vision or computer use can receive screenshots."
+    },
     "embedding": {
       "description": "Embed memories and queries. Leave empty to search by keyword and name only.",
       "help": "What it does: computes vectors for memories and queries, for semantic search. Good fit: embedding models that support the languages you use. Only the first available model is used. After changing it, everything is recomputed in the background, and only keyword search works in the meantime. When empty, memory search uses only name links and keywords.",

@@ -333,6 +333,8 @@ async def command(runtime, ctx, text):
         elif name in {"new", "clear"}:
             if goals := getattr(runtime, "goals", None):
                 await goals.cancel(ctx, owner=ctx.owner)
+            if getattr(runtime, "stop_computer_use", None):
+                await runtime.stop_computer_use(ctx)
             if actor:
                 actor.task.cancel()
                 await asyncio.gather(actor.task, return_exceptions=True)
@@ -344,6 +346,8 @@ async def command(runtime, ctx, text):
         elif name == "stop":
             if goals := getattr(runtime, "goals", None):
                 await goals.cancel(ctx, owner=ctx.owner)
+            if getattr(runtime, "stop_computer_use", None):
+                await runtime.stop_computer_use(ctx)
             if actor:
                 await actor.submit(ctx, "/stop")
             else:

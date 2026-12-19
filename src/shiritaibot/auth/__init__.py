@@ -645,6 +645,9 @@ class Permissions:
         ctx = self._context_for(ctx, profile, active_tool=tool.name)
         if gate := self._gate(ctx, tool, profile, args):
             return _Evaluation(ctx, gate)
+        if args is not None and tool.service and tool.service.manual_approval:
+            if tool.service.manual_approval(ctx, args):
+                ctx = replace(ctx, require_manual_approval=True)
 
         # L2：参数级评估（仅运行时传入 args 时执行）
         assessment = self.assess_call(ctx, tool, args) if args is not None else None

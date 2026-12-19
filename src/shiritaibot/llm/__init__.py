@@ -1158,7 +1158,8 @@ class ProviderManager:
         return self.embedding_key(model), vectors
 
     async def decide(
-        self, route: str, state: str | dict, questions: dict, settings=None
+        self, route: str, state: str | dict, questions: dict, settings=None,
+        *, usage_out: dict | None = None,
     ) -> dict | None:
         """Ask the route's System One decision models; None lets callers fall back to text."""
         cfg = settings or self.config.value
@@ -1192,6 +1193,8 @@ class ProviderManager:
                 if not isinstance(answers, dict) or answers.keys() != questions.keys():
                     raise ValueError("incomplete answers")
                 await self._record_call(model, "systemone", "ok", data.get("usage"), route=route)
+                if usage_out is not None and isinstance(data.get("usage"), dict):
+                    usage_out.update(data["usage"])
                 return answers
             except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
                 await self._record_call(model, "systemone", "failed", route=route)

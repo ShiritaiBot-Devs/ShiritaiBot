@@ -432,6 +432,7 @@ const KNOWN_CATEGORY_TITLES: Record<string, () => string> = {
   core: () => i18n.t("permissions:category.core"),
   files: () => i18n.t("permissions:category.files"),
   shell: () => i18n.t("permissions:category.shell"),
+  computer: () => i18n.t("permissions:category.computer"),
   web: () => i18n.t("permissions:category.web"),
   memory: () => i18n.t("permissions:category.memory"),
   knowledge: () => i18n.t("permissions:category.knowledge"),

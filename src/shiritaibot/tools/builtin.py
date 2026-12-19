@@ -39,6 +39,8 @@ async def register_builtin(app) -> None:
     limits = app.config.value.limits
     services = Services(app)
     registry.remove_plugin("builtin")
+    if hasattr(app, "cua"):
+        registry.add(app.cua.tool())
 
     async def user_identity_lookup(ctx, args):
         return await app.store.dm.lookup_ids(

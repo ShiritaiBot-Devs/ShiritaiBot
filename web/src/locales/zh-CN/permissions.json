@@ -266,6 +266,7 @@
     "allow": "允许"
   },
   "category": {
+    "computer": "电脑操作",
     "core": "核心与对话",
     "files": "文件读取",
     "shell": "命令行",

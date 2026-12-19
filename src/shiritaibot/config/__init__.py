@@ -1122,11 +1122,12 @@ ROUTE_KEYS = (
     "approval",
     "embedding",
     "vision",
+    "cua",
     "meme",
 )
 SESSION_ROUTE_KEYS = frozenset(ROUTE_KEYS) - {"embedding", "meme"}
 # Routes whose callers can use a decision model; other candidates still serve text calls.
-DECISION_ROUTES = ("router", "light", "memory", "approval", "meme")
+DECISION_ROUTES = ("router", "light", "memory", "approval", "meme", "cua")
 # Protocols with an embeddings endpoint (OpenAI-compatible /embeddings or Gemini).
 EMBEDDING_PROTOCOLS = ("chat_completions", "responses", "gemini")
 

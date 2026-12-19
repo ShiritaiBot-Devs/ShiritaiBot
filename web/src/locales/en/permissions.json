@@ -266,6 +266,7 @@
     "allow": "Allow"
   },
   "category": {
+    "computer": "Computer use",
     "core": "Core & chat",
     "files": "File access",
     "shell": "Shell",
