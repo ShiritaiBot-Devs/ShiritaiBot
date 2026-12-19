@@ -438,12 +438,10 @@ class Goals:
 
     async def watch(self):
         while True:
-            rows = await self.store.query(
-                "SELECT data FROM records WHERE kind='session_goals' "
-                "AND json_extract(data,'$.status') IN ('waiting_subagent','active','paused','budget_limited')"
+            goals = await self.store.with_status(
+                "session_goals", ("waiting_subagent", "active", "paused", "budget_limited"), limit=-1
             )
-            for row in rows:
-                goal = json.loads(row["data"])
+            for goal in goals:
                 for key, round_number in goal["pending_subagents"].items():
                     run = await self.store.get("subagent_run", key)
                     if run is None:

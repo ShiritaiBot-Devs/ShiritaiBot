@@ -8,8 +8,6 @@ from shiritaibot.core import PublicError, canonical, fingerprint
 from shiritaibot.core.logs import describe_session, get_logger
 from shiritaibot.i18n import LOCALES, Text, t
 from shiritaibot.prompts import prompt as prompt_text
-from shiritaibot.store import MEMORY_PROFILE_FILTER, context_window, memory_context_key
-from shiritaibot.store import visible_turns as visible_turns
 from shiritaibot.tokens import (
     count_messages_tokens,
     count_text_tokens,
@@ -272,48 +270,25 @@ class ContextManager:
         """Build the next turn's history, or summarize the whole window when called without an input."""
         force_compact = incoming is None
         self.compacted_turns = 0
-        key = memory_context_key(session, memory_profile)
-        epoch_seq, state, start = await context_window(
-            self.store, session, memory_profile, dialogue_only=dialogue_only
+        key = self.store.memory_context_key(session, memory_profile)
+        epoch_seq, state, start = await self.store.context_window(
+            session, memory_profile, dialogue_only=dialogue_only
         )
-        query = (
-            "SELECT seq,turn,data FROM active_messages AS messages WHERE session=? AND seq>? AND turn!=? "
-            f"AND {MEMORY_PROFILE_FILTER} AND COALESCE(json_extract(data,'$._command'),0)=0"
-        )
-        args = (session, start, current_turn, memory_profile)
-        if force_compact and current_turn:
-            # Keep the cursor before the active turn, even if another message
-            # (such as a handoff) was appended after its first archived row.
-            query += (
-                " AND seq < COALESCE((SELECT MIN(seq) FROM active_messages AS messages WHERE session=? AND turn=?),"
-                " messages.seq + 1)"
-            )
-            args = (*args, session, current_turn)
         max_turns = cfg.context.max_turns
+        limit = max_turns * 4 if max_turns > 0 else 400
+        rows = await self.store.context_messages(
+            session, start, current_turn, memory_profile,
+            before_turn=force_compact, dialogue_limit=limit + 1 if dialogue_only else None,
+        )
+        dialogue_start = start
         if dialogue_only:
-            limit = max_turns * 4 if max_turns > 0 else 400
-            rows = await self.store.query(
-                query
-                + " AND (json_extract(data,'$.role')='user' OR (json_extract(data,'$.role')='assistant'"
-                + " AND length(trim(json_extract(data,'$.content')))>0)) ORDER BY seq DESC LIMIT ?",
-                (*args, limit + 1),
-            )
-            # The SQL row cap can cut off history before turn/token trimming runs.
             dialogue_start = rows.pop()["seq"] if len(rows) > limit else start
             rows.reverse()
-        else:
-            rows = await self.store.query(query + " ORDER BY seq", args)
-            if force_compact and not rows:
-                return []
+        elif force_compact and not rows:
+            return []
         summaries = {}
         if not dialogue_only and rows:
-            # Only use projections for turns present in the current memory epoch.
-            projections = await self.store.query(
-                "SELECT id,data FROM records WHERE kind='turn_context' AND scope=? "
-                "AND json_extract(data,'$.seq')>?",
-                (session, max(epoch_seq, state.get("seq", 0))),
-            )
-            summaries = {row["id"]: json.loads(row["data"]) for row in projections}
+            summaries = await self.store.turn_projections(session, max(epoch_seq, state.get("seq", 0)))
         groups: list[list[dict]] = []
         last_seq: list[int] = []
         previous = None
@@ -323,7 +298,7 @@ class ContextManager:
                 last_seq.append(row["seq"])
                 previous = row["turn"]
             last_seq[-1] = row["seq"]
-            data = json.loads(row["data"])
+            data = row["data"]
             projection = summaries.get(row["turn"])
             if projection and row["seq"] <= projection["seq"]:
                 if data["role"] != "user":
@@ -361,7 +336,7 @@ class ContextManager:
                 for row in rows:
                     if row["seq"] <= dialogue_start:
                         continue
-                    if json.loads(row["data"])["role"] == "user":
+                    if row["data"]["role"] == "user":
                         break
                     dialogue_start = row["seq"]
             if dialogue_start > start:

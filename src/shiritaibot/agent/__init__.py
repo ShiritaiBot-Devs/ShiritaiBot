@@ -55,13 +55,6 @@ from shiritaibot.meme.inject import meme_prompt
 from shiritaibot.memory.judge import recall_question
 from shiritaibot.memory.recall import MemoryDelivery, MemoryRecall
 from shiritaibot.prompts import prompt as prompt_text
-from shiritaibot.store import (
-    branches,
-    context_window,
-    memory_context_key,
-    owner_memory_scope,
-    visible_turns,
-)
 from shiritaibot.tools.deferred import ToolBundle
 
 # Minimum Jev probability for Chat; the LLM router is likewise told to prefer Work.
@@ -567,8 +560,7 @@ class AgentRuntime:
         return bool(actor.goal_wake or actor.steering or actor.buffered or actor.ready or not actor.queue.empty())
 
     async def cancel_user_turns(self, user_id: str) -> None:
-        rows = await self.store.query("SELECT id FROM chat_sessions WHERE user_id=?", (user_id,))
-        sessions = {row["id"] for row in rows}
+        sessions = await self.store.user_sessions(user_id)
         tasks = [
             actor.task for key, actor in self.actors.items()
             if key in sessions or (actor.context and actor.context.user_id == user_id)
@@ -620,8 +612,8 @@ class AgentRuntime:
     ) -> str:
         """Excerpts of older owner chats this turn refers to; updates ``shown`` in place."""
         try:
-            visible = await visible_turns(
-                self.store, ctx.session, ctx.memory_profile, shown.values(), cutoff=cutoff
+            visible = await self.store.visible_turns(
+                ctx.session, ctx.memory_profile, shown.values(), cutoff=cutoff
             )
             judge = self.memory_for(ctx.memory_profile).judge if self.memory_for else None
             block, seqs = await self.history_index.hint(
@@ -811,7 +803,7 @@ class AgentRuntime:
             # holding this lock can safely exclude the entire in-flight turn.
             async with self.history_locks.setdefault(ctx.session, asyncio.Lock()):
                 if ctx.web_edit_seq:
-                    edited_seq = await branches.fork(self.store, ctx, text)
+                    edited_seq = await self.store.fork_input(ctx, text)
                 actor.context = ctx
         execution_session = runtime_session(ctx)
         proactive = execution_session.startswith(PREPARE_SESSION)
@@ -926,7 +918,7 @@ class AgentRuntime:
             "steps": 0,
             "summary_eligible": ctx.summary_eligible and not ctx.routine_event,
             "memory_profile": ctx.memory_profile,
-            "memory_scope": owner_memory_scope(ctx.memory_profile)
+            "memory_scope": self.store.owner_memory_scope(ctx.memory_profile)
             if ctx.collaborative or ((ctx.owner and ctx.mode == "agent" or ctx.personal_memory) and not ctx.group)
             else f"shared:{ctx.memory_profile}"
             if cfg.shared_memory(ctx.memory_profile)
@@ -1084,7 +1076,7 @@ class AgentRuntime:
                 # Skip context the conversation window already shows: this session's own
                 # turns, summaries injected by a visible turn and an unchanged mood.
                 # Background and routine turns read a different slice of history.
-                injected_key = memory_context_key(ctx.session, ctx.memory_profile)
+                injected_key = self.store.memory_context_key(ctx.session, ctx.memory_profile)
                 injected: dict = {}
                 foreground = actor is not None and not ctx.background and not ctx.routine_event
                 if foreground:
@@ -1100,8 +1092,8 @@ class AgentRuntime:
                         chat_system += meme_prompt(cfg, tool_guidance=False)
                     chat_system += prompt_text("WORK_HANDOFF", marker=WORK_HANDOFF)
                     chat_window = await execution.history_budget(route, chat_system, [], tool_free=True)
-                    _, _, cutoff = await context_window(
-                        self.store, ctx.session, ctx.memory_profile, dialogue_only=True
+                    _, _, cutoff = await self.store.context_window(
+                        ctx.session, ctx.memory_profile, dialogue_only=True
                     )
                 chat_route = route in {"chat", "agent_chat"}
                 memory_budget = cfg.memory.chat_inject_chars if chat_route else cfg.memory.inject_chars
@@ -1140,8 +1132,7 @@ class AgentRuntime:
                     if foreground:
                         shown_summaries = injected.get("short_term", {})
                         shown_emotion = injected.get("emotion") or {}
-                        visible = await visible_turns(
-                            self.store,
+                        visible = await self.store.visible_turns(
                             ctx.session,
                             ctx.memory_profile,
                             [
@@ -1219,7 +1210,7 @@ class AgentRuntime:
                 # Interject turns carry a synthetic observation, not something anyone said.
                 if not ctx.interject:
                     if edited_seq is not None:
-                        await branches.complete_input(self.store, ctx, edited_seq, user)
+                        await self.store.complete_input(ctx, edited_seq, user)
                         user["_seq"] = edited_seq
                     elif group_block.cursor_seq:
                         await append(user, group_cursor=(group_block.cursor_seq, group_block.epoch_seq))
