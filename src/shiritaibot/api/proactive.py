@@ -8,7 +8,12 @@ from pydantic import Field
 from shiritaibot.core import Model
 from shiritaibot.i18n import localize, t
 
-PREPARE_SESSION = "background:proactive:"
+BACKGROUND_SESSION = "background:"
+PREPARE_SESSION = BACKGROUND_SESSION + "proactive:"
+
+
+def is_background_session(session: str) -> bool:
+    return session.startswith(BACKGROUND_SESSION)
 
 
 class LoopResult(Model):

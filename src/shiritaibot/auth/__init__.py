@@ -202,6 +202,13 @@ def denial_message(trace: PermissionTrace) -> str:
 
 
 class Permissions:
+    @property
+    def command_handler(self):
+        # Supply the default host handler for standalone runtime construction.
+        from shiritaibot.commands import command
+
+        return command
+
     def __init__(self, config, store):
         self.config, self.store = config, store
         self.pending: dict[str, asyncio.Future] = {}

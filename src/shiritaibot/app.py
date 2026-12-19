@@ -9,6 +9,7 @@ from shiritaibot.adapters.onebot11 import OneBot
 from shiritaibot.adapters.qq_official import QQOfficial
 from shiritaibot.agent import AgentRuntime
 from shiritaibot.auth import Permissions, Vault
+from shiritaibot.commands import command
 from shiritaibot.config import (
     BUILTIN_MEMORY_PROFILES,
     AdapterConfig,
@@ -173,6 +174,7 @@ class Application:
             self.short_term,
             emotion=self.emotion,
             skills=self.skills,
+            command_handler=command,
         )
         self.runtime.hooks = self.plugins.hooks
         self.runtime.ensure_user_memory = self.ensure_user_memory

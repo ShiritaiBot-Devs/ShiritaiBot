@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
-from shiritaibot.agent.commands import cancel_web_queue, command, slash_command
+from shiritaibot.agent.commands import CommandHandler, cancel_web_queue, slash_command
 from shiritaibot.agent.context import (
     ContextManager,
     ReviewHistory,
@@ -31,6 +31,7 @@ from shiritaibot.api.proactive import (
     PREPARE_SESSION,
     REPORT_TOOL,
     LoopResult,
+    is_background_session,
     parse_loop_result,
     report_spec,
 )
@@ -418,6 +419,7 @@ class AgentRuntime:
         short_term=None,
         emotion=None,
         skills=None,
+        command_handler: CommandHandler | None = None,
     ):
         self.config, self.store, self.llm = config, store, llm
         self.registry, self.memory, self.deliver = registry, memory, deliver
@@ -430,6 +432,7 @@ class AgentRuntime:
         self.short_term = short_term
         self.emotion = emotion
         self.skills = skills
+        self.command_handler = command_handler or getattr(getattr(registry, "permissions", None), "command_handler", None)
         self.actors: dict[str, SessionActor] = {}
         self.web_queue_wake = asyncio.Event()
         # shiritaibot.plugin.core.hooks.HookBus: plugin LLM / agent lifecycle hooks.
@@ -451,7 +454,7 @@ class AgentRuntime:
         A /lang override is forced: replies use it whatever language the user writes in.
         Without one, the global default applies and replies follow the user.
         """
-        if session.startswith("background:"):
+        if is_background_session(session):
             # Background work reports to the owner, so it speaks the owner chat's language.
             session = self.config.value.owner_notification_session()
         row = await self.store.get("session_locale", session)
@@ -510,12 +513,12 @@ class AgentRuntime:
             )
             if not self.config.value.adapter_context_valid(ctx):
                 return "ignored"
-        if not ctx.routine_event and slash_command(text.strip()):
+        if self.command_handler and not ctx.routine_event and slash_command(text.strip()):
             shown = "/link" if text.strip().split(maxsplit=1)[0].lower() == "/link" else brief(text, 80)
             loop_logger(ctx, self.store).log(Text("agent.log.command", value=prompt_text("ROLE_OWNER") if ctx.owner else ctx.actor, brief=shown))
             locale, _ = await self.session_locale(ctx.session)
             with record_usage_for(ctx.session, ctx.user_id), use_locale(locale):
-                return await command(self, ctx, text)
+                return await self.command_handler(self, ctx, text)
         if ctx.user_id and not ctx.owner and not ctx.routine_event and text.strip().casefold() not in STOP_MESSAGES:
             quota = self.config.value.tier_for(ctx.user_tier).quota
             try:
@@ -575,7 +578,7 @@ class AgentRuntime:
                 or cfg.context_memory(ctx) != previous.context_memory(ctx)
                 or (ctx.collaborative and cfg.team_library != previous.team_library)
             )) or (
-                not session.startswith(("background:", PREPARE_SESSION))
+                not is_background_session(session)
                 and (
                     cfg.session_memory(session) != previous.session_memory(session)
                     or cfg.knowledge.library_for(session, owner=cfg.is_owner_session(session))
@@ -1178,6 +1181,7 @@ class AgentRuntime:
                     except PublicError as exc:
                         prepare_error = exc
                         break
+                    assert cutoff is not None
                     if context.dialogue_start <= cutoff or not (recent or mood or recall or history_hint):
                         break
                     # Only discarded rows can change visibility. The cutoff strictly advances

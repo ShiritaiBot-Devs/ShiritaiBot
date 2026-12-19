@@ -38,12 +38,11 @@ from shiritaibot.adapters.qq_official import (
 )
 from shiritaibot.agent.commands import (
     builtin_slash,
-    collaboration_text,
-    identity_text,
     slash_command,
 )
 from shiritaibot.api.channel import ChannelHints, ReplyStream
 from shiritaibot.api.event import MessageEvent
+from shiritaibot.commands import collaboration_text, identity_text
 from shiritaibot.config import is_feishu_session, is_qq_official_session
 from shiritaibot.core import (
     DIRECT_CHAT,
