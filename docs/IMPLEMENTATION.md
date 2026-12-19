@@ -1,6 +1,6 @@
 # 实现范围与现状（0.8.0-Beta1）
 
-本文件描述当前代码（`0.8.0-Beta1`）的实际实现范围与尚未实现的设计项；`docs/DESIGN.md` 为早期总体架构设计草案，各专题设计详见 `docs/superpowers/specs/`。当前 `src/shiritaibot/plugin/` 下同时包含插件核心 `core/` 与随仓内置插件（`email`、`feishu`、`github`、`thu_learn` 等）。
+本文件记录 `0.8.0-Beta1` 的实现范围与当时尚未实现的设计项。参见[设计原则与架构](DESIGN.md)、[早期架构草案](DESIGN-v0.5.md)及[专题设计](superpowers/specs/)。`src/shiritaibot/plugin/` 下同时包含插件核心 `core/` 与随仓内置插件（`email`、`feishu`、`github`、`thu_learn` 等）。
 
 | 模块 | 已实现内容 | 尚未实现的设计项 |
 |---|---|---|

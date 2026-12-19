@@ -74,7 +74,7 @@ export function UserPermissions({
     ],
     directory,
   });
-  const locked = tier === "owner" || tier === "blocked";
+  const locked = tier === "blocked";
   return (
     <div className="settings-stack">
       <button type="button" className="collection-back" onClick={close}>

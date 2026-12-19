@@ -417,7 +417,7 @@ class IdentityResolver:
             target = await one(db, "SELECT tier, grants FROM users WHERE id=?", (user,))
             if not target:
                 raise PublicError("commands.dm.missing")
-            if user == "owner" or (target["tier"] == "admin" and not ctx.owner):
+            if not ctx.owner and (user == "owner" or target["tier"] == "admin"):
                 raise PublicError("identity.invalidSettings")
             grants = json.loads(target["grants"])
             if action == "inherit":

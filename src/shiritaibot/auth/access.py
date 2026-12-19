@@ -7,7 +7,13 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Callable
 
 from shiritaibot.auth.guards import FileAccess
-from shiritaibot.config import ROLE_ALIASES, is_feishu_session
+from shiritaibot.config import (
+    DEFAULT_CATEGORY_AUDIENCES,
+    DEFAULT_TOOL_AUDIENCES,
+    MANAGERS,
+    ROLE_ALIASES,
+    is_feishu_session,
+)
 from shiritaibot.core import Context, PublicError, Visibility, delegated_workspace
 
 if TYPE_CHECKING:
@@ -32,14 +38,15 @@ class SessionAccess:
 
     def grant_rule(self, name: str, category: str = "") -> tuple[str, str] | None:
         """User rules outrank all role rules, including more specific role rules."""
-        if self.ctx.owner or self.ctx.user_tier == "blocked":
+        if self.ctx.user_tier == "blocked":
             return None
         keys = (name, category, category.partition(":")[0])
         if name == "memory_forget":
             # Preserve legacy tool-wide grants below the two resource-specific keys.
             scope_key = "personal" if self.ctx.personal_memory and not self.collaborative else "team"
             keys = (f"{name}:{scope_key}", *keys)
-        for scope, rules in (("user", self.ctx.user_grants), ("role", self.ctx.role_grants)):
+        role_grants = {} if self.ctx.owner else self.ctx.role_grants
+        for scope, rules in (("user", self.ctx.user_grants), ("role", role_grants)):
             for key in keys:
                 if key and key in rules:
                     return scope, key
@@ -56,19 +63,17 @@ class SessionAccess:
         ctx = self.ctx
         if ctx.user_tier == "blocked":
             return False
-        if name in {"job", "subagent"} and not (self.private or self.team_agent):
-            return False
-        if name == "subagent_cli":
-            return self.private
-        if ctx.owner:
+        audiences = DEFAULT_TOOL_AUDIENCES.get(name, DEFAULT_CATEGORY_AUDIENCES.get(category))
+        if audiences is None:
             return True
-        if name == "team_send":
-            return self.collaborative
-        if category == "subagent" or name in {"shell", "job", "subagent", "memory_resolve", "memory_forget"}:
-            if name == "memory_forget" and ctx.personal_memory and not self.collaborative:
-                return True
-            return self.role in {"admin", "maintainer"}
-        return True
+        role = self.role if ctx.owner or ctx.user_tier != "owner" else "guest"
+        matches = {
+            "private": self.private,
+            "team_manager": self.team_agent and role in MANAGERS,
+            "collaborative": self.collaborative,
+            "personal_memory": ctx.personal_memory and not self.collaborative,
+        }
+        return any(matches.get(audience, audience == role) for audience in audiences)
 
     def tool_builtin_granted(self, tool: Tool) -> bool:
         # All audience defaults are overridable. Resource availability is checked separately.

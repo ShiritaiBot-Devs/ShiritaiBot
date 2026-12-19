@@ -48,7 +48,7 @@
     "grants": "Who can use tools",
     "hint": "Changes apply immediately across this person’s linked accounts, direct chats and groups.",
     "role": "User role",
-    "ownerHint": "The owner uses built-in grants. Check conversation mode and approvals below.",
+    "ownerHint": "Personal grants override the owner's built-in defaults in groups and direct messages. Conversation mode and approval rules still apply.",
     "blockedHint": "All tools are unavailable while this user is blocked.",
     "priority": "Personal settings take priority over role presets, then built-in defaults. Individual tools take priority within each level. Changing a group clears its individual overrides.",
     "tools": "Tools",

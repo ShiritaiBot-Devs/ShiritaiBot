@@ -932,6 +932,19 @@ EditableRole = Literal["admin", "maintainer", "member", "guest"]
 TierId = UserRole | Literal["trusted", "standard"]
 ROLE_ALIASES = {"trusted": "maintainer", "standard": "member"}
 
+# Each tuple is a set of alternative audiences. Explicit grants take precedence.
+MANAGERS = ("owner", "admin", "maintainer")
+DEFAULT_TOOL_AUDIENCES = {
+    "job": ("private", "team_manager"),
+    "subagent": ("private", "team_manager"),
+    "subagent_cli": ("private",),
+    "shell": MANAGERS,
+    "memory_resolve": MANAGERS,
+    "memory_forget": (*MANAGERS, "personal_memory"),
+    "team_send": ("owner", "collaborative"),
+}
+DEFAULT_CATEGORY_AUDIENCES = {"subagent": MANAGERS}
+
 
 class CollaborationConfig(Model):
     boundaries: dict[str, Literal["isolated", "collaborative"]] = Field(default_factory=dict)
