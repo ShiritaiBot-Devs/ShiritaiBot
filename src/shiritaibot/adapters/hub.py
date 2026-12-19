@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from shiritaibot.adapters.dm import link_reply, register_dm, rejection_text, thread_context
+from shiritaibot.adapters.drivers import AdapterDriver, builtin_drivers
 from shiritaibot.adapters.feishu import Feishu
 from shiritaibot.adapters.feishu_transport import FeishuSendError
 from shiritaibot.adapters.onebot11 import (
@@ -30,7 +31,6 @@ from shiritaibot.adapters.onebot11 import (
 from shiritaibot.adapters.qq_official import (
     OPEN_ID,
     PASSIVE_LIMIT_CODE,
-    QQ_TEXT_LIMIT,
     QQMessage,
     QQOfficial,
     QQOfficialSendError,
@@ -43,7 +43,6 @@ from shiritaibot.agent.commands import (
 from shiritaibot.api.channel import ChannelHints, ReplyStream
 from shiritaibot.api.event import MessageEvent
 from shiritaibot.commands import collaboration_text, identity_text
-from shiritaibot.config import is_feishu_session, is_qq_official_session
 from shiritaibot.core import (
     DIRECT_CHAT,
     GROUP_CHAT,
@@ -65,7 +64,7 @@ from shiritaibot.core.logs import brief, get_logger
 from shiritaibot.core.media import Media, media_fallback, media_label
 from shiritaibot.core.text import clean_outbound
 from shiritaibot.i18n import Text, t, use_locale
-from shiritaibot.meme.inject import MemeInjector, meme_prompt
+from shiritaibot.meme.inject import MemeInjector
 from shiritaibot.prompts import prompt as prompt_text
 
 if TYPE_CHECKING:
@@ -77,7 +76,10 @@ class AdapterHub:
         self.config, self.vault, self.store = config, vault, store
         self.dm = getattr(store, "dm", None)
         self.team: Any = None
-        self.instances: dict[str, OneBot | Feishu | QQOfficial] = {}
+        self.instances: dict[str, Any] = {}
+        self.drivers: dict[str, AdapterDriver] = {}
+        for driver in builtin_drivers(self):
+            self.register(driver)
         self.tasks: list[asyncio.Task] = []
         self.runtime: RuntimePort | None = None
         self.permissions: ApprovalPort | None = None
@@ -111,42 +113,45 @@ class AdapterHub:
             for actor in actors:
                 await register_dm(self.store, settings, adapter, actor, seen=False)
 
+    def register(self, driver: AdapterDriver) -> None:
+        if driver.name in self.drivers:
+            raise ValueError(f"Duplicate adapter driver: {driver.name}")
+        self.drivers[driver.name] = driver
+
+    def validate(self, settings) -> None:
+        for cfg in settings.adapters:
+            if cfg.enabled and cfg.type not in self.drivers:
+                raise ValueError(f"Unknown adapter driver: {cfg.type}")
+
+    def driver_for(self, channel: str) -> AdapterDriver | None:
+        parts = channel.split(":", 2)
+        if len(parts) != 3 or parts[0] not in {"private", "group"}:
+            return None
+        cfg = next((a for a in self.config.value.adapters if a.id == parts[1]), None)
+        # Persisted addresses with account bindings must never change transports.
+        binding = next((d for d in self.drivers.values() if d.matches and d.matches(channel)), None)
+        if cfg is None:
+            return binding or self.drivers.get("onebot11")  # Legacy numeric addresses.
+        driver = self.drivers.get(cfg.type)
+        if binding or (driver and driver.matches):
+            return driver if binding is driver else None
+        return driver
+
     async def start(self) -> None:
-        for cfg in self.config.value.adapters:
-            if not cfg.enabled:
-                continue
-            bot: OneBot | Feishu | QQOfficial
-            if cfg.type == "feishu":
-                assert self.runtime is not None and self.permissions is not None
-                get_logger(cfg.id).log("adapters.log.feishuStart")
-                bot = Feishu(
-                    cfg,
-                    self.vault,
-                    self.store,
-                    self.runtime,
-                    self.permissions,
-                    self.enqueue,
-                    self.hooks,
-                    settings=self.config,
-                    identity_notice=self.identity_notice,
-                    active_context=lambda ctx: self.config.value.feishu_context_valid(ctx),
-                )
-            elif cfg.type == "qq_official":
-                logger = get_logger(cfg.id)
-                logger.log("adapters.log.qqOfficialStart")
-                bot = QQOfficial(cfg, self.vault, self.receive_qq_official, logger, self.qq_lifecycle)
-            else:
-                get_logger(cfg.id).log(Text("adapters.log.oneBotStart", url=cfg.url))
-                bot = OneBot(cfg, self.vault, self.store, self.receive)
-            self.instances[cfg.id] = bot
+        self.validate(self.config.value)
+        instances = {
+            cfg.id: self.drivers[cfg.type].connect(cfg)
+            for cfg in self.config.value.adapters if cfg.enabled
+        }
+        self.instances.update(instances)
+        for bot in instances.values():
             self.tasks.append(asyncio.create_task(bot.run()))
         self.tasks.append(asyncio.create_task(self.flush()))
 
     def diagnostics(self) -> dict[str, str]:
         return {
-            key: bot.diagnostic
-            for key, bot in self.instances.items()
-            if isinstance(bot, (Feishu, QQOfficial)) and bot.diagnostic
+            key: diagnostic for key, bot in self.instances.items()
+            if (diagnostic := getattr(bot, "diagnostic", ""))
         }
 
     async def close(self) -> None:
@@ -880,10 +885,10 @@ class AdapterHub:
         then its caption. ``image`` is the /help menu picture, sent without its text.
         ``decorated``: send hooks already ran (plugin messages, see ``HookBus.publish``)."""
         if decorate and not decorated and self.hooks is not None:
-            decorated = await self.hooks.decorate(session, text, media)
-            if decorated is None:
+            result = await self.hooks.decorate(session, text, media)
+            if result is None:
                 return
-            text = decorated
+            text = result
         if observation and not (self.heartflow and self.heartflow.valid(session, observation.id)):
             return
         await self._enqueue(
@@ -941,12 +946,12 @@ class AdapterHub:
         if thread and decorate_origin and not approval_batch and thread["active_session"] != session:
             title = thread["title"] or t("commands.dm.untitled")
             text = f"[{title}] {text}" if text else f"[{title}]"
-        official = is_qq_official_session(channel)
-        feishu = is_feishu_session(channel)
-        binding = self.config.value.active_qq_official_session(channel, friend=await self.qq_dm_friend(channel)) if official else None
-        if not (binding and binding.qq_markdown and channel.startswith("private:") and not approval_batch):
+        driver = self.driver_for(channel)
+        if not driver:
+            return
+        if not (driver.markdown and not approval_batch and await driver.markdown(channel)):
             text = clean_outbound(text)
-        if feishu and injector is not None:
+        if not driver.stickers and injector is not None:
             text = injector.plain(text)
             injector = None
         # <meme> markers become their own sticker messages, splitting the text around them.
@@ -957,6 +962,7 @@ class AdapterHub:
             "expires": expires,
             "memory_profile": self.config.value.session_memory(session, channel),
             "channel_ref": channel,
+            "driver": driver.name,
             "user_id": thread.get("user_id", ""),
         }
         if team_target:
@@ -964,12 +970,8 @@ class AdapterHub:
         if identity_receipt or private_code:
             delivery["expires"] = now().timestamp() + 300
             delivery["identity_notice"] = True
-        if official:
-            anchor = current_reply.get()
-            if anchor is not None and anchor.session == channel:
-                delivery.update(qq_reply_to=anchor.message_id, qq_reply_expires=anchor.expires)
-            if qq_id_reply and anchor is not None and anchor.session == channel:
-                delivery.update(qq_id_reply=True, expires=anchor.expires)
+        if driver.prepare:
+            driver.prepare(delivery, channel, qq_id_reply)
         if approval_batch:
             delivery["approval_batch"] = approval_batch
         if group_wake:
@@ -997,10 +999,10 @@ class AdapterHub:
             return
         if media is not None:
             caption = injector.plain(text) if injector is not None else text
-            chunk = QQ_TEXT_LIMIT if official else 3500
+            chunk = driver.text_limit
             # QQ can show a short caption with a picture, and the official bot with a file
             # too; otherwise the caption goes first, split like any long text.
-            together = not feishu and (media.kind == "image" or official) and len(caption) <= chunk
+            together = media.kind in driver.captions and len(caption) <= chunk
             if not together and caption.strip():
                 for index in range(0, len(caption), chunk):
                     await put({"text": caption[index : index + chunk]})
@@ -1017,14 +1019,12 @@ class AdapterHub:
             return
         pieces = injector.split(text) if injector is not None else [text]
         fold = (
-            not official
-            and not feishu
-            and cfg.onebot_forward_long_messages
+            driver.forward and cfg.onebot_forward_long_messages
             and sum(len(piece) for piece in pieces if isinstance(piece, str))
             > cfg.onebot_forward_threshold
         )
         rows = []
-        chunk = QQ_TEXT_LIMIT if official else 3500
+        chunk = driver.text_limit
         for piece in pieces:
             if not isinstance(piece, str):
                 rows.append({"text": MemeInjector.label(piece), "meme": piece["id"]})
@@ -1100,7 +1100,8 @@ class AdapterHub:
                 "media_name", "fallback", "forward", "meme", "qq_id_reply"}
         base = {k: v for k, v in row.items() if k not in drop}
         text = row["fallback"]
-        chunk = QQ_TEXT_LIMIT if is_qq_official_session(row.get("channel_ref") or row["scope"]) else 3500
+        driver = self.driver_for(row.get("channel_ref") or row["scope"])
+        chunk = driver.text_limit if driver else 3500
         for index in range(0, len(text), chunk):
             await self.store.put(
                 "outbox", uid(), {**base, "text": text[index : index + chunk], "status": "pending"},
@@ -1141,50 +1142,40 @@ class AdapterHub:
                     "memory_profile", "default"
                 ) != self.config.value.session_memory(row["scope"]):
                     row["status"] = "failed"
-                elif is_qq_official_session(channel) and (
-                    not row.get("qq_id_reply")
-                    and not self.config.value.active_qq_official_session(channel, friend=await self.qq_dm_friend(channel))
-                    or bot is not None
-                    and not isinstance(bot, QQOfficial)
-                ):
-                    row["status"] = "failed"
-                elif is_feishu_session(channel) and (
-                    not self.current_feishu_delivery(row)
-                    or not isinstance(bot, Feishu)
-                    and bot is not None
+                elif not (driver := self.driver_for(channel)) or (
+                    row.get("driver", driver.name) != driver.name
+                    or driver.valid and not await driver.valid(bot, channel, row)
                 ):
                     row["status"] = "failed"
                 elif not bot or bot.status != "connected":
                     continue
-                elif isinstance(bot, QQOfficial):
-                    if row.get("retry_at", 0) > now().timestamp():
-                        continue
-                    await self.flush_qq_official(bot, row, kind, target.rpartition("/")[2])
+                elif row.get("retry_at", 0) > now().timestamp():
                     continue
-                elif isinstance(bot, Feishu):
-                    await self.flush_feishu(bot, row, kind, target)
-                    continue
-                elif row.get("file"):
-                    await self.flush_onebot(bot, row, kind, target, [])
-                    continue
-                elif row.get("forward"):
-                    nodes = [
-                        forward_node(content, bot.self_id, self.config.value.assistant_name)
-                        for piece in row["forward"]
-                        if (content := await self.outgoing(piece)) is not None
-                    ]
-                    await self.flush_onebot(bot, row, kind, target, nodes)
-                    continue
-                elif (message := await self.outgoing(row)) is None:
-                    row["status"] = "failed"
-                    get_logger(adapter_id).warning(Text("adapters.log.memeDeleted", meme=row['meme']))
                 else:
-                    await self.flush_onebot(bot, row, kind, target, message)
+                    await driver.deliver(bot, row, kind, target)
                     continue
                 await self.store.put("outbox", row["id"], row, row["scope"])
                 if row.get("heartflow") and self.heartflow:
                     self.heartflow.settled(row["scope"], row)
             await asyncio.sleep(1)
+
+    async def deliver_onebot(self, bot: OneBot, row: dict, kind: str, target: str) -> None:
+        if row.get("file"):
+            message = []
+        elif row.get("forward"):
+            message = [
+                forward_node(content, bot.self_id, self.config.value.assistant_name)
+                for piece in row["forward"]
+                if (content := await self.outgoing(piece)) is not None
+            ]
+        elif (message := await self.outgoing(row)) is None:
+            row["status"] = "failed"
+            bot.log.warning(Text("adapters.log.memeDeleted", meme=row["meme"]))
+            await self.store.put("outbox", row["id"], row, row["scope"])
+            if row.get("heartflow") and self.heartflow:
+                self.heartflow.settled(row["scope"], row)
+            return
+        await self.flush_onebot(bot, row, kind, target, message)
 
     async def flush_onebot(
         self, bot: OneBot, row: dict, kind: str, target: str, message: list[dict]
@@ -1284,16 +1275,16 @@ class AdapterHub:
         return await link_reply(self.dm, ctx, text)
 
     def channel_hints(self, ctx: Context, settings, registry) -> ChannelHints:
-        if not ctx.channel.startswith(("private:", "group:")):
-            return ChannelHints()
-        if is_feishu_session(ctx.channel):
-            base = prompt_text("FEISHU_SESSION")
-            tool = registry.tools.get("feishu_file_send")
-            allowed = tool and registry.permissions.decision(ctx, tool) != "deny"
-            return ChannelHints(base + (prompt_text("FEISHU_FILES") if allowed else ""), base)
-        return ChannelHints(meme_prompt(settings), meme_prompt(settings, tool_guidance=False))
+        driver = self.driver_for(ctx.channel)
+        if driver and driver.hints:
+            return driver.hints(ctx, settings, registry)
+        return ChannelHints()
 
     async def open_stream(self, ctx: Context) -> ReplyStream | None:
+        driver = self.driver_for(ctx.channel)
+        return await driver.stream(ctx) if driver and driver.stream else None
+
+    async def official_stream(self, ctx: Context) -> ReplyStream | None:
         if self.config.value.meme.enabled:
             return None
         stream = await self.open_qq_stream(ctx)
