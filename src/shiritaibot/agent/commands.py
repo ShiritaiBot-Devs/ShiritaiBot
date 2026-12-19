@@ -695,8 +695,7 @@ async def command(runtime, ctx, text):
                 "\n".join(f"{row['id']} · {row.get('status', '')}" for row in rows) or t("commands.tasks.none")
             )
         elif name == "memory":
-            memory = runtime.memory_for(ctx.memory_profile)
-            rows = (await memory.search(query=argument, limit=10))["results"]
+            rows = await runtime.memory.search(ctx.memory_profile, argument, 10) if runtime.memory else []
             answer = t("commands.memory.title") + (
                 "\n".join(row["text"][:500] for row in rows) or t("commands.memory.none")
             )

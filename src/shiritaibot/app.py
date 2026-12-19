@@ -32,6 +32,7 @@ from shiritaibot.memory import MemoryManager, ShortTermMemory
 from shiritaibot.memory.extract import MemoryExtractor
 from shiritaibot.memory.history import HistoryIndex
 from shiritaibot.memory.maintenance import MemoryMaintenance
+from shiritaibot.memory.provider import ProfileMemory
 from shiritaibot.plugin.core import PluginManager
 from shiritaibot.proactive import PREPARE_SESSION, ProactiveEngine
 from shiritaibot.routine import RoutineManager
@@ -166,7 +167,7 @@ class Application:
             self.store,
             self.llm,
             self.registry,
-            self.memory_for,
+            ProfileMemory(self.memory_for),
             self.deliver,
             self.short_term,
             emotion=self.emotion,

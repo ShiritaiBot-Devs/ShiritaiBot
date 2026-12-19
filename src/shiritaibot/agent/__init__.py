@@ -26,6 +26,7 @@ from shiritaibot.agent.goals import GOAL_USAGE, Goals, remaining
 from shiritaibot.agent.group_context import GroupContextBlock, build_group_context
 from shiritaibot.agent.plan import attach_notes, plan_anchor, read_plan
 from shiritaibot.api.event import AgentResult, LLMRequest, LLMResponse, Turn
+from shiritaibot.api.memory import MemoryProvider
 from shiritaibot.api.proactive import (
     PREPARE_SESSION,
     REPORT_TOOL,
@@ -52,8 +53,6 @@ from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import Logger, brief, describe_session, get_logger
 from shiritaibot.i18n import Locale, Text, normalize, t, use_locale
 from shiritaibot.meme.inject import meme_prompt
-from shiritaibot.memory.judge import recall_question
-from shiritaibot.memory.recall import MemoryDelivery, MemoryRecall
 from shiritaibot.prompts import prompt as prompt_text
 from shiritaibot.tools.deferred import ToolBundle
 
@@ -416,20 +415,19 @@ class AgentRuntime:
         store,
         llm,
         registry,
-        memory_for,
+        memory: MemoryProvider | None,
         deliver,
         short_term=None,
         emotion=None,
         skills=None,
     ):
         self.config, self.store, self.llm = config, store, llm
-        self.registry, self.memory_for, self.deliver = registry, memory_for, deliver
+        self.registry, self.memory, self.deliver = registry, memory, deliver
         self.wait_for_interaction: (
             Callable[[str, InteractionRequired, float], Awaitable[None]] | None
         ) = None
         # Turn -> P(the message relies on the past), from the router's decision model.
         self.recall_hints: dict[str, float] = {}
-        # shiritaibot.memory.history.HistoryIndex, set by the app; None disables hints.
         self.history_index: Any = None
         self.short_term = short_term
         self.emotion = emotion
@@ -615,7 +613,7 @@ class AgentRuntime:
             visible = await self.store.visible_turns(
                 ctx.session, ctx.memory_profile, shown.values(), cutoff=cutoff
             )
-            judge = self.memory_for(ctx.memory_profile).judge if self.memory_for else None
+            judge = self.memory.history_judge(ctx.memory_profile) if self.memory else None
             block, seqs = await self.history_index.hint(
                 ctx.session,
                 ctx.memory_profile,
@@ -675,14 +673,14 @@ class AgentRuntime:
                 },
             }
         }
-        if ctx.owner and not ctx.group and cfg.memory.inject:
-            # Asked in the same request, so memory recall gets its gate for free.
-            questions["recall"] = recall_question(prompt_text("ROUTER_RECALL_SUBJECT"))
+        if self.memory and (question := self.memory.question(ctx, cfg)):
+            questions["recall"] = question
         answers = await self.llm.decide("router", material, questions, settings=cfg)
         if answers is not None:
-            recall = answers.get("recall")
-            if isinstance(recall, dict) and isinstance(recall.get("noul"), (int, float)):
-                self.recall_hints[ctx.turn] = float(recall["noul"])
+            if self.memory and "recall" in questions:
+                recall = self.memory.probability(answers.get("recall"))
+                if recall is not None:
+                    self.recall_hints[ctx.turn] = recall
             # Calibrated probabilities: only a clear Chat verdict leaves the Work route.
             answer = answers["route"] if isinstance(answers["route"], dict) else {}
             chat = (answer.get("probabilities") or {}).get("chat", 0)
@@ -795,8 +793,8 @@ class AgentRuntime:
         ctx = replace(
             self.registry.permissions.context(ctx), turn=ctx.turn if actor is None else uid()
         )
-        if ctx.collaborative and self.memory_for and not ctx.interject:
-            await self.memory_for(ctx.memory_profile).anchor_user(ctx)
+        if ctx.collaborative and self.memory and not ctx.interject:
+            await self.memory.anchor_user(ctx)
         edited_seq = None
         if isinstance(actor, SessionActor):
             # Publish the new turn before it can append history. A manual summary
@@ -1100,9 +1098,11 @@ class AgentRuntime:
                 shared_memory = cfg.shared_memory(ctx.memory_profile)
                 recall_hint = self.recall_hints.pop(ctx.turn, None)
                 recall = None
-                if cfg.memory.inject and memory_budget > 0 and (private_memory or shared_memory):
-                    recall = MemoryRecall(self.memory_for(ctx.memory_profile))
-                delivery = MemoryDelivery() if dialogue and recall else None
+                if self.memory and cfg.memory.inject and memory_budget > 0 and (private_memory or shared_memory):
+                    recall = self.memory.recall(
+                        ctx, text, memory_budget, recall_hint, shared=shared_memory,
+                        chat_mode=chat_route, dialogue=dialogue,
+                    )
                 history_hint = (
                     foreground and private_memory and cfg.context.history_hint
                     and (not ctx.collaborative or ctx.access.granted("history_query", "core"))
@@ -1156,18 +1156,7 @@ class AgentRuntime:
                             emotion_block = ""
                     blocks = [emotion_block] if emotion_block else []
                     if recall:
-                        blocks.append(
-                            await recall.render(
-                                ctx,
-                                text,
-                                memory_budget,
-                                recall_hint,
-                                shared=shared_memory,
-                                chat_mode=chat_route,
-                                cutoff=cutoff,
-                                delivery=delivery,
-                            )
-                        )
+                        blocks.append(await recall.render(cutoff=cutoff))
                     history_shown = dict(injected.get("history", {}))
                     if history_hint:
                         blocks.append(
@@ -1218,8 +1207,8 @@ class AgentRuntime:
                         await append(user)
                 if prepare_error is not None:
                     raise prepare_error
-                if delivery is not None and recall is not None and not ctx.interject:
-                    await recall.record_delivery(ctx, delivery)
+                if dialogue and recall is not None and not ctx.interject:
+                    await recall.commit()
                 if foreground and not ctx.interject:
                     shown = dict(injected.get("short_term", {}))
                     shown.update((row["id"], ctx.turn) for row in summaries)
