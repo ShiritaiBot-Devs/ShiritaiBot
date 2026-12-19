@@ -4,7 +4,8 @@ import asyncio
 from functools import partial
 from pathlib import Path
 
-from shiritaibot.adapters.onebot11 import AdapterHub, OneBot
+from shiritaibot.adapters.hub import AdapterHub
+from shiritaibot.adapters.onebot11 import OneBot
 from shiritaibot.adapters.qq_official import QQOfficial
 from shiritaibot.agent import AgentRuntime
 from shiritaibot.auth import Permissions, Vault
