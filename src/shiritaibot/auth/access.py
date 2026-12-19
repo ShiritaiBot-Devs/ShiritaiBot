@@ -205,6 +205,8 @@ class Service:
     watchable: bool = True
     unavailable_reason: str | Callable[[], str] = "unavailable"
     default_access: Callable[[Context], bool] | None = None
+    # A service can demand a fresh owner decision without relaxing any configured policy.
+    manual_approval: Callable[[Context, dict], bool] | None = None
 
 
 def _skill(ctx: Context, args: dict) -> str | None:

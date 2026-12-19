@@ -30,6 +30,7 @@
   "memoryProfileMissing": "记忆库不存在或未配置",
   "routes": {
     "meme": "表情（meme）路由",
+    "cua": "电脑操作（cua）路由",
     "vision": "视觉（vision）路由",
     "embedding": "向量（embedding）路由",
     "approval": "审批（approval）路由",

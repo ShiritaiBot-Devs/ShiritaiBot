@@ -25,7 +25,7 @@
   "embeddingOnly": "向量模型只能单独放在 embedding 路由，其他路由不能引用它",
   "subagentModelDisabled": "子代理 {id} 选择的模型或提供商未启用",
   "subagentModel": "子代理 {id} 需要已配置的文本生成模型",
-  "decisionRoutes": "判定类模型（systemone，如 jev）只能放在 router、light、memory、approval 和 meme 路由",
+  "decisionRoutes": "判定类模型（systemone，如 jev）只能放在 router、light、memory、approval、cua 和 meme 路由",
   "routeModelMissing": "路由引用了不存在的模型：{models}",
   "modelProviderMissing": "模型 {models} 引用了不存在的提供商",
   "duplicateIds": "存在重复的实例 ID，请检查提供商、模型、协议端、插件、人设和 MCP",

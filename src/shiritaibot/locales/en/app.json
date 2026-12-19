@@ -35,6 +35,7 @@
   "memoryProfileMissing": "The memory store doesn't exist or isn't configured",
   "routes": {
     "meme": "The meme route",
+    "cua": "The computer use route",
     "vision": "The vision route",
     "embedding": "The embedding route",
     "approval": "The approval route",

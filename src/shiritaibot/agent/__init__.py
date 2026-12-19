@@ -73,6 +73,8 @@ OBVIOUS_WORK_CHARS = 1500
 _OBVIOUS_WORK = re.compile(
     r"```"  # code block
     r"|https?://\S"  # URL
+    r"|(?:操作|查看|看看|切换到|切到|点击|双击|拖动|滚动|输入).{0,12}(?:桌面|屏幕|窗口|按钮|应用|浏览器)"  # i18n: ok
+    r"|(?i:\b(?:click|double.click|scroll|drag|switch to|read my screen|use the computer)\b)"
     # POSIX path with two segments; CJK text may touch it, ASCII words, dates or URLs not.
     r"|(?<![A-Za-z0-9_.:/])(?:~|\.{1,2})?/[\w.@-]+/[\w.@/-]+"
     r"|(?<![A-Za-z0-9_])[A-Za-z]:\\[\w.\\ -]+"  # Windows path
@@ -220,7 +222,7 @@ def _report(arguments: str | dict) -> tuple[LoopResult | None, str]:
         return None, canonical({"error": t("agent.reportArgsInvalid")})
 
 
-STOP_MESSAGES = {"/stop", "/cancel", "停", "取消", "stop", "cancel"}  # i18n: ok
+STOP_MESSAGES = {"/stop", "/cancel", "停", "停止", "停一下", "取消", "stop", "cancel"}  # i18n: ok
 
 
 class SessionActor:
@@ -451,6 +453,7 @@ class AgentRuntime:
         self.dm_turns: dict[str, int] = {}
         self.ensure_user_memory: Callable[[Context], Awaitable[None]] | None = None
         self.goals = Goals(self)
+        self.stop_computer_use: Callable[[Context], Awaitable[None]] | None = None
         self.deliver_group_reply: Callable[[str, str, str], Awaitable[None]] | None = None
         self.open_qq_stream: Callable[[Context], Awaitable[QQReplyStream | None]] | None = None
         self.close_qq_stream: Callable[[str, QQReplyStream, str], Awaitable[str]] | None = None
@@ -533,6 +536,8 @@ class AgentRuntime:
             except PublicError as exc:
                 await self.deliver(ctx.session, str(exc))
                 return "ignored"
+        if text.strip().casefold() in STOP_MESSAGES and self.stop_computer_use:
+            await self.stop_computer_use(ctx)
         return await self.actor_for(actor_session).submit(ctx, text)
 
     def actor_for(self, actor_session: str) -> SessionActor:
