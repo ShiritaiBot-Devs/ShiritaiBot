@@ -34,6 +34,7 @@ from shiritaibot.agent.commands import (
     identity_text,
     slash_command,
 )
+from shiritaibot.api.channel import ReplyStream
 from shiritaibot.api.event import MessageEvent
 from shiritaibot.config import is_feishu_session, is_qq_official_session
 from shiritaibot.core import (
@@ -1740,6 +1741,14 @@ class AdapterHub:
             seq = row["sequence"] + 1
             await self.store.put("qq_official_reply", key, {"sequence": seq, "expires": anchor.expires})
             return seq
+
+    async def open_stream(self, ctx: Context) -> ReplyStream | None:
+        if self.config.value.meme.enabled:
+            return None
+        stream = await self.open_qq_stream(ctx)
+        if stream is None:
+            return None
+        return ReplyStream(stream, lambda text: self.close_qq_stream(ctx.session, stream, text))
 
     async def open_qq_stream(self, ctx: Context) -> QQReplyStream | None:
         cfg = self.config.value.active_qq_official_session(ctx.channel, friend=ctx.dm_friend)
