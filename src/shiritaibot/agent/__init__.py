@@ -26,6 +26,13 @@ from shiritaibot.agent.goals import GOAL_USAGE, Goals, remaining
 from shiritaibot.agent.group_context import GroupContextBlock, build_group_context
 from shiritaibot.agent.plan import attach_notes, plan_anchor, read_plan
 from shiritaibot.api.event import AgentResult, LLMRequest, LLMResponse, Turn
+from shiritaibot.api.proactive import (
+    PREPARE_SESSION,
+    REPORT_TOOL,
+    LoopResult,
+    parse_loop_result,
+    report_spec,
+)
 from shiritaibot.config import is_feishu_session
 from shiritaibot.core import (
     NEEDS_INPUT,
@@ -47,13 +54,6 @@ from shiritaibot.i18n import Locale, Text, normalize, t, use_locale
 from shiritaibot.meme.inject import meme_prompt
 from shiritaibot.memory.judge import recall_question
 from shiritaibot.memory.recall import MemoryDelivery, MemoryRecall
-from shiritaibot.proactive import (
-    PREPARE_SESSION,
-    REPORT_TOOL,
-    LoopResult,
-    parse_loop_result,
-    report_spec,
-)
 from shiritaibot.prompts import prompt as prompt_text
 from shiritaibot.store import (
     branches,
