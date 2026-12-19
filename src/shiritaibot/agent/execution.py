@@ -8,6 +8,7 @@ from enum import StrEnum
 
 from shiritaibot.agent.context import context_tokens
 from shiritaibot.core import PublicError, canonical, fingerprint, turn_context_usage
+from shiritaibot.core.tool_bundle import ToolBundle
 from shiritaibot.i18n import t
 from shiritaibot.tokens import (
     CONVERSATION_OVERHEAD,
@@ -15,7 +16,6 @@ from shiritaibot.tokens import (
     count_text_tokens,
     truncate_to_tokens,
 )
-from shiritaibot.tools.deferred import ToolBundle
 
 
 class TurnState(StrEnum):

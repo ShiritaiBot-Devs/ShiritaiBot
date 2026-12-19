@@ -50,9 +50,9 @@ from shiritaibot.core import (
 )
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import Logger, brief, describe_session, get_logger
+from shiritaibot.core.tool_bundle import ToolBundle
 from shiritaibot.i18n import Locale, Text, normalize, t, use_locale
 from shiritaibot.prompts import prompt as prompt_text
-from shiritaibot.tools.deferred import ToolBundle
 
 # Minimum Jev probability for Chat; the LLM router is likewise told to prefer Work.
 ROUTER_CHAT_THRESHOLD = 0.6
