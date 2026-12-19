@@ -168,7 +168,7 @@ def command_help(runtime, ctx, argument: str) -> str:
                 answer = t("commands.help.syntax.newDm")
             elif name == "lang" and not command_policy.can_manage_context(ctx):
                 answer = t("commands.help.syntax.viewLanguage")
-            elif name == "link" and ctx.session.startswith("web:"):
+            elif name == "link" and ctx.capabilities.persistent_inbox:
                 answer = t("commands.help.syntax.linkWeb")
             elif name in {
                 "help", "link", "model", "persona", "lang", "switch", "rename", "archive", "delete",
@@ -195,7 +195,7 @@ def command_help(runtime, ctx, argument: str) -> str:
 
 
 async def cancel_web_queue(runtime, ctx):
-    if ctx.owner and ctx.session.startswith("web:"):
+    if ctx.owner and ctx.capabilities.persistent_inbox:
         await runtime.store.cancel_web_queue(ctx.session)
 
 
@@ -235,7 +235,7 @@ def format_context_usage(usage: dict | None) -> str:
 
 
 async def command(runtime, ctx, text):
-    settings_only = ctx.session.startswith("web:") and is_settings_command(text)
+    settings_only = ctx.capabilities.persistent_inbox and is_settings_command(text)
     parts = text.strip()[1:].split(maxsplit=1)
     name, argument = parts[0] if parts else "help", parts[1] if len(parts) > 1 else ""
     name, argument = name.lower(), argument.strip()
@@ -269,17 +269,16 @@ async def command(runtime, ctx, text):
                 except (OSError, ValueError) as exc:
                     log.warning(Text("commands.log.helpImageFailed", exc=describe_error(exc)))
         elif name == "link":
-            from shiritaibot.adapters.dm import link_reply
-            if ctx.owner and ctx.session.startswith("web:") and not ctx.background:
+            if ctx.owner and ctx.capabilities.persistent_inbox and not ctx.background:
                 if argument:
                     raise PublicError("identity.invalidMerge")
                 code = await runtime.store.dm.link_code("owner", ctx.session)
                 answer = t("identity.code", code=code["code"])
             elif (
-                ctx.user_id and ctx.channel_ref and not ctx.background
+                runtime.link_account and ctx.user_id and ctx.channel_ref and not ctx.background
                 and await runtime.registry.permissions.context_valid(ctx)
             ):
-                answer = await link_reply(runtime.store.dm, ctx, text)
+                answer = await runtime.link_account(ctx, text)
             else:
                 raise PublicError("identity.unavailable")
         elif name == "id":
@@ -784,7 +783,7 @@ async def command(runtime, ctx, text):
         memory_profile=ctx.memory_profile,
     )
     reply = {"role": "assistant", "content": answer, "_command": True}
-    if image is not None and ctx.session.startswith("web:"):
+    if image is not None and ctx.capabilities.persistent_inbox:
         await runtime.store.put(
             "help_image", turn, {"png": base64.b64encode(image).decode("ascii")}, ctx.session
         )

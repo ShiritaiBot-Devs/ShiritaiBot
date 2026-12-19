@@ -181,6 +181,8 @@ class Application:
         self.adapters.runtime, self.adapters.permissions = self.runtime, self.permissions
         self.adapters.heartflow = Heartflow(self.runtime, self.adapters.enqueue)
         self.runtime.deliver_group_reply = self.adapters.deliver_group_reply
+        self.runtime.channel_hints = self.adapters.channel_hints
+        self.runtime.link_account = self.adapters.link_account
         self.runtime.open_stream = self.adapters.open_stream
         self.permissions.notify = self.notify_approval
         self.proactive.notify_interaction = partial(self.adapters.notify_owner, handoff=False)

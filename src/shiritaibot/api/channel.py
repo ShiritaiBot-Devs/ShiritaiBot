@@ -2,7 +2,9 @@
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
+
+from shiritaibot.core import Context
 
 
 class StreamHandle(Protocol):
@@ -17,3 +19,14 @@ class ReplyStream:
 
     handle: StreamHandle
     finish: Callable[[str], Awaitable[str]]
+
+
+
+@dataclass(frozen=True)
+class ChannelHints:
+    work: str = ""
+    dialogue: str = ""
+
+
+class HintProvider(Protocol):
+    def __call__(self, ctx: Context, settings: Any, registry: Any) -> ChannelHints: ...

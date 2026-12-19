@@ -7,7 +7,7 @@ import asyncio
 from shiritaibot.agent.commands import slash_command
 from shiritaibot.api.event import MessageEvent
 from shiritaibot.app import Application
-from shiritaibot.core import Context, PublicError
+from shiritaibot.core import LOCAL_CHAT, Context, PublicError
 from shiritaibot.core.errors import describe_error
 from shiritaibot.i18n import t, use_locale
 from shiritaibot.plugin.core.hooks import builtin_control
@@ -54,6 +54,7 @@ class WebInbox:
                 status = await self.app.runtime.submit_locked(
                     Context(
                         session, "owner", "agent", True,
+                        channel_capabilities=LOCAL_CHAT,
                         web_message_ids=(key,), web_edit_seq=payload.get("edit_seq", 0),
                         stream_reply=payload["stream_reply"],
                     ),

@@ -34,10 +34,12 @@ from shiritaibot.agent.commands import (
     identity_text,
     slash_command,
 )
-from shiritaibot.api.channel import ReplyStream
+from shiritaibot.api.channel import ChannelHints, ReplyStream
 from shiritaibot.api.event import MessageEvent
 from shiritaibot.config import is_feishu_session, is_qq_official_session
 from shiritaibot.core import (
+    DIRECT_CHAT,
+    GROUP_CHAT,
     Actor,
     ApprovalPort,
     Context,
@@ -57,7 +59,7 @@ from shiritaibot.core.logs import brief, get_logger
 from shiritaibot.core.media import Media, media_fallback, media_label
 from shiritaibot.core.text import clean_outbound, clip_image_text
 from shiritaibot.i18n import Text, t, use_locale
-from shiritaibot.meme.inject import MemeInjector
+from shiritaibot.meme.inject import MemeInjector, meme_prompt
 from shiritaibot.prompts import prompt as prompt_text
 
 if TYPE_CHECKING:
@@ -761,6 +763,7 @@ class AdapterHub:
         anchor = ReplyAnchor(channel, incoming.message_id, incoming.at + incoming.reply_limit[0])
         ctx = Context(
             channel, user, "agent" if owner else "chat", owner=owner, group=group,
+            channel_capabilities=GROUP_CHAT if group else DIRECT_CHAT,
             memory_profile=profile, reply_anchor=anchor, actor_name=incoming.name, dm_friend=friend,
             group_wake=flow.wake(session) if flow and wake else "",
             group_input_seqs=(group_seq,) if group_seq else (),
@@ -1206,6 +1209,7 @@ class AdapterHub:
                     "agent" if owner and not group else "chat",
                     owner,
                     group,
+                    channel_capabilities=GROUP_CHAT if group else DIRECT_CHAT,
                     group_wake=wake,
                     channel_ref=channel if group else "",
                     dm_friend=friend,
@@ -1741,6 +1745,19 @@ class AdapterHub:
             seq = row["sequence"] + 1
             await self.store.put("qq_official_reply", key, {"sequence": seq, "expires": anchor.expires})
             return seq
+
+    async def link_account(self, ctx: Context, text: str) -> str | None:
+        return await link_reply(self.dm, ctx, text)
+
+    def channel_hints(self, ctx: Context, settings, registry) -> ChannelHints:
+        if not ctx.channel.startswith(("private:", "group:")):
+            return ChannelHints()
+        if is_feishu_session(ctx.channel):
+            base = prompt_text("FEISHU_SESSION")
+            tool = registry.tools.get("feishu_file_send")
+            allowed = tool and registry.permissions.decision(ctx, tool) != "deny"
+            return ChannelHints(base + (prompt_text("FEISHU_FILES") if allowed else ""), base)
+        return ChannelHints(meme_prompt(settings), meme_prompt(settings, tool_guidance=False))
 
     async def open_stream(self, ctx: Context) -> ReplyStream | None:
         if self.config.value.meme.enabled:

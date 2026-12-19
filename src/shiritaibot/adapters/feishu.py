@@ -22,7 +22,16 @@ from shiritaibot.adapters.feishu_transport import (
 from shiritaibot.agent.commands import builtin_slash, slash_command
 from shiritaibot.api.event import MessageEvent
 from shiritaibot.config import AdapterConfig, ConfigService
-from shiritaibot.core import ApprovalPort, Context, PublicError, RuntimePort, now, uid
+from shiritaibot.core import (
+    DIRECT_CHAT,
+    GROUP_CHAT,
+    ApprovalPort,
+    Context,
+    PublicError,
+    RuntimePort,
+    now,
+    uid,
+)
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
 from shiritaibot.core.media import human_size
@@ -236,6 +245,7 @@ class Feishu:
             "agent" if owner else "chat",
             owner,
             group,
+            channel_capabilities=GROUP_CHAT if group else DIRECT_CHAT,
             memory_profile=settings.session_memory(channel)
             if self.settings
             else ("default" if group else cfg.memory_profile),

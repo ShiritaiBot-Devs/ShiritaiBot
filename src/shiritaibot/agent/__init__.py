@@ -24,7 +24,7 @@ from shiritaibot.agent.execution import TurnExecution, TurnLimit, TurnState
 from shiritaibot.agent.goals import GOAL_USAGE, Goals, remaining
 from shiritaibot.agent.group_context import GroupContextBlock, build_group_context
 from shiritaibot.agent.plan import attach_notes, plan_anchor, read_plan
-from shiritaibot.api.channel import ReplyStream
+from shiritaibot.api.channel import ChannelHints, HintProvider, ReplyStream
 from shiritaibot.api.event import AgentResult, LLMRequest, LLMResponse, Turn
 from shiritaibot.api.memory import MemoryProvider
 from shiritaibot.api.proactive import (
@@ -34,7 +34,6 @@ from shiritaibot.api.proactive import (
     parse_loop_result,
     report_spec,
 )
-from shiritaibot.config import is_feishu_session
 from shiritaibot.core import (
     NEEDS_INPUT,
     Context,
@@ -52,7 +51,6 @@ from shiritaibot.core import (
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import Logger, brief, describe_session, get_logger
 from shiritaibot.i18n import Locale, Text, normalize, t, use_locale
-from shiritaibot.meme.inject import meme_prompt
 from shiritaibot.prompts import prompt as prompt_text
 from shiritaibot.tools.deferred import ToolBundle
 
@@ -276,7 +274,7 @@ class SessionActor:
             and not ctx.background
             and not ctx.routine_event
             and not ctx.interject
-            and not ctx.session.startswith("web:")
+            and ctx.capabilities.debounce
             and self.queue.empty()
             and policy.debounce_enabled
             and policy.debounce_seconds > 0
@@ -319,7 +317,7 @@ class SessionActor:
         self.wake.set()
 
     def _wake_web_queue(self) -> None:
-        if self.session.startswith("web:"):
+        if self.context and self.context.capabilities.persistent_inbox:
             self.runtime.web_queue_wake.set()
 
     @staticmethod
@@ -443,6 +441,8 @@ class AgentRuntime:
         self.ensure_user_memory: Callable[[Context], Awaitable[None]] | None = None
         self.goals = Goals(self)
         self.deliver_group_reply: Callable[[str, str, str], Awaitable[None]] | None = None
+        self.link_account: Callable[[Context, str], Awaitable[str | None]] | None = None
+        self.channel_hints: HintProvider | None = None
         self.open_stream: Callable[[Context], Awaitable[ReplyStream | None]] | None = None
 
     async def session_locale(self, session: str) -> tuple[Locale, bool]:
@@ -718,7 +718,7 @@ class AgentRuntime:
                 workspace = None
                 if ctx.collaborative:
                     workspace = ctx.files(self.store.home).workspace
-                elif ctx.session.startswith("web:"):
+                elif ctx.capabilities.workspace:
                     row = await self.store.get("web_workspace", ctx.session)
                     workspace = Path(row["path"]) if row else None
                 elif ctx.user_id and ctx.channel_ref and not ctx.group:
@@ -858,19 +858,12 @@ class AgentRuntime:
             locale=locale,
             forced=forced,
         )
-        chat_system = system
-        session_hints = ""
-        if not ctx.background and ctx.channel.startswith(("private:", "group:")):
-            if not is_feishu_session(ctx.channel):
-                session_hints = meme_prompt(cfg)
-            else:
-                session_hints = prompt_text("FEISHU_SESSION")
-                chat_system += session_hints
-                file_tool = self.registry.tools.get("feishu_file_send")
-                if file_tool and self.registry.permissions.decision(ctx, file_tool) != "deny":
-                    session_hints += (
-                        prompt_text("FEISHU_FILES")
-                    )
+        hints = (
+            self.channel_hints(ctx, cfg, self.registry)
+            if self.channel_hints and not ctx.background else ChannelHints()
+        )
+        chat_system = system + hints.dialogue
+        session_hints = hints.work
         if ctx.interject:
             session_hints += (
                 prompt_text("INTERJECT")
@@ -1020,7 +1013,7 @@ class AgentRuntime:
             elif preview_timer is None:
                 preview_timer = asyncio.get_running_loop().call_later(0.04, emit_preview)
 
-        stream = actor is not None and not ctx.background and execution_session.startswith("web:") and ctx.stream_reply
+        stream = actor is not None and not ctx.background and execution_session == ctx.session and ctx.capabilities.preview and ctx.stream_reply
         # Response hooks can rewrite the entire output before it becomes visible.
         stream_text = stream and (hooks is None or not hooks.has("llm_response"))
         reply_stream = None
@@ -1080,13 +1073,11 @@ class AgentRuntime:
                     injected = await self.store.get("context_injected", injected_key) or {}
                 dialogue = (
                     cfg.agent_chat_handoff and route == "agent_chat" and actor is not None
-                    and ctx.channel.startswith(("private:", "web:"))
+                    and ctx.capabilities.dialogue
                 )
                 context = ContextManager(self.store, self.llm)
                 cutoff = None
                 if dialogue:
-                    if ctx.channel.startswith("private:") and not is_feishu_session(ctx.channel):
-                        chat_system += meme_prompt(cfg, tool_guidance=False)
                     chat_system += prompt_text("WORK_HANDOFF", marker=WORK_HANDOFF)
                     chat_window = await execution.history_budget(route, chat_system, [], tool_free=True)
                     _, _, cutoff = await self.store.context_window(
@@ -1624,7 +1615,7 @@ class AgentRuntime:
                 )
             body["finished"] = now().isoformat()
             await self.store.put("turn", ctx.turn, body, execution_session)
-            if ctx.session.startswith("web:") and not ctx.background:
+            if ctx.capabilities.persistent_inbox and not ctx.background:
                 self.store.bus.emit({
                     "kind": "web_task_finished", "id": ctx.turn, "session": ctx.session,
                     "status": body["status"],
