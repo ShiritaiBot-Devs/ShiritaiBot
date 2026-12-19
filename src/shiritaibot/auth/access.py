@@ -8,7 +8,11 @@ from typing import TYPE_CHECKING, Callable
 
 from shiritaibot.auth.guards import FileAccess
 from shiritaibot.config import (
-    DEFAULT_CATEGORY_AUDIENCES, DEFAULT_TOOL_AUDIENCES, MANAGERS, ROLE_ALIASES, is_feishu_session,
+    DEFAULT_CATEGORY_AUDIENCES,
+    DEFAULT_TOOL_AUDIENCES,
+    MANAGERS,
+    ROLE_ALIASES,
+    is_feishu_session,
 )
 from shiritaibot.core import Context, PublicError, Visibility, delegated_workspace
 
