@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import re
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from shiritaibot.adapters.dm import link_reply, register_dm, thread_context
@@ -118,9 +119,10 @@ async def receive_message(
     if not group and not settings.dm_allowed(cfg, actor):
         return
     channel = cfg.session(group or actor, group=bool(group))
+    dedup = f"{channel}:{incoming.message_id}"
     if not await hub.store.execute(
         "INSERT OR IGNORE INTO seen_messages VALUES(?,?)",
-        (f"{channel}:{incoming.message_id}", now().timestamp()),
+        (dedup, now().timestamp()),
     ):
         return
     identity, _ = await register_dm(
@@ -133,16 +135,28 @@ async def receive_message(
     ), identity)
     if not settings.adapter_context_valid(ctx):
         return
+    ctx = replace(ctx, memory_profile=settings.context_memory(ctx))
     locale, _ = await hub.runtime.session_locale(ctx.session)
     with use_locale(locale):
-        text = incoming.text.strip()
-        if (answer := await link_reply(hub.dm, ctx, text)) is not None:
-            await hub.enqueue(ctx.session, answer, decorate=False)
-            return
-        keyword = next((k for k in cfg.wake_keywords if k and text.startswith(k)), "")
+        summary = incoming.text.strip()
+        keyword = next((k for k in cfg.wake_keywords if k and summary.startswith(k)), "")
+        text = summary.removeprefix(keyword).lstrip()
+        # A configured wake word can itself be "/" or a menu number.
+        for candidate in (summary, text) if keyword else (text,):
+            if (answer := await link_reply(hub.dm, ctx, candidate)) is not None:
+                await hub.enqueue(ctx.session, answer, decorate=False)
+                return
+            if not group and hub.permissions is not None:
+                if await hub.permissions.menu.reply(ctx.channel, candidate, approver=ctx):
+                    return
         wake = incoming.mentioned or bool(keyword) or (not group and not settings.private_require_keyword)
-        if keyword:
-            text = text[len(keyword):].lstrip()
+        if group and summary and settings.group_context_enabled(ctx.session):
+            group_seq = await hub.store.record_group(
+                ctx.session, dedup, actor, incoming.sender_name or actor, summary, wake,
+                memory_profile=ctx.memory_profile,
+            )
+            if group_seq:
+                ctx = replace(ctx, group_input_seqs=(group_seq,))
         command = slash_command(text) and (not group or not settings.group_command_require_wake)
         event = MessageEvent(
             ctx.session, text, actor, sender_name=incoming.sender_name, platform=adapter.name,

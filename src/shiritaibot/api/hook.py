@@ -47,7 +47,8 @@ class Platform(enum.Flag):
     QQ = enum.auto()
     WEB = enum.auto()
     FEISHU = enum.auto()
-    ALL = QQ | WEB | FEISHU
+    EXTENSION = enum.auto()
+    ALL = QQ | WEB | FEISHU | EXTENSION
 
 
 class Permission(enum.Enum):
