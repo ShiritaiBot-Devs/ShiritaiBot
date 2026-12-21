@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import ipaddress
 import json
 import os
@@ -23,6 +24,14 @@ from shiritaibot.watch.models import Observation
 STRING = {"type": "string", "minLength": 1}
 POSITIVE = {"type": "integer", "minimum": 1}
 FAKE_IP_RANGES = (ipaddress.ip_network("198.18.0.0/15"), ipaddress.ip_network("2001:2::/48"))
+
+
+def http_encodings() -> frozenset[str]:
+    """Content-Encodings httpx can decode with the installed optional backends."""
+    encodings = {"identity", "gzip", "deflate", "x-gzip"}
+    if importlib.util.find_spec("brotli") or importlib.util.find_spec("brotlicffi"):
+        encodings.add("br")
+    return frozenset(encodings)
 COMMAND_JSON_LIMIT = 262144
 SCHEMAS = {
     "process": {
@@ -225,7 +234,7 @@ async def http(params, cursor, private, *, baseline=False):
     host = url.raw_host.decode()
     # Connect to the validated address. Preserve Host and TLS identity without a second DNS lookup.
     headers["Host"] = url.netloc.decode()
-    headers["Accept-Encoding"] = "identity"
+    # Let httpx advertise the encodings it can decode unless params set one.
     if cursor:
         headers["If-None-Match"] = cursor
     # Prefer IPv4 and fall back across the resolved addresses: a host may publish an
@@ -248,10 +257,13 @@ async def http(params, cursor, private, *, baseline=False):
                 ) as response:
                     if response.status_code == 304 and cursor:
                         return Observation(data={}, unchanged=True, cursor=cursor)
-                    if response.headers.get("content-encoding", "identity").lower() != "identity":
+                    encoding = response.headers.get("content-encoding", "identity").strip().lower()
+                    if encoding and any(part.strip() not in http_encodings() for part in encoding.split(",")):
                         raise ValueError("unsupported HTTP response encoding")
                     body = bytearray()
-                    async for chunk in response.aiter_raw(16384):
+                    # aiter_bytes decompresses gzip/deflate/br transparently; cap the decoded size
+                    # so compression bombs cannot grow the sample past the buffer limit.
+                    async for chunk in response.aiter_bytes(16384):
                         body.extend(chunk[: 262144 - len(body)])
                         if len(body) >= 262144:
                             break
