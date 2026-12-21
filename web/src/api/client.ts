@@ -174,6 +174,14 @@ export interface WatchRecord {
 }
 
 export interface ApiClient {
+  sttStatus(): Promise<VoiceStatus>;
+  sttSocket(): WebSocket;
+  testStt(provider: SttProvider): Promise<VoiceResult>;
+  testTts(
+    provider: TtsProvider,
+    text: string,
+    signal: AbortSignal,
+  ): Promise<Blob>;
   watches(): Promise<WatchRecord[]>;
   watchCredentials(): Promise<WatchCredentials>;
   setSecret(name: string, value: string): Promise<void>;
@@ -398,6 +406,13 @@ function localeHeader(): Record<string, string> {
   return { "X-ShiritaiBot-Locale": currentLocale() };
 }
 
+import type {
+  SttProvider,
+  TtsProvider,
+  VoiceResult,
+  VoiceStatus,
+} from "./voice";
+
 export function createClient(getToken: () => string): ApiClient {
   async function requestSnapshot<T>(
     path: string,
@@ -460,11 +475,22 @@ export function createClient(getToken: () => string): ApiClient {
     return (await requestSnapshot<T>(path, method, body, revision)).data;
   }
 
-  async function requestBlob(path: string): Promise<Blob> {
+  async function requestBlob(
+    path: string,
+    body?: object,
+    signal?: AbortSignal,
+  ): Promise<Blob> {
     let response: Response;
     try {
       response = await fetch("/api" + path, {
-        headers: { Authorization: "Bearer " + getToken(), ...localeHeader() },
+        headers: {
+          Authorization: "Bearer " + getToken(),
+          ...localeHeader(),
+          ...(body ? { "Content-Type": "application/json" } : {}),
+        },
+        method: body ? "POST" : "GET",
+        body: body ? JSON.stringify(body) : undefined,
+        signal,
       });
     } catch {
       throw new ApiError(i18n.t("common:errors.offline"), 0);
@@ -482,6 +508,20 @@ export function createClient(getToken: () => string): ApiClient {
   }
 
   return {
+    testTts: (provider, text, signal) =>
+      requestBlob("/tts/test", { provider, text }, signal),
+    sttStatus: () => request<VoiceStatus>("/stt/status"),
+    testStt: (provider) => request<VoiceResult>("/stt/test", "POST", provider),
+    sttSocket: () => {
+      const scheme = location.protocol === "https:" ? "wss" : "ws";
+      const socket = new WebSocket(
+        `${scheme}://${location.host}/api/stt/stream`,
+      );
+      socket.addEventListener("open", () => socket.send(getToken()), {
+        once: true,
+      });
+      return socket;
+    },
     watches: () => request<WatchRecord[]>("/watch"),
     watchCredentials: () => request<WatchCredentials>("/watch/credentials"),
     setSecret: (name, value) =>

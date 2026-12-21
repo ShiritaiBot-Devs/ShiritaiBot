@@ -283,11 +283,17 @@ class OneBot:
         return data if isinstance(data, list) else data or {}
 
     async def get_file(self, file_id: str, max_bytes: int) -> dict:
+        return await self.get_media("get_file", {"file_id": file_id}, max_bytes)
+
+    async def get_record(self, file: str, max_bytes: int) -> dict:
+        return await self.get_media("get_record", {"file": file, "out_format": "wav"}, max_bytes)
+
+    async def get_media(self, action: str, params: dict, max_bytes: int) -> dict:
         # NapCat may return the whole file as base64 in one response. A separate
         # connection keeps large replies away from the main 1 MiB event socket.
         token = await self.vault.resolve(self.config.token)
         key = uid()
-        message = {"action": "get_file", "params": {"file_id": file_id}, "echo": key}
+        message = {"action": action, "params": params, "echo": key}
         try:
             async with asyncio.timeout(60):
                 async with connect(
@@ -300,7 +306,7 @@ class OneBot:
                     while True:
                         result = json.loads(await ws.recv())
                         if result.get("echo") == key:
-                            data = self.action_data("get_file", result)
+                            data = self.action_data(action, result)
                             if isinstance(data, dict):
                                 return data
                             raise PublicError("adapters.file.invalid")

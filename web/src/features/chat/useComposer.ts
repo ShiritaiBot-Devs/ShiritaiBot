@@ -167,8 +167,8 @@ export function useComposer({
     onSend("/stop");
   }
 
-  function send() {
-    const message = text.trim();
+  function send(value = text) {
+    const message = value.trim();
     if (uploading || (!message && !attachments.length)) return;
     if (onConfigure) {
       writeValue(modelKey(session), model);

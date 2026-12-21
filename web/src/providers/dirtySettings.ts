@@ -22,6 +22,8 @@ const owners: Partial<Record<keyof Settings, string>> = {
   skills: "tooling",
   mcp_servers: "tooling",
   web_search: "search",
+  stt: "voice",
+  tts: "voice",
   memory: "memory",
   meme: "memes",
   knowledge: "knowledge",

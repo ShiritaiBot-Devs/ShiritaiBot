@@ -64,5 +64,12 @@
   },
   "usage": {
     "title": "模型用量"
+  },
+  "speech": {
+    "title": "语音识别用量",
+    "calls": "调用次数",
+    "failures": "失败次数",
+    "seconds": "音频时长（秒）",
+    "cost": "预估费用"
   }
 }

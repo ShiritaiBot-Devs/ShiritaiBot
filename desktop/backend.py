@@ -155,20 +155,47 @@ def pet_text(text):
     return preview
 
 
-async def forward_notifications(events, pet_enabled):
+async def forward_notifications(events, pet_enabled, runtime):
     previews = {}
+    speech_previews = {}
     while True:
         event = await events.get()
         kind = event["kind"]
-        if kind == "web_task_finished":
+        if kind == "stt_status":
+            report(sttStatus={key: value for key, value in event.items() if key != "kind"})
+        elif kind == "tts_status":
+            report(ttsStatus={key: value for key, value in event.items() if key != "kind"})
+        elif kind == "web_task_finished":
             session, turn = event["session"], event["id"]
             previews.pop((session, turn), None)
+            speech_previews.pop((session, turn), None)
             text = pet_text(event.get("text", "")) if pet_enabled.is_set() else ""
             report(taskFinished=event["status"], session=session, id=turn, text=text)
         elif pet_enabled.is_set() and kind in {"chat_reply", "chat_reply_end"}:
             session, turn = event["session"], event["turn"]
             key = (session, turn)
             start = event["answer_start"]
+            tts = runtime.config.value.tts
+            if tts.enabled and tts.auto_play != "off":
+                key = (session, turn)
+                ended = kind == "chat_reply_end"
+                if start is None or (ended and not event["committed"]):
+                    speech_previews.pop(key, None)
+                    report(petSpeech={"session": session, "id": event["id"], "discard": True})
+                elif ended:
+                    item = speech_previews.pop(key, None)
+                    final = event.get("text", "")[start:start + 12000]
+                    if final or item and item["id"] == event["id"]:
+                        report(petSpeech={
+                            "session": session, "id": event["id"],
+                            "text": final or item["text"], "done": True,
+                        })
+                else:
+                    if len(speech_previews) >= 128:
+                        speech_previews.pop(next(iter(speech_previews)))
+                    item = {"session": session, "id": event["id"], "text": event["text"][start:start + 12000]}
+                    speech_previews[key] = item
+                    report(petSpeech=item)
             if start is None or (kind == "chat_reply_end" and not event["committed"]):
                 if previews.pop(key, None):
                     report(petOutput={"session": session, "id": turn, "text": ""})
@@ -228,7 +255,7 @@ def serve(home, port):
             events = asyncio.Queue(maxsize=64)
             bus.subscribers.add(events)
 
-            notifications = asyncio.create_task(forward_notifications(events, pet_enabled))
+            notifications = asyncio.create_task(forward_notifications(events, pet_enabled, api.state.runtime))
             pet = asyncio.create_task(forward_pet(api.state.runtime, pet_enabled))
             try:
                 await super().serve(sockets=sockets)

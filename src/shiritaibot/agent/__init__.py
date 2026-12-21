@@ -993,6 +993,7 @@ class AgentRuntime:
                     "kind": "chat_reply_end", "session": ctx.session,
                     "id": preview_id, "committed": committed,
                     "turn": ctx.turn, "answer_start": None if has_calls else answer_start,
+                    "text": preview_text if committed and not has_calls else "",
                 })
             preview_id = preview_text = ""
             answer_start = 0

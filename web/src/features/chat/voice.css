@@ -1,0 +1,55 @@
+﻿.voice-caption {
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 4px 0;
+}
+
+.voice-caption-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+
+.voice-caption-bar time {
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-caption-bar button {
+  margin-inline-start: auto;
+}
+
+.voice-level {
+  display: inline-flex;
+  height: 16px;
+  align-items: center;
+  gap: 2px;
+  color: var(--accent);
+}
+
+.voice-level i {
+  width: 2px;
+  background: currentColor;
+  border-radius: 1px;
+}
+
+.voice-caption-text {
+  max-height: 4.5em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 4px 0;
+}
+
+.voice-caption-text span {
+  opacity: 0.75;
+}
+
+.voice-mic-active {
+  color: var(--accent);
+}
+
+.voice-preview {
+  max-width: 100%;
+}

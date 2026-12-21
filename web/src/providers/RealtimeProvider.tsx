@@ -8,6 +8,10 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const onRealtime = useCallback(
     (event: RealtimeEvent) => {
+      if (event.kind === "stt_status") {
+        void queryClient.invalidateQueries({ queryKey: ["stt-status"] });
+        return;
+      }
       if (event.kind === "onebot_group_enabled") {
         void queryClient.invalidateQueries({ queryKey: ["config"] });
         void queryClient.invalidateQueries({ queryKey: ["onebot-groups"] });

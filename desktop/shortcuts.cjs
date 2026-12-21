@@ -1,5 +1,6 @@
 const globalDefaults = {
   pet: "DoubleAlt",
+  voice: "",
   region: "CommandOrControl+Shift+A",
   screen: "CommandOrControl+Shift+F",
 };
@@ -16,7 +17,7 @@ function validShortcuts(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   for (const [action, key] of Object.entries(value)) {
     if (!Object.hasOwn(defaults, action) || typeof key !== "string") return false;
-    if (!key || key === defaults[action]) continue;
+    if (!key || key === defaults[action] || (action === "voice" && key === "HoldAlt")) continue;
     if (!accelerator.test(key)) return false;
     if (process.platform !== "darwin" && key.split("+").includes("Control")) return false;
     if (!/^(CommandOrControl\+|Control\+|Alt\+|F\d)/.test(key)) return false;
@@ -28,9 +29,12 @@ function validShortcuts(value) {
 function createShortcuts({ globalShortcut, trigger }) {
   const registered = new Map();
   let watcher, available;
+  let bindings = {};
   function configure({ petEnabled, shortcuts }, server) {
     const desired = petEnabled ? { ...globalDefaults, ...shortcuts } : {};
-    const next = desired.pet === "DoubleAlt" ? server : undefined;
+    if (bindings.voice === "HoldAlt" && desired.voice !== "HoldAlt") trigger("voiceCancel");
+    bindings = desired;
+    const next = desired.pet === "DoubleAlt" || desired.voice === "HoldAlt" ? server : undefined;
     if (next !== watcher) {
       if (watcher?.stdin.writable) watcher.stdin.write("x");
       watcher = next;
@@ -44,7 +48,7 @@ function createShortcuts({ globalShortcut, trigger }) {
     }
     for (const action of Object.keys(globalDefaults)) {
       const key = desired[action];
-      if (!key || key === "DoubleAlt" || registered.has(action)) continue;
+      if (!key || ["DoubleAlt", "HoldAlt"].includes(key) || registered.has(action)) continue;
       try {
         if (globalShortcut.register(key, () => trigger(action))) registered.set(action, key);
       } catch {
@@ -55,11 +59,17 @@ function createShortcuts({ globalShortcut, trigger }) {
   return {
     configure,
     setAvailable(value) { available = value; },
-    doubleAlt() { if (watcher) trigger("pet"); },
+    doubleAlt() { if (watcher && bindings.pet === "DoubleAlt") trigger("pet"); },
+    voiceHold(state) {
+      if (watcher && bindings.voice === "HoldAlt") {
+        const action = { down: "voiceDown", up: "voiceUp", cancel: "voiceCancel" }[state];
+        if (action) trigger(action);
+      }
+    },
     unavailable({ petEnabled, shortcuts }) {
       const desired = { ...globalDefaults, ...shortcuts };
       return Object.keys(globalDefaults).filter(action =>
-        petEnabled && desired[action] && (desired[action] === "DoubleAlt"
+        petEnabled && desired[action] && (["DoubleAlt", "HoldAlt"].includes(desired[action])
           ? available === false : !registered.has(action)));
     },
   };

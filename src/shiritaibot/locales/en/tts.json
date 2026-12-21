@@ -1,0 +1,9 @@
+{
+  "busy": "All speech synthesis slots are busy.",
+  "missingKey": "The speech synthesis API key could not be resolved.",
+  "audioLimit": "Synthesized audio exceeded the size limit.",
+  "invalidAudio": "The speech synthesis provider returned invalid audio.",
+  "unavailable": "Enable speech synthesis and configure a provider route.",
+  "empty": "Enter text to read aloud.",
+  "allFailed": "Speech synthesis failed. Check the provider configuration."
+}

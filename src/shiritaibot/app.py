@@ -39,10 +39,12 @@ from shiritaibot.proactive import PREPARE_SESSION, ProactiveEngine
 from shiritaibot.routine import RoutineManager
 from shiritaibot.skill import SkillManager
 from shiritaibot.store import Store
+from shiritaibot.stt import SttManager
 from shiritaibot.subagent import SubagentManager
 from shiritaibot.subagent.native import NativeRunner
 from shiritaibot.tools import ToolRegistry
 from shiritaibot.tools.builtin import register_builtin
+from shiritaibot.tts import TtsManager
 from shiritaibot.watch import WatchManager
 
 log = get_logger("ShiritaiBot")
@@ -97,6 +99,10 @@ class Application:
         self.registry = ToolRegistry(self.permissions, self.store)
         await self.refresh_secret_list()
         self.llm = ProviderManager(self.config, self.vault, self.store)
+        self.stt = SttManager(self.config, self.vault, self.store, self.llm)
+        self.tts = TtsManager(self.config, self.vault)
+        self.bus.emit({"kind": "tts_status", **self.tts.status()})
+        self.bus.emit({"kind": "stt_status", **self.stt.status()})
         self.permissions.llm = self.llm
         self.memory = MemoryManager(self.store, self.config, self.llm)
         self.permissions.memory_for = self.memory_for
@@ -115,6 +121,7 @@ class Application:
         from shiritaibot.auth.team import TeamDirectory
 
         self.adapters = AdapterHub(self.config, self.vault, self.store, adapters=self.adapter_types)
+        self.adapters.voice = self.stt.channel_audio
         self.team = TeamDirectory(self)
         self.permissions.approval_endpoint = self.team.connected
         self.adapters.team = self.team
@@ -574,6 +581,11 @@ class Application:
         await self.open_memory_profiles(settings)
         await self.open_knowledge_libraries(settings)
         await self.config.save(settings, expected_version=expected_version)
+        if settings.stt != previous.stt:
+            self.stt.failures.clear()
+            self.bus.emit({"kind": "stt_status", **self.stt.status()})
+        if settings.tts != previous.tts:
+            self.bus.emit({"kind": "tts_status", **self.tts.status()})
         if previous.limits.routine_retention_days != settings.limits.routine_retention_days:
             self.routine.pruned = 0
         if previous.limits != settings.limits:
