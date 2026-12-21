@@ -256,39 +256,40 @@ class SttManager:
         if not providers:
             raise PublicError("stt.unavailable")
         hint = language or config.language
+        batch_route = [] if test else self.candidates(config, batch=True)
+
+        async def ready(candidate, mode):
+            await emit(
+                {
+                    "type": "ready",
+                    "provider": candidate.id,
+                    "mode": mode,
+                    "max_duration_seconds": config.max_duration_seconds,
+                    "max_audio_mb": config.max_audio_mb,
+                }
+            )
+
+        async def buffered(candidates, *, reset=False):
+            batch = list(
+                {item.id: item for item in candidates if item.protocol in drivers.BATCH}.values()
+            )
+            if not batch:
+                raise PublicError("stt.allFailed")
+            if reset:
+                await emit({"type": "reset"})
+            else:
+                await ready(batch[0], "batch")
+            await recording.stopped.wait()
+            if not recording.audio:
+                return TranscriptResult("", batch[0].id, batch[0].protocol, "batch", 0, hint)
+            return await self.batch(Audio.pcm(bytes(recording.audio)), batch, hint, test=test)
+
         async with self.slot():
             for index, candidate in enumerate(providers):
                 if not test and not self.available(candidate):
                     continue
-                mode = "streaming" if candidate.protocol in drivers.STREAMING else "batch"
-
-                async def ready():
-                    await emit(
-                        {
-                            "type": "ready",
-                            "provider": candidate.id,
-                            "mode": mode,
-                            "max_duration_seconds": config.max_duration_seconds,
-                            "max_audio_mb": config.max_audio_mb,
-                        }
-                    )
-
-                if mode == "batch":
-                    await ready()
-                    await recording.stopped.wait()
-                    if not recording.audio:
-                        return TranscriptResult("", candidate.id, candidate.protocol, mode, 0, hint)
-                    batch = [item for item in providers[index:] if item.protocol in drivers.BATCH]
-                    if not test:
-                        batch = list(
-                            {
-                                item.id: item
-                                for item in (*batch, *self.candidates(config, batch=True))
-                            }.values()
-                        )
-                    return await self.batch(
-                        Audio.pcm(bytes(recording.audio)), batch, hint, test=test
-                    )
+                if candidate.protocol not in drivers.STREAMING:
+                    return await buffered((*providers[index:], *batch_route))
 
                 started = False
                 try:
@@ -296,43 +297,29 @@ class SttManager:
                         candidate, await self.key(candidate), candidate.language or hint
                     ) as session:
                         started = True
-                        await ready()
+                        await ready(candidate, "streaming")
                         text = await self.native(session, candidate, recording, emit)
                 except drivers.UPSTREAM_ERRORS:
                     if not test:
-                        await self.failed(candidate, mode, recording.duration)
+                        await self.failed(candidate, "streaming", recording.duration)
                     if not started:
                         continue
-                    batch = (
-                        {
-                            item.id: item
-                            for item in (
-                                *self.candidates(config, batch=True),
-                                *providers[index + 1 :],
-                            )
-                            if item.protocol in drivers.BATCH
-                        }
-                        if not test
-                        else {}
-                    )
-                    if not batch:
+                    if test:
                         raise PublicError("stt.allFailed") from None
-                    await emit({"type": "reset"})
-                    await recording.stopped.wait()
-                    if not recording.audio:
-                        return TranscriptResult("", candidate.id, candidate.protocol, mode, 0, hint)
-                    return await self.batch(Audio.pcm(bytes(recording.audio)), batch.values(), hint)
+                    return await buffered((*batch_route, *providers[index + 1 :]), reset=True)
                 if not test:
                     self.failures.pop(self.fingerprint(candidate), None)
-                    await self.record(candidate, mode, recording.duration, "ok")
+                    await self.record(candidate, "streaming", recording.duration, "ok")
                 return TranscriptResult(
                     text,
                     candidate.id,
                     candidate.protocol,
-                    mode,
+                    "streaming",
                     recording.duration,
                     candidate.language or hint,
                 )
+            if batch_route:
+                return await buffered(batch_route)
         raise PublicError("stt.allFailed")
 
     async def test(self, provider: SttProviderConfig):

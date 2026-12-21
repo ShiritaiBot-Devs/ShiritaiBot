@@ -4,6 +4,11 @@ const { join } = require("node:path");
 const MAX_TEXT = 12_000;
 const SENTENCE = /[。！？!?；;\n]+|\.(?=\s)/u;
 
+function textBoundary(text, end) {
+  // If the last code unit before the cut starts a pair, leave both units for the next chunk.
+  return end > 0 && text.codePointAt(end - 1) > 0xffff ? end - 1 : end;
+}
+
 module.exports = function createPetSpeech(connection, send) {
   let status = { ready: false, auto_play: "off" };
   let run;
@@ -60,7 +65,7 @@ module.exports = function createPetSpeech(connection, send) {
   }
 
   function enqueue(current, text, done) {
-    text = text.slice(0, MAX_TEXT);
+    text = text.slice(0, textBoundary(text, MAX_TEXT));
     // A retry can replace a tentative preview. Only continue if its spoken prefix agrees.
     if (!text.startsWith(current.prefix)) return;
     while (current.prefix.length < text.length) {
@@ -72,7 +77,7 @@ module.exports = function createPetSpeech(connection, send) {
         if (length < 100) length = 420;
       }
       if (!length) break;
-      const sentence = remaining.slice(0, length);
+      const sentence = remaining.slice(0, textBoundary(remaining, length));
       current.prefix += sentence;
       if (sentence.trim()) current.pending.push(sentence.trim());
     }

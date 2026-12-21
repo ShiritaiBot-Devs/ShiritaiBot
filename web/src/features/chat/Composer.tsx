@@ -95,6 +95,7 @@ export function Composer(props: ComposerProps) {
     queryFn: () => props.client.sttStatus(),
     refetchInterval: 5000,
   }).data;
+  const ready = Boolean(state.text.trim() || state.attachments.length);
   const startedEmpty = useRef(false);
   const voice = useVoiceInput(
     props.client,
@@ -107,9 +108,10 @@ export function Composer(props: ComposerProps) {
       if (
         voiceStatus?.auto_send &&
         startedEmpty.current &&
-        !state.text.trim() &&
+        !ready &&
         !state.uploading &&
-        !props.submitting
+        !props.submitting &&
+        !state.queue.sending
       )
         state.send(combined);
       else state.edit(combined);
@@ -120,7 +122,7 @@ export function Composer(props: ComposerProps) {
   const startVoice = {
     ...voice,
     start: () => {
-      startedEmpty.current = !state.text.trim();
+      startedEmpty.current = !ready && !state.uploading;
       return voice.start();
     },
   };
@@ -128,7 +130,6 @@ export function Composer(props: ComposerProps) {
     voice.cancel();
     state.inputRef.current?.focus();
   }
-  const ready = Boolean(state.text.trim() || state.attachments.length);
   const stopping = props.running && !ready && !voice.active;
   return (
     <form
@@ -231,7 +232,12 @@ export function Composer(props: ComposerProps) {
             multiple
             hidden
             onChange={(event) => {
-              void state.upload(Array.from(event.currentTarget.files ?? []));
+              const files = Array.from(event.currentTarget.files ?? []);
+              if (files.length) {
+                // An attachment selected during recording requires review even if removed later.
+                startedEmpty.current = false;
+                void state.upload(files);
+              }
               event.currentTarget.value = "";
             }}
           />

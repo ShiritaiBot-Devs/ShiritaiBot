@@ -253,7 +253,7 @@ window.addEventListener("DOMContentLoaded", () => {
   }
   async function startVoice(id, status) {
     voiceStatus = status;
-    const run = { id, status, frame: new Int16Array(1600), offset: 0, samples: 0, lastSpeech: 0, empty: !input.value.trim(), final: new Map() };
+    const run = { id, status, frame: new Int16Array(1600), offset: 0, samples: 0, lastSpeech: 0, empty: !input.value.trim() && !imageId, final: new Map() };
     voice = run;
     showVoice("listening", tr("正在打开麦克风…", "Opening microphone…"));
     updateControls();
@@ -344,7 +344,7 @@ window.addEventListener("DOMContentLoaded", () => {
     } else if (event.type === "done" || event.type === "error") {
       cancelVoice();
       if (event.type === "done" && event.text.trim()) {
-        const sendNow = run.status.auto_send && run.empty && !input.value.trim();
+        const sendNow = run.status.auto_send && run.empty && !input.value.trim() && !imageId;
         voiceDraft = true;
         input.value = [input.value.trimEnd(), event.text.trim()].filter(Boolean).join(" ").slice(0, 32000);
         updateControls();
