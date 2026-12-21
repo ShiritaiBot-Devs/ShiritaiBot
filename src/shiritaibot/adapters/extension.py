@@ -149,8 +149,6 @@ async def receive_message(
             if not group and hub.permissions is not None:
                 if await hub.permissions.menu.reply(ctx.channel, candidate, approver=ctx):
                     return
-        if summary.startswith("/") and not text.startswith("/"):
-            text = summary
         wake = incoming.mentioned or keyword or (not group and not settings.private_require_keyword)
         if group and summary and settings.group_context_enabled(ctx.session):
             group_seq = await hub.store.record_group(
@@ -159,6 +157,10 @@ async def receive_message(
             )
             if group_seq:
                 ctx = replace(ctx, group_input_seqs=(group_seq,))
+        # A slash-prefixed wake word may also be part of a real command.
+        slash_prefix = keyword and summary.startswith("/")
+        if slash_prefix and builtin_slash(summary):
+            text = summary
         direct_slash = not wake and text.startswith("/") and (not group or not settings.group_command_require_wake)
         command = direct_slash and slash_command(text)
         event = MessageEvent(
@@ -170,8 +172,11 @@ async def receive_message(
             user_name=ctx.user_name, verified_owner=ctx.verified_owner,
         )
         if hub.hooks:
+            original = replace(event, text=summary) if slash_prefix and text != summary else event
             if observer := getattr(hub.hooks, 'watch_message', None):
-                await observer(event)
+                await observer(original)
+            if original is not event and await hub.hooks.dispatch_command(original):
+                return
             # Plugins can own aliases outside the host command grammar. On a miss,
             # keep the original passive event for ordinary message listeners.
             if direct_slash and not command:

@@ -1384,7 +1384,7 @@ class Settings(Model):
     def strip_wake_prefix(self, text: str, *, keywords: list[str] | None = None) -> str:
         for word in sorted(self.wake_keywords if keywords is None else keywords, key=len, reverse=True):
             if text.startswith(word):
-                return text[len(word) :].lstrip(" ，,：:！!、\t\n")  # i18n: ok (separators in either language)
+                return re.sub(r"^[\s，,：:！!、]+", "", text[len(word) :])  # i18n: ok (separators in either language)
         return text
 
     def selected_persona(self, selected: str = "") -> PersonaConfig | None:
