@@ -6,7 +6,7 @@ license: AGPL-3.0-or-later
 
 # Conditional watches
 
-For the current status of an existing watch, prefer `watch_query` with its `id` or unique exact `title` to reuse its source. `source=live` is a fresh reading. For command and push-only probes (`source=stored`), report `last_checked_at` rather than claiming a live result. `recent_samples` contains only the watch's own checks. Queries never resume paused watches or send alerts.
+For the current status of an existing watch, prefer `watch_query` with its `id` or unique exact `title` to reuse its source. `source=live` is a fresh reading. For command and push-only probes (`source=stored`), report `last_checked_at` rather than claiming a live result. `recent_samples` contains only the watch's own checks, and `definition` returns the full current definition (instructions, probe, script, semantic, schedule, etc.); read it before editing instead of querying the database. Queries never resume paused watches or send alerts.
 
 Use routine_create for time-only reminders and periodic jobs. A scheduled check of an external condition can use a five-field Watch cron. Inspect watch_probes for available parameters and read-only tools.
 
