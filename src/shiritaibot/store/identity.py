@@ -46,6 +46,8 @@ def pointer(channel: str, platform: str, actor: str) -> tuple[str, str, str]:
         return binding, f"group:{group}" if kind == "group" else "c2c", actor
     if platform == "feishu":
         return f"feishu.{binding}", "*", actor
+    if platform.startswith("ext_"):
+        return f"{platform}:{channel.split(':', 2)[1]}", "*", actor
     return "onebot11", "*", actor
 
 

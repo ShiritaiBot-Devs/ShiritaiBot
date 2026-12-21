@@ -10,7 +10,7 @@ from typing import Any
 import aiosqlite
 
 from shiritaibot.config import RuntimeLimits
-from shiritaibot.core import EventBus, PublicError, canonical, now, session_dir, uid
+from shiritaibot.core import Context, EventBus, PublicError, canonical, now, session_dir, uid
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import LOCALES, Locale, Text, normalize, t
 from shiritaibot.store.dm import DirectChats
@@ -134,6 +134,79 @@ def web_input_parts(text: str, *, merged: bool = False) -> tuple[str, list[dict[
 
 
 class Store:
+    memory_context_key = staticmethod(memory_context_key)
+    owner_memory_scope = staticmethod(owner_memory_scope)
+    context_window = context_window
+    visible_turns = visible_turns
+
+    async def fork_input(self, ctx: Context, text: str) -> int:
+        from .branches import fork
+
+        return await fork(self, ctx, text)
+
+    async def complete_input(self, ctx: Context, seq: int, user: dict) -> None:
+        from .branches import complete_input
+
+        await complete_input(self, ctx, seq, user)
+
+    async def user_sessions(self, user_id: str) -> set[str]:
+        rows = await self.query("SELECT id FROM chat_sessions WHERE user_id=?", (user_id,))
+        return {row["id"] for row in rows}
+
+    async def last_assistant_text(self, session: str, epoch_seq: int, profile: str) -> str:
+        rows = await self.query(
+            "SELECT json_extract(data,'$.content') AS text FROM messages WHERE session=? "
+            f"AND seq>? AND {MEMORY_PROFILE_FILTER} AND json_extract(data,'$.role')='assistant' "
+            "AND json_type(data,'$.content')='text' AND length(trim(json_extract(data,'$.content')))>0 "
+            "ORDER BY seq DESC LIMIT 1", (session, epoch_seq, profile),
+        )
+        return rows[0]["text"] if rows else ""
+
+    async def turn_projections(self, session: str, after: int) -> dict[str, dict]:
+        rows = await self.query(
+            "SELECT id,data FROM records WHERE kind='turn_context' AND scope=? "
+            "AND json_extract(data,'$.seq')>?",
+            (session, after),
+        )
+        return {row["id"]: json.loads(row["data"]) for row in rows}
+
+    async def context_messages(
+        self, session: str, start: int, current_turn: str, memory_profile: str,
+        *, before_turn: bool, dialogue_limit: int | None,
+    ) -> list[dict]:
+        rows = await self._context_rows(
+            session, start, current_turn, memory_profile, before_turn, dialogue_limit
+        )
+        for row in rows:
+            row["data"] = json.loads(row["data"])
+        return rows
+
+    async def _context_rows(
+        self, session: str, start: int, current_turn: str, memory_profile: str,
+        before_turn: bool, limit: int | None,
+    ) -> list[dict]:
+        query = (
+            "SELECT seq,turn,data FROM active_messages AS messages WHERE session=? AND seq>? AND turn!=? "
+            f"AND {MEMORY_PROFILE_FILTER} AND COALESCE(json_extract(data,'$._command'),0)=0"
+        )
+        args = (session, start, current_turn, memory_profile)
+        if before_turn and current_turn:
+            # Keep the cursor before the active turn, even if another message
+            # (such as a handoff) was appended after its first archived row.
+            query += (
+                " AND seq < COALESCE((SELECT MIN(seq) FROM active_messages AS messages WHERE session=? AND turn=?),"
+                " messages.seq + 1)"
+            )
+            args = (*args, session, current_turn)
+        if limit is not None:
+            return await self.query(
+                query
+                + " AND (json_extract(data,'$.role')='user' OR (json_extract(data,'$.role')='assistant'"
+                + " AND length(trim(json_extract(data,'$.content')))>0)) ORDER BY seq DESC LIMIT ?",
+                (*args, limit),
+            )
+        return await self.query(query + " ORDER BY seq", args)
+
     def __init__(self, home: Path, bus: EventBus, *, config=None):
         self.home, self.bus = home, bus
         self.config = config

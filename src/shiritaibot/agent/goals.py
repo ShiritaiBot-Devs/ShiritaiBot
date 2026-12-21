@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, replace
 
 from shiritaibot.agent.execution import TurnState
 from shiritaibot.agent.plan import clear_plan, read_plan
-from shiritaibot.core import Context, PublicError, canonical, now, uid
+from shiritaibot.core import ChannelCapabilities, Context, PublicError, canonical, now, uid
 from shiritaibot.i18n import t
 
 TERMINAL = {"completed", "cancelled"}
@@ -187,7 +187,10 @@ class Goals:
     def wake(self, goal, session):
         if self.stopping:
             return
-        ctx = Context(**{**goal["origin"], "mode": "agent", "goal_id": goal["goal_id"]})
+        origin = {**goal["origin"], "mode": "agent", "goal_id": goal["goal_id"]}
+        if isinstance(caps := origin.get("channel_capabilities"), dict):
+            origin["channel_capabilities"] = ChannelCapabilities(**caps)
+        ctx = Context(**origin)
         actor = self.runtime.actor_for(session)
         actor.goal_wake = (ctx, "")
         actor.wake.set()
@@ -438,12 +441,10 @@ class Goals:
 
     async def watch(self):
         while True:
-            rows = await self.store.query(
-                "SELECT data FROM records WHERE kind='session_goals' "
-                "AND json_extract(data,'$.status') IN ('waiting_subagent','active','paused','budget_limited')"
+            goals = await self.store.with_status(
+                "session_goals", ("waiting_subagent", "active", "paused", "budget_limited"), limit=-1
             )
-            for row in rows:
-                goal = json.loads(row["data"])
+            for goal in goals:
                 for key, round_number in goal["pending_subagents"].items():
                     run = await self.store.get("subagent_run", key)
                     if run is None:

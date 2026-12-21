@@ -29,11 +29,11 @@ from shiritaibot.adapters.dm import thread_context
 from shiritaibot.adapters.onebot11 import OneBot
 from shiritaibot.adapters.qq_official import MAX_CALLBACK_BYTES, CallbackError, QQOfficial
 from shiritaibot.agent import STOP_MESSAGES
-from shiritaibot.agent.commands import help_section_titles, visible_builtin_commands
 from shiritaibot.agent.context import context_usage
 from shiritaibot.agent.plan import read_plan
 from shiritaibot.app import Application
 from shiritaibot.auth import denial_message
+from shiritaibot.commands import help_section_titles, visible_builtin_commands
 from shiritaibot.config import (
     BUILTIN_MEMORY_PROFILES,
     MAIN_SESSION,
