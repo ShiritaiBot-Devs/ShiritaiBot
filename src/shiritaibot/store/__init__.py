@@ -736,6 +736,24 @@ class Store:
                 row["workspace"] = None
         return rows
 
+    async def needs_web_title(self, session: str, seq: int) -> bool:
+        return bool(await self.query("""
+            SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM web_chat WHERE id=? AND title IS NOT NULL)
+            AND ? = (SELECT seq FROM active_messages WHERE session=?
+                     AND json_extract(data,'$.role')='user'
+                     AND coalesce(json_extract(data,'$._command'),0)=0 ORDER BY seq LIMIT 1)
+        """, (session, seq, session)))
+
+    async def save_web_title(self, session: str, seq: int, title: str) -> None:
+        # A rename, deletion or branch switch may have happened during inference.
+        changed = await self.execute("""
+            INSERT INTO web_chat(id,title)
+            SELECT ?,? WHERE EXISTS (SELECT 1 FROM active_messages WHERE session=? AND seq=?)
+            ON CONFLICT(id) DO UPDATE SET title=excluded.title WHERE web_chat.title IS NULL
+        """, (session, title, session, seq))
+        if changed:
+            self.bus.emit({"kind": "web_chat_title", "session": session})
+
     async def update_web_chat(self, session: str, title: str | None, pinned: bool | None) -> None:
         changed = await self.execute(
             "INSERT INTO web_chat(id,title,pinned) VALUES(?,?,coalesce(?,0)) "

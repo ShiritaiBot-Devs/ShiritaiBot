@@ -434,6 +434,7 @@ class AgentRuntime:
         self.skills = skills
         self.command_handler = command_handler or getattr(getattr(registry, "permissions", None), "command_handler", None)
         self.actors: dict[str, SessionActor] = {}
+        self.title_tasks: set[asyncio.Task] = set()
         self.web_queue_wake = asyncio.Event()
         # shiritaibot.plugin.core.hooks.HookBus: plugin LLM / agent lifecycle hooks.
         self.hooks: Any = None
@@ -596,8 +597,30 @@ class AgentRuntime:
         for actor in self.actors.values():
             actor.task.cancel()
         await asyncio.gather(*(a.task for a in self.actors.values()), return_exceptions=True)
+        for task in self.title_tasks:
+            task.cancel()
+        await asyncio.gather(*self.title_tasks, return_exceptions=True)
         if self.emotion:
             await self.emotion.close()
+
+    async def generate_web_title(self, session: str, seq: int, text: str, cfg) -> None:
+        from shiritaibot.store import web_input_parts
+
+        try:
+            body, _ = web_input_parts(text, merged=True)
+            if not body.strip() or not await self.store.needs_web_title(session, seq):
+                return
+            async with asyncio.timeout(15):
+                reply = await self.llm.complete(
+                    "light", prompt_text("WEB_CHAT_TITLE"),
+                    [{"role": "user", "content": body.strip()[:2000]}], [], settings=cfg, tool_free=True,
+                )
+            title = reply.text.strip().strip('"').strip()
+            if title and len(title.splitlines()) == 1 and len(title) <= 48:
+                await self.store.save_web_title(session, seq, title)
+        except Exception:
+            # The existing opening excerpt remains usable when generation fails.
+            return
 
     async def group_context(self, ctx: Context, cfg, tools: list[dict]) -> str:
         block = await build_group_context(
@@ -1199,6 +1222,13 @@ class AgentRuntime:
                         await append(user, group_cursor=(group_block.cursor_seq, group_block.epoch_seq))
                     else:
                         await append(user)
+                        if (
+                            ctx.web_message_ids and ctx.session.startswith("web:") and ctx.session != "web:owner"
+                            and cfg.routes.get("light") and isinstance(user.get("_seq"), int)
+                        ):
+                            task = asyncio.create_task(self.generate_web_title(ctx.session, user["_seq"], text, cfg))
+                            self.title_tasks.add(task)
+                            task.add_done_callback(self.title_tasks.discard)
                 if prepare_error is not None:
                     raise prepare_error
                 if dialogue and recall is not None and not ctx.interject:

@@ -13,6 +13,10 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         void queryClient.invalidateQueries({ queryKey: ["onebot-groups"] });
         return;
       }
+      if (event.kind === "web_chat_title") {
+        void queryClient.invalidateQueries({ queryKey: ["web-chats"] });
+        return;
+      }
       if (event.kind === "chat_queue" && event.session) {
         void queryClient.invalidateQueries({
           queryKey: ["chat-queue", event.session],
