@@ -297,7 +297,7 @@ class SttManager:
         async def discard(_event):
             pass
 
-        if provider.protocol in drivers.BATCH:
+        if provider.protocol not in drivers.STREAMING:
             async with self.slot():
                 return await self.batch(
                     Audio.pcm(bytes(BYTES_PER_SECOND)), [provider], provider.language, test=True

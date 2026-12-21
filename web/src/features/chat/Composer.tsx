@@ -134,17 +134,6 @@ export function Composer(props: ComposerProps) {
     <form
       className="thread-composer"
       inert={props.submitting || state.queue.sending}
-      onKeyDownCapture={(event) => {
-        if (
-          voice.active &&
-          event.key === "Escape" &&
-          !event.nativeEvent.isComposing
-        ) {
-          event.preventDefault();
-          event.stopPropagation();
-          cancelVoice();
-        }
-      }}
       onSubmit={(event) => {
         event.preventDefault();
         if (voice.active) void voice.stop();

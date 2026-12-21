@@ -297,6 +297,9 @@ window.addEventListener("DOMContentLoaded", () => {
     if (!status.ready) cancelVoice();
     updateControls();
   });
+  ipcRenderer.on("pet:voice-abort", (_event, id) => {
+    if (voice?.id === id) cancelVoice();
+  });
   ipcRenderer.on("pet:voice-stop", (_event, id) => {
     if (voice?.id === id) stopVoice();
   });

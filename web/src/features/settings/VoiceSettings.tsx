@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Mic } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -23,6 +23,30 @@ import {
 } from "./SettingsFields";
 
 const presets = [
+  {
+    id: "deepgram",
+    name: "Deepgram Nova-3",
+    protocol: "deepgram_ws",
+    base_url: "https://api.deepgram.com/v1",
+    api_key: "env:DEEPGRAM_API_KEY",
+    model: "nova-3",
+  },
+  {
+    id: "volcengine",
+    name: "Volcengine Seed ASR",
+    protocol: "volcengine_ws",
+    base_url: "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async",
+    api_key: "env:VOLCENGINE_ASR_API_KEY",
+    model: "bigmodel",
+  },
+  {
+    id: "sherpa",
+    name: "sherpa-onnx",
+    protocol: "sherpa_onnx_ws",
+    base_url: "ws://127.0.0.1:6006",
+    api_key: "",
+    model: "Zipformer",
+  },
   {
     id: "deepseek",
     name: "DeepSeek",
@@ -175,8 +199,17 @@ const interactionFields: FieldSpec[] = [
   },
 ];
 
-function isBatch(protocol: SttProvider["protocol"]) {
-  return protocol === "openai_audio" || protocol === "deepseek_asr";
+function streams(provider: SttProvider) {
+  return (
+    provider.protocol !== "openai_audio" && provider.protocol !== "deepseek_asr"
+  );
+}
+
+function isBatch(provider: SttProvider) {
+  return (
+    !streams(provider) ||
+    (provider.protocol === "deepgram_ws" && !provider.model.startsWith("flux"))
+  );
 }
 
 export function VoiceSettings({ config, setConfig, client }: ConfigPageProps) {
@@ -400,11 +433,11 @@ export function VoiceSettings({ config, setConfig, client }: ConfigPageProps) {
                           .filter(
                             (p) =>
                               !ids.includes(p.id) &&
-                              (key !== "batch" || isBatch(p.protocol)),
+                              (key !== "batch" || isBatch(p)),
                           )
                           .map((p) => ({
                             value: p.id,
-                            label: `${label(p)} · ${t(isBatch(p.protocol) ? "voice.batchMode" : "voice.streamMode")}`,
+                            label: `${label(p)} · ${t(key === "realtime" && streams(p) ? "voice.streamMode" : "voice.batchMode")}`,
                             disabled: !p.enabled,
                           })),
                       ]}

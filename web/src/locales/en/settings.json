@@ -49,6 +49,9 @@
     "launchAtLogin": "Launch at login"
   },
   "shortcuts": {
+    "voice": "Pet voice input",
+    "voiceHint": "Record a shortcut to toggle recording, or hold {{key}} for at least 0.4 seconds to set push-to-talk. Releasing the key sends speech when the draft is empty.",
+    "hold": "Hold {{key}}",
     "global": "Global shortcuts",
     "workspace": "Workspace",
     "chat": "Chat composer",

@@ -259,7 +259,10 @@ class ProviderConfig(Instance):
         return check_proxy(value)
 
 
-SttProtocol = Literal["openai_audio", "deepseek_asr", "dashscope_ws", "openai_realtime"]
+SttProtocol = Literal[
+    "openai_audio", "deepseek_asr", "dashscope_ws", "openai_realtime",
+    "deepgram_ws", "volcengine_ws", "sherpa_onnx_ws",
+]
 
 
 class SttProviderConfig(Instance):

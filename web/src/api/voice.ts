@@ -1,5 +1,11 @@
-﻿export type SttProtocol =
-  "openai_audio" | "deepseek_asr" | "dashscope_ws" | "openai_realtime";
+export type SttProtocol =
+  | "openai_audio"
+  | "deepseek_asr"
+  | "dashscope_ws"
+  | "openai_realtime"
+  | "deepgram_ws"
+  | "volcengine_ws"
+  | "sherpa_onnx_ws";
 
 export interface SttProvider {
   id: string;

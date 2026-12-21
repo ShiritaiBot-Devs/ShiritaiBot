@@ -210,6 +210,20 @@ export function useVoiceInput(
     }
   }
 
+  const active = phase !== "idle" && phase !== "error";
+  useEffect(() => {
+    if (!active) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || !runRef.current)
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [active]);
+
   return {
     phase,
     mode,
@@ -221,7 +235,7 @@ export function useVoiceInput(
     start,
     stop,
     cancel,
-    active: phase !== "idle" && phase !== "error",
+    active,
     canStop: phase === "listening" || phase === "connecting",
   };
 }

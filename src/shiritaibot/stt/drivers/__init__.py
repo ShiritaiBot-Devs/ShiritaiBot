@@ -15,9 +15,16 @@ from shiritaibot.config import SttProviderConfig
 from shiritaibot.core import PublicError
 from shiritaibot.stt.audio import BYTES_PER_SECOND, Audio, resample
 from shiritaibot.stt.base import TranscriptEvent
+from shiritaibot.stt.drivers.realtime import (
+    Deepgram,
+    SherpaOnnx,
+    Volcengine,
+    volc_frame,
+    volc_response,
+)
 
-BATCH = {"openai_audio", "deepseek_asr"}
-STREAMING = {"dashscope_ws", "openai_realtime"}
+BATCH = {"openai_audio", "deepseek_asr", "deepgram_ws"}
+STREAMING = {"dashscope_ws", "openai_realtime", "deepgram_ws", "volcengine_ws", "sherpa_onnx_ws"}
 UPSTREAM_ERRORS = (
     PublicError,
     httpx.HTTPError,
@@ -28,6 +35,7 @@ UPSTREAM_ERRORS = (
     KeyError,
     AttributeError,
     TimeoutError,
+    EOFError,
 )
 
 
@@ -59,7 +67,9 @@ def endpoint(base: str, suffix: str = "", *, websocket: bool = False, query=None
 
 def accepts(provider: SttProviderConfig, audio: Audio) -> bool:
     if provider.protocol != "deepseek_asr":
-        return provider.protocol in BATCH
+        return provider.protocol in BATCH and not (
+            provider.protocol == "deepgram_ws" and provider.model.startswith("flux")
+        )
     if len(audio.data) > 8 * 1024**2 or audio.duration > 120:
         return False
     if audio.mime == "audio/ogg":
@@ -75,6 +85,8 @@ def accepts(provider: SttProviderConfig, audio: Audio) -> bool:
 
 
 async def transcribe(provider: SttProviderConfig, key: str, audio: Audio, language: str):
+    if provider.protocol == "deepgram_ws":
+        return await deepgram_batch(provider, key, audio, language)
     deepseek = provider.protocol == "deepseek_asr"
     url = endpoint(provider.base_url, "/tools/asr" if deepseek else "/audio/transcriptions")
     fields = (
@@ -111,6 +123,105 @@ async def transcribe(provider: SttProviderConfig, key: str, audio: Audio, langua
         duration / 1000 if isinstance(duration, (int, float)) and duration > 0 else audio.duration,
         result.get("language") or language,
     )
+
+
+def deepgram_endpoint(base_url, *, flux=False, websocket=False, query=None):
+    base = urlsplit(base_url)
+    path = base.path.rstrip("/")
+    path = path.removesuffix("/listen")
+    if path.endswith(("/v1", "/v2")):
+        path = path[:-3]
+    scheme = (
+        base.scheme if websocket else {"ws": "http", "wss": "https"}.get(base.scheme, base.scheme)
+    )
+    base_url = urlunsplit((scheme, base.netloc, path, base.query, base.fragment))
+    return endpoint(
+        base_url, "/v2/listen" if flux else "/v1/listen", websocket=websocket, query=query
+    )
+
+
+async def deepgram_batch(provider, key, audio, language):
+    query = {"model": provider.model}
+    if language:
+        query["language"] = language
+    else:
+        query["detect_language"] = "true"
+    async with (
+        asyncio.timeout(provider.timeout),
+        httpx.AsyncClient(
+            proxy=provider.proxy or None, timeout=provider.timeout, trust_env=False
+        ) as client,
+    ):
+        response = await client.post(
+            deepgram_endpoint(provider.base_url, query=query),
+            headers={"Authorization": f"Token {key}", "Content-Type": audio.mime},
+            content=audio.data,
+        )
+        response.raise_for_status()
+        result = response.json()
+    channel = result["results"]["channels"][0]
+    alternatives = channel["alternatives"]
+    return (
+        alternatives[0]["transcript"] if alternatives else "",
+        result.get("metadata", {}).get("duration") or audio.duration,
+        channel.get("detected_language") or language,
+    )
+
+
+@asynccontextmanager
+async def open_extended(provider, key, language):
+    scheme_headers = {"Authorization": f"Bearer {key}"} if key else {}
+    if provider.protocol == "deepgram_ws":
+        flux = provider.model.startswith("flux")
+        query = {"model": provider.model, "encoding": "linear16", "sample_rate": "16000"}
+        if flux:
+            if threshold := provider.extra.get("eot_threshold"):
+                query["eot_threshold"] = str(threshold)
+        else:
+            query.update(
+                {
+                    "language": language or "multi",
+                    "interim_results": "true",
+                    "endpointing": str(provider.extra.get("endpointing", 300)),
+                    "punctuate": "true",
+                }
+            )
+        url = deepgram_endpoint(provider.base_url, flux=flux, websocket=True, query=query)
+        headers = {"Authorization": f"Token {key}"}
+    elif provider.protocol == "volcengine_ws":
+        url = endpoint(provider.base_url, websocket=True)
+        headers = {
+            "X-Api-Key": key,
+            "X-Api-Resource-Id": str(
+                provider.extra.get("resource_id", "volc.seedasr.sauc.duration")
+            ),
+            "X-Api-Connect-Id": uuid.uuid4().hex,
+        }
+    else:
+        url = endpoint(provider.base_url, websocket=True)
+        headers = scheme_headers
+    socket = await connect_upstream(provider, url, headers)
+    try:
+        if provider.protocol == "deepgram_ws":
+            yield Deepgram(socket)
+        elif provider.protocol == "volcengine_ws":
+            config = {
+                "user": {"uid": provider.id},
+                "audio": {"format": "pcm", "codec": "raw", "rate": 16000, "bits": 16, "channel": 1},
+                "request": {
+                    "model_name": provider.model or "bigmodel",
+                    "enable_itn": True,
+                    "enable_punc": True,
+                },
+            }
+            async with asyncio.timeout(min(8, provider.timeout)):
+                await socket.send(volc_frame(1, json.dumps(config).encode(), json_payload=True))
+                volc_response(await socket.recv())
+            yield Volcengine(socket)
+        else:
+            yield SherpaOnnx(socket)
+    finally:
+        await socket.close()
 
 
 async def send_json(socket: ClientConnection, value: dict) -> None:
@@ -211,6 +322,10 @@ class OpenAIRealtime:
 @asynccontextmanager
 async def open_stream(provider: SttProviderConfig, key: str, language: str):
     headers = {"Authorization": f"Bearer {key}"} if key else {}
+    if provider.protocol in {"deepgram_ws", "volcengine_ws", "sherpa_onnx_ws"}:
+        async with open_extended(provider, key, language) as session:
+            yield session
+        return
     dashscope = provider.protocol == "dashscope_ws"
     if dashscope:
         url = endpoint(provider.base_url, websocket=True)

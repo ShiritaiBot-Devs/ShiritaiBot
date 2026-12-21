@@ -28,7 +28,7 @@ module.exports = function createPet({ assets, tr, open, submit, connection, save
   let screenshot, pending, submitting = false;
   let voiceStatus = { ready: false };
   let voiceWake = false;
-  let voiceId;
+  let voiceId, heldVoice;
   const voice = createPetVoice(connection, (id, event) => {
     pet?.webContents.send("pet:voice-event", id, event);
     if (["done", "error"].includes(event.type) && voiceId === id) voiceId = undefined;
@@ -49,7 +49,7 @@ module.exports = function createPet({ assets, tr, open, submit, connection, save
     screenshot = png && { id: randomUUID(), png };
     pending = undefined;
   }
-  function compose(png, useVoice = voiceStatus.ready && voiceStatus.pet_default_voice) {
+  function compose(png, useVoice = voiceStatus.ready && voiceStatus.pet_default_voice, held = false) {
     if (!pet) return;
     if (useVoice && voiceId && !png) {
       pet.webContents.send("pet:voice-stop", voiceId);
@@ -71,7 +71,9 @@ module.exports = function createPet({ assets, tr, open, submit, connection, save
     if (useVoice) {
       if (!view.webContents.isLoadingMainFrame()) {
         voiceId = randomUUID();
-        view.webContents.send("pet:compose", screenshot?.id, screenshot?.png, false, voiceStatus, voiceId);
+        if (held) heldVoice = voiceId;
+        view.webContents.send("pet:compose", screenshot?.id, screenshot?.png, false,
+          held ? { ...voiceStatus, silence_auto_stop_ms: 0, auto_send: true } : voiceStatus, voiceId);
       }
       if (hidden) updateTray();
       return;
@@ -334,6 +336,19 @@ module.exports = function createPet({ assets, tr, open, submit, connection, save
 
   return {
     configure, compose, animate, output, finish, read, resetActivity,
+    openVoice() {
+      if (voiceStatus.ready) compose(undefined, true);
+    },
+    holdVoice() {
+      if (!voiceId && voiceStatus.ready && pet && !pet.webContents.isLoadingMainFrame())
+        compose(undefined, true, true);
+    },
+    releaseVoice(cancelled) {
+      if (heldVoice && voiceId === heldVoice) {
+        pet?.webContents.send(cancelled ? "pet:voice-abort" : "pet:voice-stop", heldVoice);
+      }
+      heldVoice = undefined;
+    },
     voiceStatus(status) {
       voiceStatus = status;
       pet?.webContents.send("pet:voice-status", status);

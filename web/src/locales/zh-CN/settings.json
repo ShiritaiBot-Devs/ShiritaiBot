@@ -49,6 +49,9 @@
     "launchAtLogin": "开机自启"
   },
   "shortcuts": {
+    "voice": "桌宠语音输入",
+    "voiceHint": "可录制快捷键来开始或结束录音，也可按住 {{key}} 至少 0.4 秒设为按住说话。草稿为空时松手即发送。",
+    "hold": "按住 {{key}}",
     "global": "全局快捷键",
     "workspace": "工作台",
     "chat": "对话输入框",

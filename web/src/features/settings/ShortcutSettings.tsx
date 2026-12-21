@@ -5,6 +5,7 @@ import {
   BotMessageSquare,
   Fullscreen,
   History,
+  Mic,
   MessageSquarePlus,
   RotateCcw,
   Save,
@@ -31,6 +32,7 @@ import "./shortcuts.css";
 
 const icons: Record<ShortcutAction, LucideIcon> = {
   pet: BotMessageSquare,
+  voice: Mic,
   region: Scan,
   screen: Fullscreen,
   search: Search,
@@ -145,7 +147,7 @@ export function ShortcutSettings() {
       return void update([action], "");
     if (
       event.key === "Alt" &&
-      action === "pet" &&
+      (action === "pet" || action === "voice") &&
       !event.shiftKey &&
       !event.ctrlKey &&
       !event.metaKey
@@ -165,8 +167,16 @@ export function ShortcutSettings() {
     void update([action], key);
   }
   function release(event: React.KeyboardEvent) {
-    if (editing !== "pet" || event.key !== "Alt") return;
+    if ((editing !== "pet" && editing !== "voice") || event.key !== "Alt")
+      return;
+    event.preventDefault();
     const { down, up } = tap.current;
+    if (editing === "voice") {
+      if (down && event.timeStamp - down >= 400)
+        void update(["voice"], "HoldAlt");
+      tap.current = { down: 0, up: 0 };
+      return;
+    }
     if (down && event.timeStamp - down <= 250) {
       if (up && event.timeStamp - up <= 450) void update(["pet"], "DoubleAlt");
       tap.current.up = event.timeStamp;
@@ -220,9 +230,11 @@ export function ShortcutSettings() {
               const keys =
                 current === "DoubleAlt"
                   ? t("double", { key: labels.Alt })
-                  : current
-                    ? display(current)
-                    : t("off");
+                  : current === "HoldAlt"
+                    ? t("hold", { key: labels.Alt })
+                    : current
+                      ? display(current)
+                      : t("off");
               return (
                 <SettingRow
                   key={action}

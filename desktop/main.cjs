@@ -108,8 +108,12 @@ let recording = false;
 const shortcuts = createShortcuts({
   globalShortcut,
   trigger(action) {
+    if (action === "voiceCancel") return pet?.releaseVoice(true);
     if (quitting || recording || !preferences.petEnabled) return;
-    if (action === "pet") pet.compose();
+    if (action === "pet") preferences.shortcuts?.voice ? pet.compose(undefined, false) : pet.compose();
+    else if (action === "voice") pet.openVoice();
+    else if (action === "voiceDown") pet.holdVoice();
+    else if (action === "voiceUp") pet.releaseVoice(false);
     else void capture.start(action);
   },
 });
@@ -463,6 +467,10 @@ async function runBackend() {
       if (!openingWindow) showStartupStage("starting");
       pet.voiceStatus({ ready: false });
       const code = await runPython(python, ["serve", home, String(port)], home, (message) => {
+        if (message.voiceHold) {
+          shortcuts.voiceHold(message.voiceHold);
+          return;
+        }
         if (message.doubleAlt) {
           shortcuts.doubleAlt();
           return;
