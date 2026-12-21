@@ -316,6 +316,7 @@ export function useComposer({
     sendLabel,
     currentPreset,
     presetLabel,
+    catalog: tools.data,
     matches,
     active,
     pick,

@@ -549,14 +549,8 @@ export interface ToolInfo {
 export interface ToolCatalog {
   session: string;
   policy: SessionPolicy;
-  source: "session" | "default";
-  policy_source?:
-    | "session"
-    | "channel"
-    | "tier"
-    | "private_default"
-    | "owner_default"
-    | "group_default";
+  source: "session" | "channel" | "tier" | "dm_policy_overrides" | "default";
+  policy_source?: NonNullable<UserCapabilities["preview"]>["source"];
   tools: ToolInfo[];
   revision?: string;
   platform?: "feishu" | "web" | "qq" | "qq_official";
@@ -725,6 +719,7 @@ export interface UserCapabilities {
       | "private_default"
       | "owner_default"
       | "session"
+      | "dm_policy_overrides"
       | "channel";
     approval:
       | "group_user"

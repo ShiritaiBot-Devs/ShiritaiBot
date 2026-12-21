@@ -1073,8 +1073,8 @@ class Policy(Model):
     @field_validator("sessions")
     @classmethod
     def main_sessions_only(cls, value):
-        if any(not re.fullmatch(r"(?:web|private|group):[^\s]{1,200}", key) for key in value):
-            raise ValueError("session policies require a Main web/private/group session ID")
+        if any(not MAIN_SESSION.fullmatch(key) and not re.fullmatch(r"(?:web|private|group):[^\s]{1,200}", key) for key in value):
+            raise ValueError("session policies require a Main session ID")
         return value
 
 
@@ -1496,7 +1496,8 @@ class Settings(Model):
     def collaborative(self, ctx: Context) -> bool:
         config = self.collaboration
         # Explicit boundaries take precedence over saved DM and legacy policies.
-        choice = config.boundaries.get(ctx.session, config.boundaries.get(ctx.channel, ctx.collaboration_override))
+        fallback = "inherit" if ctx.session in self.policy.sessions else ctx.collaboration_override
+        choice = config.boundaries.get(ctx.session, config.boundaries.get(ctx.channel, fallback))
         if choice == "inherit":
             for key in (ctx.session, ctx.channel):
                 policy = self.policy.sessions.get(key)

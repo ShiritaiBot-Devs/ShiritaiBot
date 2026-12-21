@@ -80,8 +80,9 @@ export function ContextGauge({
 }
 
 export function Composer(props: ComposerProps) {
-  const { t } = useTranslation("composer");
+  const { t } = useTranslation(["composer", "permissions"]);
   const state = useComposer(props);
+  const source = state.catalog?.policy_source;
   const { selectPreset, warningDialog } = useFullAccessConfirmation(
     props.session,
     state.choosePreset,
@@ -244,6 +245,18 @@ export function Composer(props: ComposerProps) {
             display={state.presetLabel}
             icon={<ShieldCheck size={15} />}
           >
+            {source && (
+              <Menu.Group>
+                <Menu.Label>
+                  {t("permissions:check.approval", {
+                    source: t(`permissions:check.sources.${source}`),
+                  })}
+                  {state.catalog?.source === "dm_policy_overrides" &&
+                    source !== "dm_policy_overrides" &&
+                    " + " + t("permissions:check.sources.dm_policy_overrides")}
+                </Menu.Label>
+              </Menu.Group>
+            )}
             <ComposerOptions
               options={PRESETS}
               value={state.currentPreset}

@@ -183,7 +183,8 @@
       "group_default": "group defaults",
       "private_default": "direct chat defaults",
       "owner_default": "owner defaults",
-      "session": "this conversation",
+      "session": "conversation config",
+      "dm_policy_overrides": "direct chat override (SQLite)",
       "channel": "this account"
     },
     "user": "Personal override",

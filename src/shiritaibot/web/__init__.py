@@ -682,6 +682,11 @@ def create_app(
             raise HTTPException(422, t("web.mainOnly"))
         ctx, active = await main_session_context(session)
         policy, policy_source = runtime.permissions.resolve_session_policy(ctx)
+        # A DM grant can supplement an inherited base without replacing it.
+        source = "default" if policy_source.endswith("_default") else policy_source
+        if (source in {"default", "tier", "channel"} and session in runtime.permissions.dm_policies
+                and policy != runtime.permissions.resolve_session_policy(ctx, inherited=True)[0]):
+            source = "dm_policy_overrides"
         # Keep the application revision independent of proxy ETag transformations.
         response.headers["X-Config-Revision"] = config_etag()
         response.headers["ETag"] = config_etag()
@@ -717,7 +722,7 @@ def create_app(
             "config_version": runtime.config.version,
             "policy": policy.model_dump(),
             "policy_source": policy_source,
-            "source": "session" if session in runtime.config.value.policy.sessions else "default",
+            "source": source,
             "tools": tool_items,
         }
 

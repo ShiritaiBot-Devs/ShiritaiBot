@@ -296,11 +296,20 @@ class Permissions:
     def session_policy(self, ctx: Context) -> SessionPolicy:
         return self.resolve_session_policy(ctx)[0]
 
+    @staticmethod
+    def _grants_only(policy: SessionPolicy) -> bool:
+        # Full DM policies (including old snapshots) are always saved with all fields.
+        return policy.model_fields_set == {"tools", "rules"}
+
     def resolve_session_policy(self, ctx: Context, *, inherited: bool = False) -> tuple[SessionPolicy, str]:
         policy = self.config.value.policy
         ctx = replace(ctx, role_grants=self.config.value.grants_for_role(ctx.user_tier))
-        if not inherited and (override := self.dm_policies.get(ctx.session) or policy.sessions.get(ctx.session)):
+        override = None if inherited else policy.sessions.get(ctx.session)
+        dm = None if inherited or override else self.dm_policies.get(ctx.session)
+        if override:
             result, source = override, "session"
+        elif dm and not self._grants_only(dm):
+            result, source = dm, "dm_policy_overrides"
         elif (not inherited or ctx.channel != ctx.session) and (channel := policy.sessions.get(ctx.channel)):
             result, source = channel, "channel"
         elif not ctx.group and (tier_policy := self.config.value.tier_for(ctx.user_tier).policy):
@@ -314,6 +323,19 @@ class Permissions:
         team = self._collaborative(ctx)
         if team and source.endswith("_default"):
             result = result.model_copy(update={"mode": "agent"})
+        if dm and self._grants_only(dm) and not result.full_access:
+            def allowed(name: str) -> bool:
+                tool = self.tool_lookup(name) if self.tool_lookup else None
+                category = self.category_override(result, tool.category) if tool else None
+                return result.tools.get(name) != "deny" and not (category and category[1] == "deny")
+
+            tools = {k: v for k, v in dm.tools.items() if allowed(k)}
+            ids = {r.id for r in result.rules}
+            rules = [r for r in dm.rules if r.id not in ids and allowed(r.tool)]
+            result = result.model_copy(update={
+                "tools": {**result.tools, **tools},
+                "rules": rules[:100 - len(result.rules)] + result.rules,
+            })
         # User preferences affect approval only. Mode and isolation belong to the session.
         if ctx.user_autonomy and ctx.access.approval_scope != "session":
             preferences = ToolPolicy.model_validate(ctx.user_autonomy)
@@ -400,21 +422,29 @@ class Permissions:
         value: SessionPolicy | Callable[[SessionPolicy], SessionPolicy | None],
         *,
         approver: Context | None = None,
+        grant_only: bool = False,
     ) -> SessionPolicy:
         if ctx.background:
             raise PublicError("approvals.proactiveDefaultsOnly")
         async with self.policy_lock:
-            if ctx.session.startswith(("sess:", "private:")) and await self.store.dm.session(ctx.session):
+            if (
+                ctx.session.startswith(("sess:", "private:"))
+                and await self.store.dm.session(ctx.session)
+                and ctx.session not in self.config.value.policy.sessions
+            ):
                 async with self.config.lock:
                     if not self.config.value.adapter_context_valid(approver or ctx):
                         raise PublicError("approvals.bindingChanged")
-                    update = value(self.session_policy(ctx)) if callable(value) else value
-                    if update is None:
+                    current = self.dm_policies.get(ctx.session)
+                    sparse = grant_only and (current is None or self._grants_only(current))
+                    base = (current or SessionPolicy(tools={}, rules=[])) if sparse else self.session_policy(ctx)
+                    update = value(base) if callable(value) else value
+                    if update is None or (sparse and not update.tools and not update.rules):
                         await self._delete_dm_policy(ctx.session)
                     else:
                         await self.store.execute(
                             "INSERT INTO dm_policy_overrides VALUES(?,?) ON CONFLICT(session) DO UPDATE SET data=excluded.data",
-                            (ctx.session, update.model_dump_json()),
+                            (ctx.session, update.model_dump_json(exclude_unset=sparse)),
                         )
                         self.dm_policies[ctx.session] = update
                     return self.session_policy(ctx)
@@ -423,7 +453,8 @@ class Permissions:
                 settings = self.config.value.model_copy(deep=True)
                 if not settings.adapter_context_valid(approver or ctx):
                     raise PublicError("approvals.bindingChanged")
-                update = value(self.session_policy(ctx)) if callable(value) else value
+                base = settings.policy.sessions.get(ctx.session) if grant_only else None
+                update = value(base or self.session_policy(ctx)) if callable(value) else value
                 if update is None:
                     settings.policy.sessions.pop(ctx.session, None)
                 else:
@@ -432,6 +463,8 @@ class Permissions:
                     await self.config.save(settings, expected_version=version)
                 except ConfigRevisionConflict:
                     continue
+                if update is None and ctx.session in self.dm_policies:
+                    await self._delete_dm_policy(ctx.session)
                 return self.session_policy(ctx)
 
     def tool_policy(self, ctx: Context) -> ToolPolicy:
@@ -1366,7 +1399,7 @@ class Permissions:
         if ctx.group:
             await self.set_execution(await self._live_origin(ctx), grant)
         else:
-            await self.set_session(ctx, grant, approver=approver)
+            await self.set_session(ctx, grant, approver=approver, grant_only=True)
         grant_key = rule_id or tool
         await self.store.put(
             "approval_grant",
@@ -1544,17 +1577,22 @@ class Permissions:
             if rule_id:
                 updated.rules = [r for r in updated.rules if r.id != rule_id]
             elif updated.tools.get(tool_name) == "allow":
-                updated.tools[tool_name] = "manual"
+                if self._grants_only(profile):
+                    del updated.tools[tool_name]
+                else:
+                    updated.tools[tool_name] = "manual"
             return updated
 
-        policy_now = self.session_policy(target_ctx)
+        # A grant masked by a new default still needs to be revocable.
+        dm = self.dm_policies.get(target) if target not in self.config.value.policy.sessions else None
+        policy_now = dm or self.session_policy(target_ctx)
         if (rule_id and any(r.id == rule_id for r in policy_now.rules)) or (
             not rule_id and policy_now.tools.get(tool_name) == "allow"
         ):
             if row.get("actor"):
                 await self.set_execution(target_ctx, revoke)
             else:
-                await self.set_session(target_ctx, revoke, approver=ctx)
+                await self.set_session(target_ctx, revoke, approver=ctx, grant_only=True)
         await self.store.delete("approval_grant", f"{target}|{grant_key}")
         if not action_prefix:
             self.quick.pop((target, tool_name), None)
