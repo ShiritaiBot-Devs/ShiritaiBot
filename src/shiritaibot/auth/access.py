@@ -420,7 +420,8 @@ class Services:
             return await self.app.store.with_status("routine", statuses, scope="team")
         if ctx.access.dm_routine:
             return await self.app.store.dm.user_routines(ctx.user_id, statuses)
-        return await self.app.store.with_status("routine", statuses, scope=ctx.session)
+        scope = (ctx.session, "owner") if ctx.access.private else ctx.session
+        return await self.app.store.with_status("routine", statuses, scope=scope)
 
     async def create_routine(self, ctx: Context, item):
         user = ctx.user_id if ctx.access.dm_routine or ctx.collaborative else ""
@@ -443,6 +444,10 @@ class Services:
             if row["kind"] == "job" and not ctx.owner and row.get("creator_id") != ctx.user_id:
                 raise PublicError("approvals.policyDenied")
             return "team"
+        if ctx.access.private:
+            row = await self.app.store.get("routine", key)
+            if row and row["scope"] == "owner":
+                return "owner"
         if not ctx.access.dm_routine:
             return ctx.session
         row = await self.app.store.get("routine", key)
