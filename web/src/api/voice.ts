@@ -65,3 +65,23 @@ export type VoiceEvent =
   | { type: "reset" }
   | ({ type: "done" } & VoiceResult)
   | { type: "error"; code: string; message: string };
+
+export interface TtsProvider {
+  id: string;
+  enabled: boolean;
+  protocol: "openai_speech" | "deepseek_tts";
+  base_url: string;
+  api_key: string;
+  model: string;
+  voice: string;
+  speed: number;
+  timeout: number;
+  proxy: string;
+}
+
+export interface TtsConfig {
+  enabled: boolean;
+  providers: TtsProvider[];
+  route: string[];
+  auto_play: "off" | "voice" | "all";
+}

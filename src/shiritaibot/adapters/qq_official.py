@@ -182,7 +182,7 @@ class QQMessage:
                 mime = item.get("content_type")
                 mime = mime.lower() if isinstance(mime, str) else ""
                 media = mime.split("/", 1)[0]
-                media = "record" if media in {"voice", "audio"} else media
+                media = "record" if media in {"voice", "audio"} or item.get("voice_wav_url") else media
                 if media not in {"image", "video", "record"}:
                     media = "file"
                 url = cdn_url(item.get("voice_wav_url")) or cdn_url(item.get("url"))

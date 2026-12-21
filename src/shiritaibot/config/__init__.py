@@ -311,6 +311,37 @@ class SttConfig(Model):
         return providers
 
 
+class TtsProviderConfig(Instance):
+    id: str = Field(pattern=r"^[a-zA-Z0-9_.-]{1,128}$")
+    protocol: Literal["openai_speech", "deepseek_tts"] = "openai_speech"
+    base_url: str = "https://api.openai.com/v1"
+    api_key: str = Field(default="env:OPENAI_API_KEY", repr=False)
+    model: str = "gpt-4o-mini-tts"
+    voice: str = Field(default="alloy", min_length=1, max_length=128)
+    speed: float = Field(default=1, ge=0.25, le=4)
+    timeout: int = Field(default=45, ge=5, le=120)
+    proxy: str = ""
+
+    @field_validator("proxy")
+    @classmethod
+    def proxy_valid(cls, value: str) -> str:
+        return check_proxy(value)
+
+
+class TtsConfig(Model):
+    enabled: bool = False
+    providers: list[TtsProviderConfig] = Field(default_factory=list)
+    route: list[str] = Field(default_factory=list)
+    auto_play: Literal["off", "voice", "all"] = "off"
+
+    @field_validator("providers")
+    @classmethod
+    def unique_providers(cls, providers: list[TtsProviderConfig]) -> list[TtsProviderConfig]:
+        if len({provider.id for provider in providers}) != len(providers):
+            raise ValueError(t("stt.duplicateProvider"))
+        return providers
+
+
 class ModelConfig(Instance):
     id: str = Field(pattern=r"^[a-zA-Z0-9_.-]{1,128}$")
     provider: str
@@ -1308,6 +1339,7 @@ class Settings(Model):
     watch: WatchConfig = Field(default_factory=WatchConfig)
     proactive: ProactiveConfig = Field(default_factory=ProactiveConfig)
     stt: SttConfig = Field(default_factory=SttConfig)
+    tts: TtsConfig = Field(default_factory=TtsConfig)
     web_search: WebSearchConfig = Field(default_factory=WebSearchConfig)
     concurrency: int = Field(default=4, ge=1, le=32)
     # Bot language for sessions without a /lang override (docs/I18N.md).

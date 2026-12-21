@@ -15,6 +15,7 @@ files:
   - pet-preload.cjs
   - pet-submit.cjs
   - pet-voice.cjs
+  - pet-speech.cjs
   - shortcuts.cjs
   - capture.cjs
   - capture.html

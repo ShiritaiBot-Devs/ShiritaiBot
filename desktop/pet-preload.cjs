@@ -157,6 +157,33 @@ window.addEventListener("DOMContentLoaded", () => {
   let voiceStatus = { ready: false };
   let voice;
   let attempt = 0;
+  let voiceDraft = false;
+  let playback;
+  function clearPlayback() {
+    if (!playback) return;
+    const current = playback;
+    playback = undefined;
+    current.audio.pause();
+    URL.revokeObjectURL(current.url);
+  }
+  ipcRenderer.on("pet:tts-stop", (_event, id) => {
+    if (playback?.id === id) clearPlayback();
+  });
+  ipcRenderer.on("pet:tts-play", (_event, id, mime, bytes) => {
+    clearPlayback();
+    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    const audio = new Audio(url);
+    const current = { id, url, audio };
+    playback = current;
+    const finished = () => {
+      if (playback !== current) return;
+      clearPlayback();
+      ipcRenderer.send("pet:tts-ended", id);
+    };
+    audio.onended = audio.onerror = finished;
+    void audio.play().catch(finished);
+  });
+  window.addEventListener("pagehide", clearPlayback, { once: true });
   cancelMic.title = tr("取消录音", "Cancel recording");
   cancelMic.setAttribute("aria-label", cancelMic.title);
   const thumbnail = remove.querySelector("img");
@@ -318,6 +345,7 @@ window.addEventListener("DOMContentLoaded", () => {
       cancelVoice();
       if (event.type === "done" && event.text.trim()) {
         const sendNow = run.status.auto_send && run.empty && !input.value.trim();
+        voiceDraft = true;
         input.value = [input.value.trimEnd(), event.text.trim()].filter(Boolean).join(" ").slice(0, 32000);
         updateControls();
         if (sendNow) void submit();
@@ -358,9 +386,12 @@ window.addEventListener("DOMContentLoaded", () => {
     const sentImage = imageId;
     input.readOnly = true;
     updateControls();
-    const accepted = await ipcRenderer.invoke("pet:submit", text, sentImage).catch(() => false);
+    const accepted = await ipcRenderer.invoke("pet:submit", text, sentImage, voiceDraft).catch(() => false);
     input.readOnly = false;
-    if (accepted) input.value = "";
+    if (accepted) {
+      input.value = "";
+      voiceDraft = false;
+    }
     updateControls();
     if (sentImage !== imageId || composer.hidden) return;
     if (accepted) {

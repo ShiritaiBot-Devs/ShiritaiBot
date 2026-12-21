@@ -480,6 +480,14 @@ async function runBackend() {
           if (!quitting) window.webContents.send("desktop:shortcut-status");
           return;
         }
+        if (message.ttsStatus) {
+          pet.speechStatus(message.ttsStatus);
+          return;
+        }
+        if (message.petSpeech) {
+          if (preferences.petEnabled) pet.speak(message.petSpeech);
+          return;
+        }
         if (message.sttStatus) {
           pet.voiceStatus(message.sttStatus);
           return;
@@ -509,6 +517,7 @@ async function runBackend() {
         openingWindow ??= openApp(port).catch(showError);
       }, { index });
       pet.voiceStatus({ ready: false });
+      pet.speechStatus({ ready: false });
       if (code !== 75 && !quitting) throw new Error("The local server stopped unexpectedly.");
     } catch (error) {
       if (!devWeb || quitting) throw error;

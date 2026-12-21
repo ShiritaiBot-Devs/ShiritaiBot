@@ -49,3 +49,7 @@
 .voice-mic-active {
   color: var(--accent);
 }
+
+.voice-preview {
+  max-width: 100%;
+}

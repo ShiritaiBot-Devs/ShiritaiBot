@@ -74,10 +74,14 @@ if TYPE_CHECKING:
     from shiritaibot.heartflow import Heartflow, Observation
 
 
+from shiritaibot.adapters.voice import VoiceTranscriber, download_qq_audio, onebot_audio
+
+
 class AdapterHub:
     def __init__(self, config, vault, store, *, adapters: tuple[Adapter, ...] = ()):
         self.config, self.vault, self.store = config, vault, store
         self.dm = getattr(store, "dm", None)
+        self.voice: VoiceTranscriber | None = None
         self.team: Any = None
         self.instances: dict[str, Any] = {}
         self.drivers: dict[str, AdapterDriver] = {}
@@ -287,6 +291,12 @@ class AdapterHub:
             if part["type"] == "text":
                 continue
             data = part["data"]
+            if (
+                part["type"] == "record" and self.voice is not None and (wake if group else (keyword or not settings.private_require_keyword))
+                and (transcript := await self.voice(lambda limit: download_qq_audio(data.get("url") or "", limit)))
+            ):
+                attachments.append(transcript)
+                continue
             if data.get("url"):
                 ref = await file_ref(
                     self.store, cfg.id, target if group else "", data, session,
@@ -742,6 +752,11 @@ class AdapterHub:
                     text += "\n" + t("markers.videoRef", ref=ref, name=data.get("file") or t("markers.videoName"))
                 else:
                     text += "\n" + t("markers.videoNoUrl")
+            elif part.get("type") == "record" and self.voice is not None:
+                if transcript := await self.voice(lambda limit: onebot_audio(bot, data, limit)):
+                    text += "\n" + transcript
+                elif settings.stt.enabled and settings.stt.transcribe_im_voice:
+                    text += "\n" + t("markers.voice")
             elif part.get("type") == "forward" and index in references:
                 text += "\n" + references[index]
             elif part.get("type") == "reply" and data.get("id"):

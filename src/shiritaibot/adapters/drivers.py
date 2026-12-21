@@ -73,7 +73,7 @@ def builtin_drivers(hub: AdapterHub) -> tuple[AdapterDriver, ...]:
         get_logger(cfg.id).log("adapters.log.feishuStart")
         return Feishu(
             cfg, hub.vault, hub.store, hub.runtime, hub.permissions, hub.enqueue, hub.hooks,
-            settings=hub.config, identity_notice=hub.identity_notice,
+            settings=hub.config, identity_notice=hub.identity_notice, voice=hub.voice,
             active_context=lambda ctx: hub.config.value.feishu_context_valid(ctx),
         )
 

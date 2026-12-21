@@ -3,6 +3,7 @@ const { randomUUID } = require("node:crypto");
 const { join } = require("node:path");
 const { pathToFileURL } = require("node:url");
 const createPetVoice = require("./pet-voice.cjs");
+const createPetSpeech = require("./pet-speech.cjs");
 const windowsFocus = process.platform === "win32" ? require("./pet-focus.cjs") : null;
 
 // Reserve the full bubble from the start. The saved point still anchors the 148 x 150 pet.
@@ -35,6 +36,7 @@ module.exports = function createPet({ assets, tr, open, submit, connection, save
   });
   let clip = "idle";
   let result, resultTimer;
+  const speech = createPetSpeech(connection, (...args) => pet?.webContents.send(...args));
   const unread = new Set();
   const url = pathToFileURL(join(__dirname, "pet.html"));
   url.searchParams.set("css", pathToFileURL(join(assets, "avatar", "avatar.css")).href);
@@ -58,6 +60,7 @@ module.exports = function createPet({ assets, tr, open, submit, connection, save
     voice.close();
     voiceId = undefined;
     voiceWake = useVoice;
+    if (useVoice) speech.stop();
     clearTimeout(focusRetry);
     const view = pet;
     const previous = windowsFocus?.foreground();
@@ -110,6 +113,7 @@ module.exports = function createPet({ assets, tr, open, submit, connection, save
   }
   ipcMain.handle("pet:voice-request", event => {
     if (!valid(event) || !composing || !voiceStatus.ready || voiceId) return;
+    speech.stop();
     voiceId = randomUUID();
     return { id: voiceId, status: voiceStatus };
   });
@@ -139,19 +143,28 @@ module.exports = function createPet({ assets, tr, open, submit, connection, save
   ipcMain.on("pet:remove-image", (event, imageId) => {
     if (valid(event) && imageId === screenshot?.id) setScreenshot();
   });
-  ipcMain.handle("pet:submit", async (event, text, imageId) => {
+  ipcMain.on("pet:tts-ended", (event, id) => {
+    if (valid(event)) speech.played(id);
+  });
+  ipcMain.handle("pet:submit", async (event, text, imageId, fromVoice) => {
     if (!valid(event) || !composing || submitting || imageId !== screenshot?.id ||
         typeof text !== "string" || (!text.trim() && !screenshot) || text.length > 32000) return false;
     // An acknowledgement may be lost after the inbox has already accepted a message.
     if (pending?.text !== text) {
       pending = { text, id: randomUUID(), attachment: screenshot && { png: screenshot.png } };
     }
+    const session = "web:" + pending.id;
     submitting = true;
+    speech.begin(session, fromVoice === true);
     try {
-      if (!await submit(text, pending.id, pending.attachment)) return false;
+      if (!await submit(text, pending.id, pending.attachment)) {
+        speech.cancel(session);
+        return false;
+      }
       pending = undefined;
       return true;
     } catch {
+      speech.cancel(session);
       return false;
     } finally {
       submitting = false;
@@ -242,6 +255,8 @@ module.exports = function createPet({ assets, tr, open, submit, connection, save
 
   function finish({ taskFinished: state, session, id, text }, viewed) {
     if (!pet) return;
+    if (state === "failed" || !["completed", "waiting_input"].includes(state))
+      speech.cancel(session);
     if (!["completed", "failed", "waiting_input"].includes(state)) {
       if (id === result?.id) output({ session, id, text: "" });
       return;
@@ -294,6 +309,7 @@ module.exports = function createPet({ assets, tr, open, submit, connection, save
       screenshot = undefined;
       pending = undefined;
       unread.clear();
+      speech.stop();
       resetActivity();
       pet?.destroy();
       return;
@@ -307,7 +323,7 @@ module.exports = function createPet({ assets, tr, open, submit, connection, save
       maximizable: false, fullscreenable: false, hasShadow: false, acceptFirstMouse: true,
       webPreferences: {
         preload: join(__dirname, "pet-preload.cjs"),
-        contextIsolation: true, nodeIntegration: false, sandbox: true,
+        contextIsolation: true, nodeIntegration: false, sandbox: true, autoplayPolicy: "no-user-gesture-required",
       },
     });
     pet = view;
@@ -336,6 +352,7 @@ module.exports = function createPet({ assets, tr, open, submit, connection, save
 
   return {
     configure, compose, animate, output, finish, read, resetActivity,
+    speechStatus: speech.status, speak: speech.update,
     openVoice() {
       if (voiceStatus.ready) compose(undefined, true);
     },

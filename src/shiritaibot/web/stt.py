@@ -172,7 +172,9 @@ def register_stt_routes(api: FastAPI, runtime, protected):
                     await ws.send_json(
                         {"type": "final", "text": result.text, "segment_id": "batch"}
                     )
-                await ws.send_json({"type": "done", **result_payload(result)})
+                payload = result_payload(result)
+                payload["text"] = await runtime.stt.polish(result.text, cfg)
+                await ws.send_json({"type": "done", **payload})
 
             with use_locale(locale):
                 tasks = [asyncio.create_task(read_audio()), asyncio.create_task(recognize())]

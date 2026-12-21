@@ -2,9 +2,11 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 
 from shiritaibot.config import SttConfig, SttProviderConfig
-from shiritaibot.core import PublicError, uid
+from shiritaibot.core import PublicError, canonical, uid
+from shiritaibot.i18n import t
 from shiritaibot.stt import drivers
 from shiritaibot.stt.audio import BYTES_PER_SECOND, FRAME_BYTES, Audio
 from shiritaibot.stt.base import TranscriptResult
@@ -52,8 +54,9 @@ class Recording:
 
 
 class SttManager:
-    def __init__(self, config, vault, store):
+    def __init__(self, config, vault, store, llm=None):
         self.config, self.vault, self.store = config, vault, store
+        self.llm = llm
         self.active = 0
         self.failures: dict[tuple[str, str, str], tuple[int, float]] = {}
 
@@ -162,6 +165,44 @@ class SttManager:
             )
         raise PublicError("stt.allFailed")
 
+    async def polish(self, text: str, config: SttConfig) -> str:
+        if not config.post_polish or not self.llm or not text.strip():
+            return text
+        settings = self.config.value
+        if not settings.routes.get("light"):
+            return text
+        try:
+            async with asyncio.timeout(12):
+                reply = await self.llm.complete(
+                    "light",
+                    t("stt.polishPrompt"),
+                    [{"role": "user", "content": canonical({"transcript": text[:32000]})}],
+                    [],
+                    settings=settings,
+                    tool_free=True,
+                )
+            polished = reply.text.strip()
+            if not reply.calls and 0 < len(polished) <= min(32000, max(64, len(text) * 2)):
+                return polished
+        except (PublicError, TimeoutError):
+            pass
+        return text
+
+    async def channel_audio(self, download: Callable[[int], Awaitable[bytes]]) -> str:
+        config = self.config.value.stt
+        if not config.transcribe_im_voice or not self.candidates(config, batch=True):
+            return ""
+        from httpx import HTTPError
+
+        try:
+            async with asyncio.timeout(25):
+                data = await download(config.max_audio_mb * 1024**2)
+            audio = await asyncio.to_thread(Audio.upload, data)
+            result = await self.transcribe(audio)
+            return t("stt.channelTranscript", text=result.text) if result.text else ""
+        except (PublicError, TimeoutError, OSError, HTTPError, ValueError):
+            return ""
+
     async def transcribe(self, audio: Audio, language: str = "") -> TranscriptResult:
         config = self.config.value.stt
         if (
@@ -172,7 +213,8 @@ class SttManager:
         if not (providers := self.candidates(config, batch=True)):
             raise PublicError("stt.unavailable")
         async with self.slot():
-            return await self.batch(audio, providers, language or config.language)
+            result = await self.batch(audio, providers, language or config.language)
+        return replace(result, text=await self.polish(result.text, config))
 
     async def native(self, session, provider, recording, emit):
         final: dict[str, str] = {}

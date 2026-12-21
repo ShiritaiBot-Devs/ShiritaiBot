@@ -820,10 +820,11 @@ export interface WatchConfig {
   allow_private_http: boolean;
 }
 
-import type { SttConfig } from "./voice";
+import type { SttConfig, TtsConfig } from "./voice";
 
 export interface Settings {
   stt: SttConfig;
+  tts: TtsConfig;
   role_grants?: Partial<Record<GrantRole, Record<string, boolean>>>;
   limits: RuntimeLimits;
   watch: WatchConfig;

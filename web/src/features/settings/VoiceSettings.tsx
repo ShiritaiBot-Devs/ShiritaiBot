@@ -15,6 +15,7 @@ import {
   useInstanceDraft,
 } from "../../ui/SettingsCollection";
 import { SettingRow, Switch } from "../../ui/workspace";
+import { SpeechSettings } from "./SpeechSettings";
 import { VoiceButton, VoiceCaption } from "../chat/VoiceCaption";
 import {
   InstanceFields,
@@ -162,7 +163,15 @@ const providerFields: FieldSpec[] = [
 ];
 
 const interactionFields: FieldSpec[] = [
-  ...(["enabled", "auto_send", "pet_default_voice"] as const).map((key) => ({
+  ...(
+    [
+      "enabled",
+      "auto_send",
+      "pet_default_voice",
+      "post_polish",
+      "transcribe_im_voice",
+    ] as const
+  ).map((key) => ({
     key,
     kind: "boolean" as const,
     label: "settings:voice." + key,
@@ -212,9 +221,16 @@ function isBatch(provider: SttProvider) {
   );
 }
 
-export function VoiceSettings({ config, setConfig, client }: ConfigPageProps) {
+export function VoiceSettings(props: ConfigPageProps) {
+  const { config, setConfig, client } = props;
   const { t } = useTranslation("settings");
-  const [tab, setTab] = useState<"providers" | "routes">("providers");
+  const [tab, setTab] = useState<"providers" | "routes" | "tts">(() => {
+    const field =
+      new URLSearchParams(location.hash.split("?")[1]).get("field") ?? "";
+    if (field.startsWith("settings:voice.tts")) return "tts";
+    if (interactionFields.some(({ label }) => label === field)) return "routes";
+    return "providers";
+  });
   const voiceConfig = config.stt;
   const update = (stt: SttConfig) => setConfig({ ...config, stt });
   const [result, setResult] = useState("");
@@ -285,6 +301,7 @@ export function VoiceSettings({ config, setConfig, client }: ConfigPageProps) {
         options={[
           { value: "providers", label: t("voice.providers") },
           { value: "routes", label: t("voice.routes") },
+          { value: "tts", label: t("voice.ttsTitle") },
         ]}
         onChange={(value) => {
           trial.cancel();
@@ -292,7 +309,9 @@ export function VoiceSettings({ config, setConfig, client }: ConfigPageProps) {
           setTab(value);
         }}
       />
-      {tab === "providers" ? (
+      {tab === "tts" ? (
+        <SpeechSettings {...props} />
+      ) : tab === "providers" ? (
         <>
           <SettingsCollection
             title={t("voice.providers")}
