@@ -1381,8 +1381,8 @@ class Settings(Model):
             return any(text.startswith(word) for word in self.wake_keywords)
         return any(word in text for word in self.wake_keywords)
 
-    def strip_wake_prefix(self, text: str) -> str:
-        for word in sorted(self.wake_keywords, key=len, reverse=True):
+    def strip_wake_prefix(self, text: str, *, keywords: list[str] | None = None) -> str:
+        for word in sorted(self.wake_keywords if keywords is None else keywords, key=len, reverse=True):
             if text.startswith(word):
                 return text[len(word) :].lstrip(" ，,：:！!、\t\n")  # i18n: ok (separators in either language)
         return text

@@ -139,8 +139,8 @@ async def receive_message(
     locale, _ = await hub.runtime.session_locale(ctx.session)
     with use_locale(locale):
         summary = incoming.text.strip()
-        keyword = next((k for k in cfg.wake_keywords if k and summary.startswith(k)), "")
-        text = summary.removeprefix(keyword).lstrip()
+        text = settings.strip_wake_prefix(summary, keywords=cfg.wake_keywords)
+        keyword = text != summary
         # A configured wake word can itself be "/" or a menu number.
         for candidate in (summary, text) if keyword else (text,):
             if (answer := await link_reply(hub.dm, ctx, candidate)) is not None:
@@ -149,7 +149,9 @@ async def receive_message(
             if not group and hub.permissions is not None:
                 if await hub.permissions.menu.reply(ctx.channel, candidate, approver=ctx):
                     return
-        wake = incoming.mentioned or bool(keyword) or (not group and not settings.private_require_keyword)
+        if summary.startswith("/") and not text.startswith("/"):
+            text = summary
+        wake = incoming.mentioned or keyword or (not group and not settings.private_require_keyword)
         if group and summary and settings.group_context_enabled(ctx.session):
             group_seq = await hub.store.record_group(
                 ctx.session, dedup, actor, incoming.sender_name or actor, summary, wake,
@@ -157,7 +159,8 @@ async def receive_message(
             )
             if group_seq:
                 ctx = replace(ctx, group_input_seqs=(group_seq,))
-        command = slash_command(text) and (not group or not settings.group_command_require_wake)
+        direct_slash = not wake and text.startswith("/") and (not group or not settings.group_command_require_wake)
+        command = direct_slash and slash_command(text)
         event = MessageEvent(
             ctx.session, text, actor, sender_name=incoming.sender_name, platform=adapter.name,
             adapter=cfg.id, group_id=group or "", message_id=incoming.message_id,
@@ -169,8 +172,13 @@ async def receive_message(
         if hub.hooks:
             if observer := getattr(hub.hooks, 'watch_message', None):
                 await observer(event)
-            dispatch = hub.hooks.dispatch_command if command and not wake else hub.hooks.dispatch
+            # Plugins can own aliases outside the host command grammar. On a miss,
+            # keep the original passive event for ordinary message listeners.
+            if direct_slash and not command:
+                if await hub.hooks.dispatch_command(replace(event, is_wake=True)):
+                    return
+            dispatch = hub.hooks.dispatch_command if command else hub.hooks.dispatch
             if await dispatch(event):
                 return
-        if text and (wake or (command and builtin_slash(text))):
+        if text and (wake or (direct_slash and builtin_slash(text))):
             await hub.runtime.submit(ctx, text)
