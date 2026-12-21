@@ -127,7 +127,7 @@ class Vault:
             await self.set(name, value)
             return "secret:" + name
 
-        for provider in result.providers:
+        for provider in (*result.providers, *result.stt.providers):
             provider.api_key = await protect(provider.api_key)
         for adapter in result.adapters:
             adapter.token = await protect(adapter.token)

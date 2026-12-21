@@ -14,6 +14,7 @@ files:
   - pet-focus.cjs
   - pet-preload.cjs
   - pet-submit.cjs
+  - pet-voice.cjs
   - shortcuts.cjs
   - capture.cjs
   - capture.html
@@ -41,6 +42,8 @@ nsis:
 mac:
   icon: build/icons/mac.png
   category: public.app-category.productivity
+  extendInfo:
+    NSMicrophoneUsageDescription: ShiritaiBot uses the microphone for voice input.
   identity: '-'
   artifactName: ShiritaiBot-${version}-mac-${arch}.${ext}
   target:

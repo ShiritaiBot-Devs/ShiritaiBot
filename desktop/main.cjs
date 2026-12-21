@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, screen, shell, Tray } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, screen, shell, systemPreferences, Tray } = require("electron");
 const { execFile, spawn } = require("node:child_process");
 const { constants, existsSync, mkdirSync } = require("node:fs");
 const { access, mkdir, readFile, readdir } = require("node:fs/promises");
@@ -263,7 +263,34 @@ function createWindow() {
     external(url);
     return { action: "deny" };
   });
-  window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+
+  const session = window.webContents.session;
+  function allowMicrophone(contents, details) {
+    if (!details.isMainFrame || !contents || contents.isDestroyed()) return false;
+    const url = contents.getURL();
+    if (pet?.allowsMicrophone(contents, details.requestingUrl)) return true;
+    try {
+      return contents === window.webContents && Boolean(origin) &&
+        new URL(url).origin === origin && new URL(details.requestingUrl).origin === origin;
+    } catch {
+      return false;
+    }
+  }
+  session.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    permission === "media" && details.mediaType === "audio" && allowMicrophone(contents, details));
+  session.setPermissionRequestHandler((contents, permission, callback, details) => {
+    if (permission !== "media" || details.mediaTypes?.length !== 1 ||
+        details.mediaTypes[0] !== "audio" || !allowMicrophone(contents, details)) {
+      callback(false);
+      return;
+    }
+    if (process.platform === "darwin") {
+      systemPreferences.askForMediaAccess("microphone").then(
+        granted => callback(granted && allowMicrophone(contents, details)),
+        () => callback(false),
+      );
+    } else callback(true);
+  });
   const sendState = () => window.webContents.send("desktop:maximized", window.isMaximized());
   window.on("maximize", sendState);
   window.on("unmaximize", sendState);
@@ -434,6 +461,7 @@ async function runBackend() {
       if (quitting) return;
       if (!python) throw new Error("Python did not report a runtime environment.");
       if (!openingWindow) showStartupStage("starting");
+      pet.voiceStatus({ ready: false });
       const code = await runPython(python, ["serve", home, String(port)], home, (message) => {
         if (message.doubleAlt) {
           shortcuts.doubleAlt();
@@ -442,6 +470,10 @@ async function runBackend() {
         if (typeof message.doubleAltAvailable === "boolean") {
           shortcuts.setAvailable(message.doubleAltAvailable);
           if (!quitting) window.webContents.send("desktop:shortcut-status");
+          return;
+        }
+        if (message.sttStatus) {
+          pet.voiceStatus(message.sttStatus);
           return;
         }
         if (message.petClip) {
@@ -468,6 +500,7 @@ async function runBackend() {
         }
         openingWindow ??= openApp(port).catch(showError);
       }, { index });
+      pet.voiceStatus({ ready: false });
       if (code !== 75 && !quitting) throw new Error("The local server stopped unexpectedly.");
     } catch (error) {
       if (!devWeb || quitting) throw error;
@@ -602,6 +635,7 @@ if (!app.requestSingleInstanceLock()) {
     pet = createPet({
       assets: startupAssets,
       tr,
+      connection: () => ({ home: activeDirectory, port: server && !quitting ? port : 0 }),
       submit: (...args) => server && !quitting && submitPetChat({ activeDirectory, port }, ...args),
       open: (action, session) => {
         if (quitting) return;

@@ -820,7 +820,10 @@ export interface WatchConfig {
   allow_private_http: boolean;
 }
 
+import type { SttConfig } from "./voice";
+
 export interface Settings {
+  stt: SttConfig;
   role_grants?: Partial<Record<GrantRole, Record<string, boolean>>>;
   limits: RuntimeLimits;
   watch: WatchConfig;
@@ -932,6 +935,12 @@ export interface ExchangeRate {
 }
 
 export interface Statistics {
+  speech?: {
+    calls: number;
+    failures: number;
+    seconds: number;
+    costs: Record<string, number>;
+  };
   hours: number;
   bucket_hours: 1 | 24;
   timezone: string;

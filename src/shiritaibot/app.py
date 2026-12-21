@@ -39,6 +39,7 @@ from shiritaibot.proactive import PREPARE_SESSION, ProactiveEngine
 from shiritaibot.routine import RoutineManager
 from shiritaibot.skill import SkillManager
 from shiritaibot.store import Store
+from shiritaibot.stt import SttManager
 from shiritaibot.subagent import SubagentManager
 from shiritaibot.subagent.native import NativeRunner
 from shiritaibot.tools import ToolRegistry
@@ -97,6 +98,8 @@ class Application:
         self.registry = ToolRegistry(self.permissions, self.store)
         await self.refresh_secret_list()
         self.llm = ProviderManager(self.config, self.vault, self.store)
+        self.stt = SttManager(self.config, self.vault, self.store)
+        self.bus.emit({"kind": "stt_status", **self.stt.status()})
         self.permissions.llm = self.llm
         self.memory = MemoryManager(self.store, self.config, self.llm)
         self.permissions.memory_for = self.memory_for
@@ -574,6 +577,8 @@ class Application:
         await self.open_memory_profiles(settings)
         await self.open_knowledge_libraries(settings)
         await self.config.save(settings, expected_version=expected_version)
+        if settings.stt != previous.stt:
+            self.bus.emit({"kind": "stt_status", **self.stt.status()})
         if previous.limits.routine_retention_days != settings.limits.routine_retention_days:
             self.routine.pruned = 0
         if previous.limits != settings.limits:

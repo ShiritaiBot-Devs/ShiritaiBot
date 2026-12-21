@@ -82,5 +82,20 @@
   "removeQueued": "Remove queued message: {text}",
   "queued": "Queued messages",
   "review": "Review",
-  "custom": "Custom"
+  "custom": "Custom",
+  "voice": {
+    "start": "Start voice input",
+    "finish": "Finish recording",
+    "cancel": "Cancel voice input",
+    "requesting": "Opening microphone…",
+    "connecting": "Connecting…",
+    "streaming": "Listening",
+    "batch": "Recording",
+    "transcribing": "Transcribing…",
+    "error": "Voice input failed.",
+    "permission": "Microphone permission was denied.",
+    "device": "The microphone is unavailable.",
+    "network": "The speech recognition connection was interrupted.",
+    "empty": "No speech was recognized."
+  }
 }

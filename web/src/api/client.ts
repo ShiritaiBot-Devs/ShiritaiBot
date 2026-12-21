@@ -174,6 +174,9 @@ export interface WatchRecord {
 }
 
 export interface ApiClient {
+  sttStatus(): Promise<VoiceStatus>;
+  sttSocket(): WebSocket;
+  testStt(provider: SttProvider): Promise<VoiceResult>;
   watches(): Promise<WatchRecord[]>;
   watchCredentials(): Promise<WatchCredentials>;
   setSecret(name: string, value: string): Promise<void>;
@@ -398,6 +401,8 @@ function localeHeader(): Record<string, string> {
   return { "X-ShiritaiBot-Locale": currentLocale() };
 }
 
+import type { SttProvider, VoiceResult, VoiceStatus } from "./voice";
+
 export function createClient(getToken: () => string): ApiClient {
   async function requestSnapshot<T>(
     path: string,
@@ -482,6 +487,18 @@ export function createClient(getToken: () => string): ApiClient {
   }
 
   return {
+    sttStatus: () => request<VoiceStatus>("/stt/status"),
+    testStt: (provider) => request<VoiceResult>("/stt/test", "POST", provider),
+    sttSocket: () => {
+      const scheme = location.protocol === "https:" ? "wss" : "ws";
+      const socket = new WebSocket(
+        `${scheme}://${location.host}/api/stt/stream`,
+      );
+      socket.addEventListener("open", () => socket.send(getToken()), {
+        once: true,
+      });
+      return socket;
+    },
     watches: () => request<WatchRecord[]>("/watch"),
     watchCredentials: () => request<WatchCredentials>("/watch/credentials"),
     setSecret: (name, value) =>

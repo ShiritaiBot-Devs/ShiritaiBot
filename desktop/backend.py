@@ -160,7 +160,9 @@ async def forward_notifications(events, pet_enabled):
     while True:
         event = await events.get()
         kind = event["kind"]
-        if kind == "web_task_finished":
+        if kind == "stt_status":
+            report(sttStatus={key: value for key, value in event.items() if key != "kind"})
+        elif kind == "web_task_finished":
             session, turn = event["session"], event["id"]
             previews.pop((session, turn), None)
             text = pet_text(event.get("text", "")) if pet_enabled.is_set() else ""

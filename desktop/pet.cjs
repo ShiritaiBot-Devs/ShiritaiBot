@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, Menu, screen } = require("electron");
 const { randomUUID } = require("node:crypto");
 const { join } = require("node:path");
 const { pathToFileURL } = require("node:url");
+const createPetVoice = require("./pet-voice.cjs");
 const windowsFocus = process.platform === "win32" ? require("./pet-focus.cjs") : null;
 
 // Reserve the full bubble from the start. The saved point still anchors the 148 x 150 pet.
@@ -21,10 +22,17 @@ function position(point) {
   };
 }
 
-module.exports = function createPet({ assets, tr, open, submit, savePosition, updateTray }) {
+module.exports = function createPet({ assets, tr, open, submit, connection, savePosition, updateTray }) {
   let pet, timeout, focusRetry;
   let anchor, offset, expanded = false, composing = false;
   let screenshot, pending, submitting = false;
+  let voiceStatus = { ready: false };
+  let voiceWake = false;
+  let voiceId;
+  const voice = createPetVoice(connection, (id, event) => {
+    pet?.webContents.send("pet:voice-event", id, event);
+    if (["done", "error"].includes(event.type) && voiceId === id) voiceId = undefined;
+  });
   let clip = "idle";
   let result, resultTimer;
   const unread = new Set();
@@ -41,8 +49,15 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
     screenshot = png && { id: randomUUID(), png };
     pending = undefined;
   }
-  function compose(png) {
+  function compose(png, useVoice = voiceStatus.ready && voiceStatus.pet_default_voice) {
     if (!pet) return;
+    if (useVoice && voiceId && !png) {
+      pet.webContents.send("pet:voice-stop", voiceId);
+      return;
+    }
+    voice.close();
+    voiceId = undefined;
+    voiceWake = useVoice;
     clearTimeout(focusRetry);
     const view = pet;
     const previous = windowsFocus?.foreground();
@@ -53,11 +68,19 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
     // Finish any native focus transitions before opening the bubble. A transient
     // blur while switching input queues would otherwise immediately dismiss it.
     if (hidden) view.showInactive();
+    if (useVoice) {
+      if (!view.webContents.isLoadingMainFrame()) {
+        voiceId = randomUUID();
+        view.webContents.send("pet:compose", screenshot?.id, screenshot?.png, false, voiceStatus, voiceId);
+      }
+      if (hidden) updateTray();
+      return;
+    }
     if (process.platform === "darwin") app.focus({ steal: true });
     function openInput() {
       if (view !== pet || !composing || !view.isVisible()) return;
       const ready = !windowsFocus || windowsFocus.activatePet(view, previous);
-      view.webContents.send("pet:compose", screenshot?.id, screenshot?.png, ready);
+      view.webContents.send("pet:compose", screenshot?.id, screenshot?.png, ready, voiceStatus);
       if (ready) {
         if (!windowsFocus) view.focus();
         view.webContents.focus();
@@ -71,6 +94,8 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
     if (!composing) return;
     clearTimeout(focusRetry);
     composing = false;
+    voice.close();
+    voiceId = undefined;
     setScreenshot();
     pet.webContents.send("pet:cancel");
     render();
@@ -81,6 +106,29 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
     cancel();
     open("chat", session);
   }
+  ipcMain.handle("pet:voice-request", event => {
+    if (!valid(event) || !composing || !voiceStatus.ready || voiceId) return;
+    voiceId = randomUUID();
+    return { id: voiceId, status: voiceStatus };
+  });
+  ipcMain.on("pet:voice-start", (event, id) => {
+    if (valid(event) && composing && voiceStatus.ready && voiceId === id && !voice.active()) {
+      const limit = Math.min(voiceStatus.max_duration_seconds * 32000, voiceStatus.max_audio_mb * 1024 ** 2);
+      void voice.start(id, tr("zh-CN", "en"), limit);
+    }
+  });
+  ipcMain.on("pet:voice-chunk", (event, id, frame) => {
+    if (valid(event) && voiceId === id) voice.chunk(id, frame);
+  });
+  ipcMain.on("pet:voice-stop", (event, id) => {
+    if (valid(event) && voiceId === id) voice.stop(id);
+  });
+  ipcMain.on("pet:voice-cancel", (event, id) => {
+    if (valid(event) && voiceId === id) {
+      voice.close();
+      voiceId = undefined;
+    }
+  });
   ipcMain.on("pet:chat", event => { if (valid(event)) activate(); });
   // A new capture can arrive while the previous bubble's IPC is still in transit.
   ipcMain.on("pet:cancel", (event, imageId) => {
@@ -113,7 +161,8 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
   ipcMain.on("pet:menu", event => {
     if (!valid(event)) return;
     Menu.buildFromTemplate([
-      { label: tr("新对话", "New chat"), click: () => compose() },
+      ...(voiceStatus.ready ? [{ label: tr("语音提问", "Voice ask"), click: () => compose(undefined, true) }] : []),
+      { label: tr("文字提问", "Type message"), click: () => compose(undefined, false) },
       { label: tr("打开工作台", "Open workspace"), click: () => open() },
       { label: tr("查看待审批", "Review approvals"), click: () => open("approvals") },
       { type: "separator" },
@@ -238,6 +287,8 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
     if (!petEnabled) {
       clearTimeout(focusRetry);
       composing = false;
+      voice.close();
+      voiceId = undefined;
       screenshot = undefined;
       pending = undefined;
       unread.clear();
@@ -274,7 +325,7 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
       if (view !== pet) return;
       view.webContents.send("pet:layout", petWidth / 2 + offset, top);
       render();
-      if (composing) compose();
+      if (composing) compose(undefined, voiceWake && voiceStatus.ready);
       else view.showInactive();
       updateTray();
     });
@@ -283,6 +334,20 @@ module.exports = function createPet({ assets, tr, open, submit, savePosition, up
 
   return {
     configure, compose, animate, output, finish, read, resetActivity,
+    voiceStatus(status) {
+      voiceStatus = status;
+      pet?.webContents.send("pet:voice-status", status);
+    },
+    allowsMicrophone(contents, requestingUrl) {
+      if (!voiceId || !voiceStatus.ready || !pet || contents !== pet.webContents || contents.getURL() !== url.href)
+        return false;
+      try {
+        const request = new URL(requestingUrl);
+        return request.protocol === "file:" && request.host === url.host && request.pathname === url.pathname;
+      } catch {
+        return false;
+      }
+    },
     visible: () => pet?.isVisible(),
     toggle() {
       cancel();

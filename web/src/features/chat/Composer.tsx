@@ -19,6 +19,8 @@ import { useFullAccessConfirmation } from "../../components/FullAccessConfirmati
 import { ChatAttachments } from "./ChatAttachments";
 import { ComposerMenu, ComposerOptions } from "./ComposerMenu";
 import { WorkspaceChip } from "./WorkspaceChip";
+import { useVoiceInput } from "../../hooks/useVoiceInput";
+import { VoiceButton, VoiceCaption } from "./VoiceCaption";
 import { useComposer, type ComposerProps } from "./useComposer";
 import "./thread-composer.css";
 
@@ -88,15 +90,65 @@ export function Composer(props: ComposerProps) {
   );
   const fileInput = useRef<HTMLInputElement>(null);
   const commandsId = useId();
+  const voiceStatus = useQuery({
+    queryKey: ["stt-status"],
+    queryFn: () => props.client.sttStatus(),
+    refetchInterval: 5000,
+  }).data;
+  const startedEmpty = useRef(false);
+  const voice = useVoiceInput(
+    props.client,
+    voiceStatus,
+    (text) => {
+      const combined = [state.text.trimEnd(), text]
+        .filter(Boolean)
+        .join(" ")
+        .slice(0, 32000);
+      if (
+        voiceStatus?.auto_send &&
+        startedEmpty.current &&
+        !state.text.trim() &&
+        !state.uploading &&
+        !props.submitting
+      )
+        state.send(combined);
+      else state.edit(combined);
+      state.inputRef.current?.focus();
+    },
+    props.session,
+  );
+  const startVoice = {
+    ...voice,
+    start: () => {
+      startedEmpty.current = !state.text.trim();
+      return voice.start();
+    },
+  };
+  function cancelVoice() {
+    voice.cancel();
+    state.inputRef.current?.focus();
+  }
   const ready = Boolean(state.text.trim() || state.attachments.length);
-  const stopping = props.running && !ready;
+  const stopping = props.running && !ready && !voice.active;
   return (
     <form
       className="thread-composer"
       inert={props.submitting || state.queue.sending}
+      onKeyDownCapture={(event) => {
+        if (
+          voice.active &&
+          event.key === "Escape" &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          cancelVoice();
+        }
+      }}
       onSubmit={(event) => {
         event.preventDefault();
-        state.send();
+        if (voice.active) void voice.stop();
+        else state.send();
       }}
     >
       <ChatAttachments
@@ -158,6 +210,7 @@ export function Composer(props: ComposerProps) {
           ))}
         </div>
       )}
+      <VoiceCaption voice={voice} onCancel={cancelVoice} />
       <textarea
         ref={state.inputRef}
         rows={1}
@@ -170,7 +223,16 @@ export function Composer(props: ComposerProps) {
         }
         placeholder={t("placeholder")}
         onChange={(event) => state.edit(event.target.value)}
-        onKeyDown={state.onKeyDown}
+        onKeyDown={(event) => {
+          if (voice.active && !event.nativeEvent.isComposing) {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              if (voice.canStop) void voice.stop();
+              return;
+            }
+          }
+          state.onKeyDown(event);
+        }}
       />
       <div className="thread-composer-bar">
         <div className="thread-composer-tools">
@@ -191,6 +253,9 @@ export function Composer(props: ComposerProps) {
           >
             <Paperclip size={16} />
           </IconButton>
+          {(voiceStatus?.ready || voice.active) && (
+            <VoiceButton voice={startVoice} />
+          )}
           <WorkspaceChip
             client={props.client}
             act={props.act}
@@ -258,7 +323,7 @@ export function Composer(props: ComposerProps) {
           <button
             className="thread-send"
             type={stopping ? "button" : "submit"}
-            disabled={!stopping && (state.uploading || !ready)}
+            disabled={!stopping && (state.uploading || !ready || voice.active)}
             aria-label={t(stopping ? "stop" : "send")}
             onClick={stopping ? state.stop : undefined}
           >

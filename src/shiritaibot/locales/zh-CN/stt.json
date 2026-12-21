@@ -1,0 +1,10 @@
+{
+  "duplicateProvider": "语音识别供应商的 ID 必须唯一。",
+  "invalidAudio": "音频格式或录音数据无效。",
+  "audioLimit": "录音超过大小或时长限制。",
+  "busy": "所有语音识别通道都在使用中，请稍后重试。",
+  "missingKey": "无法读取语音识别 API 密钥。",
+  "noCompatibleAudio": "当前配置的供应商均不支持该音频格式或时长。",
+  "allFailed": "语音识别供应商调用失败，请检查配置后重试。",
+  "unavailable": "请在语音设置中开启语音识别并配置可用的路由。"
+}

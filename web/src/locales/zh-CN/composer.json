@@ -82,5 +82,20 @@
   "removeQueued": "移除排队消息：{text}",
   "queued": "排队消息",
   "review": "审查",
-  "custom": "自定义"
+  "custom": "自定义",
+  "voice": {
+    "start": "开始语音输入",
+    "finish": "完成录音",
+    "cancel": "取消语音输入",
+    "requesting": "正在打开麦克风…",
+    "connecting": "正在连接…",
+    "streaming": "正在聆听",
+    "batch": "正在录音",
+    "transcribing": "正在转写…",
+    "error": "语音输入失败。",
+    "permission": "麦克风权限被拒绝。",
+    "device": "麦克风不可用。",
+    "network": "语音识别连接已中断。",
+    "empty": "没有识别到语音。"
+  }
 }

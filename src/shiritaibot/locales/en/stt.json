@@ -1,0 +1,10 @@
+{
+  "duplicateProvider": "Speech recognition provider IDs must be unique.",
+  "invalidAudio": "The audio format or recording data is invalid.",
+  "audioLimit": "The recording exceeds the audio size or duration limit.",
+  "busy": "All speech recognition slots are busy. Try again shortly.",
+  "missingKey": "The speech recognition API key could not be resolved.",
+  "noCompatibleAudio": "No configured provider accepts this audio format or duration.",
+  "allFailed": "The speech recognition providers did not respond successfully.",
+  "unavailable": "Enable speech recognition and configure a compatible route in Voice settings."
+}

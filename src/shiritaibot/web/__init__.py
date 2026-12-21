@@ -91,6 +91,7 @@ from shiritaibot.web.exchange_rates import ExchangeRates
 from shiritaibot.web.feishu_qr import FeishuQrApply, FeishuQrRegistration, FeishuQrStart
 from shiritaibot.web.inbox import WebInbox
 from shiritaibot.web.proactive import add_trace_summaries, event_trace, notification_ids
+from shiritaibot.web.stt import register_stt_routes
 
 
 class UserTierInput(Model):
@@ -311,6 +312,7 @@ def create_app(
 
     protected = [Depends(auth)]
     register_watch_routes(api, runtime, protected)
+    register_stt_routes(api, runtime, protected)
 
     async def source_deployment():
         if desktop:

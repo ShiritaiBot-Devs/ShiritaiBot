@@ -205,12 +205,23 @@ async def statistics(
         args,
     )
     per_model: dict[str, dict] = {}
+    speech_calls = speech_failures = 0
+    speech_seconds = 0.0
+    speech_costs: dict[str, float] = {}
     eligible_cached_tokens = 0
     eligible_input_tokens = 0
     for row in rows:
         bucket = buckets[int((row["created"] + offset) // seconds) - first]
         data = json.loads(row["data"])
         if row["kind"] == "usage":
+            if data.get("kind") == "stt":
+                speech_calls += 1
+                speech_failures += data["status"] == "failed"
+                if data["status"] == "ok":
+                    speech_seconds += data["duration_seconds"]
+                    currency = data["currency"]
+                    speech_costs[currency] = speech_costs.get(currency, 0) + data["cost"]
+                continue
             bucket["llm_calls"] += 1
             name = str(data.get("model") or "")
             entry = per_model.setdefault(
@@ -280,4 +291,5 @@ async def statistics(
         },
         "models": sorted(per_model.values(), key=lambda row: (-row["total_tokens"], row["model"])),
         "costs": costs,
+        "speech": {"calls": speech_calls, "failures": speech_failures, "seconds": speech_seconds, "costs": speech_costs},
     }

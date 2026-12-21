@@ -65,5 +65,12 @@
   },
   "usage": {
     "title": "Model usage"
+  },
+  "speech": {
+    "title": "Speech recognition usage",
+    "calls": "Attempts",
+    "failures": "Failures",
+    "seconds": "Audio (seconds)",
+    "cost": "Estimated cost"
   }
 }
