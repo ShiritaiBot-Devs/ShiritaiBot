@@ -66,6 +66,7 @@ async def park(db, session: str, profile: str, seq: int) -> None:
 
 def changed(store: Store, session: str) -> None:
     store.bus.emit({"kind": "chat_history", "session": session})
+    store.bus.emit({"kind": "web_chat_title", "session": session})
     store.bus.emit({"kind": "task_plan", "session": session})
     store.bus.emit({"kind": "web_context", "id": session})
 
