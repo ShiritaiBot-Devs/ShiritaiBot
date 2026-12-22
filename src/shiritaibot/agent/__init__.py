@@ -1222,13 +1222,13 @@ class AgentRuntime:
                         await append(user, group_cursor=(group_block.cursor_seq, group_block.epoch_seq))
                     else:
                         await append(user)
-                        if (
-                            ctx.web_message_ids and ctx.session.startswith("web:") and ctx.session != "web:owner"
-                            and cfg.routes.get("light") and isinstance(user.get("_seq"), int)
-                        ):
-                            task = asyncio.create_task(self.generate_web_title(ctx.session, user["_seq"], text, cfg))
-                            self.title_tasks.add(task)
-                            task.add_done_callback(self.title_tasks.discard)
+                    if (
+                        ctx.web_message_ids and ctx.session.startswith("web:") and ctx.session != "web:owner"
+                        and cfg.routes.get("light") and isinstance(user.get("_seq"), int)
+                    ):
+                        task = asyncio.create_task(self.generate_web_title(ctx.session, user["_seq"], text, cfg))
+                        self.title_tasks.add(task)
+                        task.add_done_callback(self.title_tasks.discard)
                 if prepare_error is not None:
                     raise prepare_error
                 if dialogue and recall is not None and not ctx.interject:

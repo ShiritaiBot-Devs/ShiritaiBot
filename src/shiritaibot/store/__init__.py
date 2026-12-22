@@ -31,6 +31,13 @@ FINISH_WEB_RECEIPTS = (
 )
 ACTIVE_WEB_RECEIPT = "AND json_extract(data,'$.status') IN ('waiting','dispatching','executing','queued','steering') "
 
+# Keep title generation and the sidebar excerpt on the same visible message.
+WEB_OPENING = """
+    json_extract(data,'$.role')='user'
+    AND (coalesce(json_extract(data,'$._command'),0)=0
+         OR NOT is_settings_command(json_extract(data,'$.content')))
+"""
+
 
 def is_settings_command(text: str | None) -> bool:
     if not text:
@@ -701,21 +708,22 @@ class Store:
         self.bus.emit({"kind": "web_workspace", "id": session})
 
     async def web_chats(self) -> list[dict]:
-        rows = await self.query("""
+        rows = await self.query(f"""
             WITH ids(id) AS (
                 SELECT 'web:owner' UNION SELECT id FROM web_chat
                 UNION SELECT id FROM records WHERE kind='session' AND id GLOB 'web:*'
                 UNION SELECT DISTINCT session FROM messages WHERE session GLOB 'web:*'
             )
-            SELECT i.id, c.title, coalesce(c.pinned,0) AS pinned,
+            SELECT i.id, coalesce(c.title, a.title) AS title, coalesce(c.pinned,0) AS pinned,
                 json_extract(w.data,'$.path') AS workspace,
-                (SELECT substr(coalesce(json_extract(data,'$._original_content'),
-                                        json_extract(data,'$.content')),1,320)
-                 FROM active_messages WHERE session=i.id AND json_extract(data,'$.role')='user'
-                 AND (COALESCE(json_extract(data,'$._command'),0)=0
-                      OR NOT is_settings_command(json_extract(data,'$.content')))
-                 ORDER BY seq LIMIT 1) AS opening
+                substr(coalesce(json_extract(m.data,'$._original_content'),
+                                json_extract(m.data,'$.content')),1,320) AS opening
             FROM ids i LEFT JOIN web_chat c ON c.id=i.id
+            LEFT JOIN messages m ON m.seq=(
+                SELECT seq FROM active_messages WHERE session=i.id AND {WEB_OPENING}
+                ORDER BY seq LIMIT 1
+            )
+            LEFT JOIN web_auto_title a ON a.seq=m.seq
             LEFT JOIN records w ON w.kind='web_workspace' AND w.id=i.id
             WHERE coalesce(c.deleted,0)=0 OR EXISTS (SELECT 1 FROM messages WHERE session=i.id)
             ORDER BY i.id
@@ -737,20 +745,21 @@ class Store:
         return rows
 
     async def needs_web_title(self, session: str, seq: int) -> bool:
-        return bool(await self.query("""
+        return bool(await self.query(f"""
             SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM web_chat WHERE id=? AND title IS NOT NULL)
-            AND ? = (SELECT seq FROM active_messages WHERE session=?
-                     AND json_extract(data,'$.role')='user'
-                     AND coalesce(json_extract(data,'$._command'),0)=0 ORDER BY seq LIMIT 1)
-        """, (session, seq, session)))
+            AND NOT EXISTS (SELECT 1 FROM web_auto_title WHERE seq=?)
+            AND ? = (SELECT seq FROM active_messages WHERE session=? AND {WEB_OPENING}
+                     ORDER BY seq LIMIT 1)
+        """, (session, seq, seq, session)))
 
     async def save_web_title(self, session: str, seq: int, title: str) -> None:
-        # A rename, deletion or branch switch may have happened during inference.
+        # A hidden version may finish late. Cache its result only for that message.
         changed = await self.execute("""
-            INSERT INTO web_chat(id,title)
-            SELECT ?,? WHERE EXISTS (SELECT 1 FROM active_messages WHERE session=? AND seq=?)
-            ON CONFLICT(id) DO UPDATE SET title=excluded.title WHERE web_chat.title IS NULL
-        """, (session, title, session, seq))
+            INSERT INTO web_auto_title(seq,title)
+            SELECT seq,? FROM messages WHERE session=? AND seq=?
+            AND NOT EXISTS (SELECT 1 FROM web_chat WHERE id=? AND title IS NOT NULL)
+            ON CONFLICT(seq) DO NOTHING
+        """, (title, session, seq, session))
         if changed:
             self.bus.emit({"kind": "web_chat_title", "session": session})
 
@@ -778,6 +787,10 @@ class Store:
                         (session,),
                     )
                 await self.db.execute("DELETE FROM web_versions WHERE session=?", (session,))
+                await self.db.execute(
+                    "DELETE FROM web_auto_title WHERE seq IN (SELECT seq FROM messages WHERE session=?)",
+                    (session,),
+                )
                 await self.db.execute("DELETE FROM messages WHERE session=?", (session,))
                 await self.db.execute(
                     "DELETE FROM records WHERE kind IN "
