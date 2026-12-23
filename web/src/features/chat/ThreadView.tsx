@@ -70,6 +70,8 @@ export function ThreadView({
     ...pending,
     ...(live ? [live] : []),
   ];
+  const last = history.data?.at(-1);
+  const [dismissedReply, setDismissedReply] = useState<number>();
   const waiting = !live && (running || pending.some((row) => !row.sendFailed));
   useLayoutEffect(() => {
     const el = viewport.current,
@@ -161,7 +163,9 @@ export function ThreadView({
             session={session}
             history={messages}
             busy={changingVersion || waiting || !!live || approvals.length > 0}
+            onEditStart={() => setDismissedReply(last?._seq)}
             onVersionChange={async (seq, change) => {
+              setDismissedReply(last?._seq);
               setChangingVersion(true);
               let accepted = false;
               try {
@@ -222,6 +226,19 @@ export function ThreadView({
           act={act}
           session={session}
           running={running}
+          replySeq={
+            last?.role === "assistant" && last._turn_status === "completed"
+              ? last._seq
+              : undefined
+          }
+          predictionBlocked={
+            changingVersion ||
+            last?._seq === dismissedReply ||
+            !!live ||
+            pending.length > 0 ||
+            approvals.length > 0 ||
+            !!history.error
+          }
           onSend={(message, attachments) => {
             follow.current = true;
             send(message, attachments);

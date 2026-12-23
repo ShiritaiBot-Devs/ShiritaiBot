@@ -291,6 +291,11 @@ export interface ApiClient {
   chatAttachmentThumbnail(session: string, id: string): Promise<Blob>;
   chatQueue(session: string): Promise<QueuedChatMessage[]>;
   cancelQueuedMessage(session: string, id: string): Promise<unknown>;
+  predictInput(
+    session: string,
+    seq: number,
+    workspace: string,
+  ): Promise<string | null>;
   chatContext(session: string): Promise<ChatContextUsage | null>;
   sessionComposer(session: string): Promise<SessionComposerInfo>;
   updateWebChat(
@@ -710,6 +715,11 @@ export function createClient(getToken: () => string): ApiClient {
       requestBlob(
         `/web-chats/${encodeURIComponent(session)}/attachments/${encodeURIComponent(id)}/thumbnail`,
       ),
+    predictInput: (id, seq, workspace) =>
+      request("/web-chats/" + encodeURIComponent(id) + "/prediction", "POST", {
+        seq,
+        workspace,
+      }),
     chatContext: (id) =>
       request("/session-context?" + new URLSearchParams({ session: id })),
     sessionComposer: (id) =>

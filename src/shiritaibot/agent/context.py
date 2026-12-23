@@ -266,6 +266,7 @@ class ContextManager:
         dialogue_only: bool = False,
         history_budget: int | None = None,
         history_query: bool | None = None,
+        prediction_after: int | None = None,
     ) -> list[dict]:
         """Build the next turn's history, or summarize the whole window when called without an input."""
         force_compact = incoming is None
@@ -274,6 +275,12 @@ class ContextManager:
         epoch_seq, state, start = await self.store.context_window(
             session, memory_profile, dialogue_only=dialogue_only
         )
+        if prediction_after is not None:
+            # Never include a summary spanning another workspace.
+            assert dialogue_only and not force_compact
+            start = max(start, prediction_after)
+            if prediction_after > epoch_seq:
+                state = {}
         max_turns = cfg.context.max_turns
         limit = max_turns * 4 if max_turns > 0 else 400
         rows = await self.store.context_messages(
@@ -339,7 +346,7 @@ class ContextManager:
                     if row["data"]["role"] == "user":
                         break
                     dialogue_start = row["seq"]
-            if dialogue_start > start:
+            if prediction_after is None and dialogue_start > start:
                 await self.store.put(
                     "dialogue_window", key, {"seq": dialogue_start, "epoch_seq": epoch_seq}
                 )

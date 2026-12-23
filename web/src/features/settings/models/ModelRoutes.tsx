@@ -87,8 +87,13 @@ export function ModelRoutes({
           />
         ) : (
           <>
-            {(["agent_split", "agent_chat_handoff"] as const).map((key, i) => {
-              const name = i ? "handoff" : "split";
+            {(
+              [
+                ["agent_split", "split"],
+                ["agent_chat_handoff", "handoff"],
+                ["web_input_prediction", "prediction"],
+              ] as const
+            ).map(([key, name]) => {
               return (
                 <SettingRow
                   key={key}
@@ -99,7 +104,9 @@ export function ModelRoutes({
                   <Switch
                     label={t(`${name}.label`)}
                     value={!!config[key]}
-                    disabled={i === 1 && !config.agent_split}
+                    disabled={
+                      key === "agent_chat_handoff" && !config.agent_split
+                    }
                     onChange={(v) => setConfig({ ...config, [key]: v })}
                   />
                 </SettingRow>

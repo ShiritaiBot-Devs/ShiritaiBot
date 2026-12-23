@@ -893,6 +893,7 @@ class ProviderManager:
         *,
         tool_free: bool = False,
         track_context: bool = False,
+        quiet: bool = False,
         skill_prompt: str = "",
         on_text: TextDelta | None = None,
         on_phase: Callable[[str], None] | None = None,
@@ -941,6 +942,8 @@ class ProviderManager:
             available = input_limit(cfg, model, route, reserved_output)
             if available is not None and estimate > available:
                 context_skipped = True
+                if quiet:
+                    continue
                 log.warning(
                     Text("llm.log.contextTooLong", display_name=model.display_name, max_context=model.max_context or available), route
                 )
@@ -1039,6 +1042,8 @@ class ProviderManager:
             ) as exc:
                 if on_text:
                     on_text("")
+                if quiet:
+                    continue
                 if context_rejected(exc):
                     context_skipped = True
                     await self._record_call(model, provider.protocol, "failed", route=route, scope=scope)

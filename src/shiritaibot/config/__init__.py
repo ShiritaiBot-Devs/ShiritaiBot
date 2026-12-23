@@ -1323,6 +1323,7 @@ class Settings(Model):
     # meme: 表情转述（多模态文本模型）与表情分类判断（决策模型）。
     routes: dict[str, list[str]] = Field(default_factory=lambda: {k: [] for k in ROUTE_KEYS})
     session_routes: dict[str, dict[str, list[str]]] = Field(default_factory=dict)
+    web_input_prediction: bool = False
     # When off, every Agent-mode turn uses the Agent Work route.
     agent_split: bool = False
     agent_chat_handoff: bool = False

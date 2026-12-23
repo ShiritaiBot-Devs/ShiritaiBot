@@ -435,6 +435,8 @@ class AgentRuntime:
         self.command_handler = command_handler or getattr(getattr(registry, "permissions", None), "command_handler", None)
         self.actors: dict[str, SessionActor] = {}
         self.title_tasks: set[asyncio.Task] = set()
+        # Only fresh, user-initiated Web turns may request one ephemeral suggestion.
+        self.prediction_turns: deque[tuple[str, str]] = deque(maxlen=128)
         self.web_queue_wake = asyncio.Event()
         # shiritaibot.plugin.core.hooks.HookBus: plugin LLM / agent lifecycle hooks.
         self.hooks: Any = None
@@ -1650,6 +1652,12 @@ class AgentRuntime:
                 )
             body["finished"] = now().isoformat()
             await self.store.put("turn", ctx.turn, body, execution_session)
+            if (
+                cfg.web_input_prediction and cfg.routes.get("light")
+                and ctx.web_message_ids and ctx.session.startswith("web:")
+                and body["status"] == "completed" and not ctx.background
+            ):
+                self.prediction_turns.append((ctx.session, ctx.turn))
             if ctx.capabilities.persistent_inbox and not ctx.background:
                 self.store.bus.emit({
                     "kind": "web_task_finished", "id": ctx.turn, "session": ctx.session,
