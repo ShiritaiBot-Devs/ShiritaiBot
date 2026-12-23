@@ -68,8 +68,13 @@ def cdn_url(value: Any) -> str:
             parsed.scheme == "https"
             and not parsed.username and not parsed.password
             and parsed.port in (None, 443)
-            and (host in {"multimedia.nt.qq.com", "multimedia.nt.qq.com.cn", "gchat.qpic.cn", "c2cpicdw.qpic.cn", "q.qlogo.cn", "grouptalk.c2c.qq.com"}
-                 or host.endswith(".qpic.cn"))
+            and (
+                host in {
+                    "multimedia.nt.qq.com", "multimedia.nt.qq.com.cn", "gchat.qpic.cn",
+                    "c2cpicdw.qpic.cn", "q.qlogo.cn", "grouptalk.c2c.qq.com", "qqbot.ugcimg.cn",
+                }
+                or host.endswith(".qpic.cn")
+            )
         ):
             return value
     except ValueError:

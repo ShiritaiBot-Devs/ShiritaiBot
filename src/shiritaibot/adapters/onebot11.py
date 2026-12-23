@@ -182,16 +182,15 @@ def qq_download_url(url: str) -> bool:
     try:
         parsed = urlparse(url)
         host = parsed.hostname or ""
+        if parsed.scheme != "https" or parsed.username or parsed.password:
+            return False
+        if host == "qqbot.ugcimg.cn":
+            return parsed.port in (None, 443)
     except ValueError:
         return False
-    return (
-        parsed.scheme == "https"
-        and not parsed.username
-        and not parsed.password
-        and any(
-            host == d or host.endswith("." + d)
-            for d in ("qq.com", "qq.com.cn", "qpic.cn", "gtimg.cn")
-        )
+    return any(
+        host == d or host.endswith("." + d)
+        for d in ("qq.com", "qq.com.cn", "qpic.cn", "gtimg.cn")
     )
 
 
