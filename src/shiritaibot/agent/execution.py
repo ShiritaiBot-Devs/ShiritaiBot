@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from enum import StrEnum
 
 from shiritaibot.agent.context import context_tokens
@@ -79,12 +80,60 @@ class TurnExecution:
         self.pruned_rounds = 0
         self.last_repeat = ""
         self.repeat_count = 0
+        self.handoff = ""
+        self.model_seconds = 0.0
+        self.desktop_observed = False
+        self.desktop_failures: dict[str, int] = {}
+        self.desktop_repeats: dict[str, int] = {}
+
+    def tool_context(self, ctx, function, call_id, *, model_id=""):
+        if model_id and function["name"] == "computer_use":
+            ctx = replace(ctx, caller_model_id=model_id)
+        # A desktop can contain untrusted text. A subsequent command or
+        # delegation must not silently inherit an unrestricted shell grant.
+        if self.desktop_observed and function["name"] in {
+            "shell", "subagent_start", "subagent_spawn", "subagent_send",
+        }:
+            return replace(ctx, tool_call_id=call_id, require_manual_approval=True)
+        return replace(ctx, tool_call_id=call_id)
+
+    def _observe_desktop(self, function: dict, value: dict):
+        args = function.get("arguments", {})
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                return
+        target = args.get("target") if isinstance(args, dict) else None
+        window = target.get("window") if isinstance(target, dict) else None
+        if not isinstance(window, str) or not window or window == "list":
+            return
+        self.desktop_observed = True
+        key = window.casefold()
+        if value.get("verified") and value.get("steps"):
+            self.desktop_failures.pop(key, None)
+            self.desktop_repeats.clear()
+            return
+        # An inventory, list call or rephrased goal is not progress on a
+        # failed action. Distinct successful read-only queries stay available.
+        if value.get("failure") or value.get("error"):
+            self.desktop_failures[key] = self.desktop_failures.get(key, 0) + 1
+        signature = fingerprint([
+            key, args.get("verify"), args.get("allow"), args.get("workflow"),
+            args.get("region"), args.get("strategy"), value.get("failure"),
+            value.get("untrusted_evidence"), value.get("native_status"),
+        ])
+        count = self.desktop_repeats.get(signature, 0) + 1
+        self.desktop_repeats[signature] = count
+        if self.desktop_failures.get(key, 0) >= 4 or count >= 3:
+            self.handoff = t("tools.computer_use.noProgress")
 
     async def history_budget(self, route, system, tools, *, tool_free=False):
         budget = getattr(self.llm, "history_budget", None)
         return await budget(self.cfg, route, system, tools, tool_free=tool_free) if budget else None
 
     async def complete(self, route, system, messages, tools, **kwargs):
+        started = asyncio.get_running_loop().time()
         token = turn_context_usage.set((self.context_session, self.skill_prompt))
         try:
             recovered = self.recovered_windows.get(route)
@@ -106,6 +155,8 @@ class TurnExecution:
             self.recovered_windows[route] = context_tokens(shortened)
             return reply
         finally:
+            # Includes queuing, TTFT, generation, retries and cancelled calls.
+            self.model_seconds += asyncio.get_running_loop().time() - started
             turn_context_usage.reset(token)
 
     def check(self):
@@ -136,6 +187,19 @@ class TurnExecution:
         return self.repeat_count >= self.cfg.limits.tool_repeats
 
     def observe_result(self, function, output):
+        # Once the desktop has been handed back, even a second tool call in
+        # the same model response must not run (e.g. a fallback shell script).
+        if function["name"] == "computer_use":
+            try:
+                value = json.loads(output)
+            except (TypeError, ValueError):
+                value = None
+            if isinstance(value, dict) and value.get("end_turn") is True:
+                self.handoff = value.get("detail") or t("tools.computer_use.failure.handoff")
+            elif isinstance(value, dict):
+                self._observe_desktop(function, value)
+                if self.handoff:
+                    return canonical({**value, "end_turn": True, "detail": self.handoff})
         signature = fingerprint([function, output])
         self.repeat_count = self.repeat_count + 1 if signature == self.last_repeat else 1
         self.last_repeat = signature
@@ -148,6 +212,17 @@ class TurnExecution:
                 value = {"output": value}
             return canonical({**value, "warning": t("agent.execution.repeat", count=self.repeat_count)})
         return output
+
+    def skipped_after_handoff(self, calls):
+        # A provider expects a reply for every call ID, even when control has
+        # already passed to the user. Never resolve or execute the remaining calls.
+        for call in calls:
+            yield {
+                "role": "tool",
+                "tool_call_id": call["id"],
+                "_tool_name": call["function"]["name"],
+                "content": canonical({"skipped": True, "reason": self.handoff}),
+            }
 
     async def reduce(self, history, start, anchors, checkpoint, *, window=None):
         self.state = TurnState.RUNNING

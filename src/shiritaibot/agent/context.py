@@ -28,6 +28,88 @@ def context_tokens(messages: list[dict]) -> int:
     )
 
 
+def previous_screens(messages: list[dict], *, fresh: bool = False) -> list[dict]:
+    """Keep two recent native observations and older receipts, never stale selectors.
+
+    Project once at the turn boundary so an active plan retains its evidence
+    and the model's prefix doesn't change on each step. Drop obsolete pure
+    reads only as complete exchanges. Keep inputs and uncertain outcomes.
+    """
+    previous = messages.copy()
+    recent = 0
+    obsolete: set[int] = set()
+    for index in reversed(range(len(messages))):
+        row = messages[index]
+        if row.get("role") != "tool" or row.get("_tool_name") != "computer_use":
+            continue
+        content = row.get("content")
+        if not isinstance(content, str):
+            continue
+        try:
+            result = json.loads(content)
+        except ValueError:
+            continue
+        if not isinstance(result, dict) or "steps" not in result or "check" not in result:
+            continue
+        # Pixel-derived handles are valid only for the issuing turn.
+        transient = {"untrusted_visual_hints", "visual_next", "untrusted_layout", "layout_note"}
+        if not transient.isdisjoint(result):
+            for key in transient:
+                result.pop(key, None)
+            previous[index] = {**row, "content": canonical(result)}
+        workflow = result.get("workflow")
+        if result.get("outcome_unknown") or (
+            isinstance(workflow, dict) and workflow.get("outcome_unknown")
+        ) or (not fresh and (workflow or result.get("end_turn"))):
+            continue
+        if not fresh and result.get("verified") and recent < 2:
+            recent += 1
+            continue
+        if (
+            result.get("verified") is True
+            and result.get("origin") == "desktop"
+            and result.get("status") == "completed"
+            and result["steps"] == 0
+            and result["check"] in ("controls", "observe", "locate", "window")
+            and not result.get("failure")
+        ):
+            obsolete.add(index)
+        for key in (
+            "usage", "coverage", "stream", "control_count", "native_status", "untrusted_layout", "layout_note",
+            "untrusted_controls", "untrusted_similar_controls", "selection_note", "untrusted_changes",
+        ):
+            result.pop(key, None)
+        if not result["steps"]:
+            result.pop("untrusted_evidence", None)
+        if fresh:
+            result.pop("untrusted_view_text", None)
+            if isinstance(result.get("untrusted_evidence"), str):
+                result["untrusted_evidence"] = result["untrusted_evidence"][:360]
+            if isinstance(workflow, dict):
+                workflow.pop("checkpoints", None)
+        result["historical"] = True
+        receipt = canonical(result)
+        if len(receipt) < len(content):
+            previous[index] = {**row, "content": receipt}
+    # Removing only the result leaves the model's entire previous tool
+    # request on the wire. Never split a parallel batch or edit its signature.
+    omit = set()
+    for i, row in enumerate(previous):
+        calls = row.get("tool_calls")
+        if row.get("role") != "assistant" or row.get("content") or not calls:
+            continue
+        positions = range(i + 1, i + 1 + len(calls))
+        if not all(j in obsolete for j in positions):
+            continue
+        ids = {call.get("id") for call in calls}
+        if None not in ids and len(ids) == len(calls) and ids == {
+            previous[j].get("tool_call_id") for j in positions
+        }:
+            omit.add(i)
+            omit.update(positions)
+    return [row for i, row in enumerate(previous) if i not in omit]
+
+
 async def context_usage(store, session: str, token_limit: int) -> dict | None:
     row = await store.get("web_context", session)
     if row is None:

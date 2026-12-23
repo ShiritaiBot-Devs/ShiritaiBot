@@ -173,11 +173,10 @@ class Goals:
                 found = True
         return found
 
-    def track_child(self, goal_id: str, task: asyncio.Task, control=None) -> None:
+    def track_child(self, goal_id: str, task: asyncio.Task, control: Callable[[str], None]) -> None:
         children = self.children.setdefault(goal_id, set())
         children.add(task)
-        if control:
-            self.controls[task] = control
+        self.controls[task] = control
 
         def finished(done):
             self.controls.pop(done, None)
@@ -188,10 +187,9 @@ class Goals:
         task.add_done_callback(finished)
 
     async def stop_actor(self, session, goal_id, *, pause=False):
-        tasks = [
-            task for task in self.children.get(goal_id, ())
-            if not pause or task not in self.controls
-        ]
+        # Ordinary workers keep their existing independent lifecycle. Only
+        # interruptible GUI stages opt in to this goal's pause and stop signals.
+        tasks = [] if pause else list(self.children.get(goal_id, ()))
         actor = self.runtime.actors.get(session)
         if actor and actor.goal_wake and actor.goal_wake[0].goal_id == goal_id:
             actor.goal_wake = None
