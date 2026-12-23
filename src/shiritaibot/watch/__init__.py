@@ -184,6 +184,8 @@ class WatchManager:
             await self.probes.validate(item.probe, ctx, workspace, watch_id)
         with stage("script_error"):
             sandbox.parse(item.script)
+        if item.probe.type == "tool" and not item.script.strip():
+            raise ValueError("tool probe has no built-in match; a script is required")
         minimum = self.probes.minimum(item.probe.type, item.probe.params)
         if item.schedule and (
             not minimum or item.schedule.interval and item.schedule.interval < minimum
