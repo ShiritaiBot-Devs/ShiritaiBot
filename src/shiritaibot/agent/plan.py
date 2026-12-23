@@ -64,6 +64,8 @@ def attach_notes(history: list[dict], notes: list[str], sent_tail: dict | None) 
 
 async def update_plan(store, ctx, steps):
     old = {step["id"]: step["status"] for step in await read_plan(store, ctx.session, ctx.memory_profile)}
+    if old and all(status in {"completed", "skipped"} for status in old.values()):
+        old.clear()
     if len({step["id"] for step in steps}) != len(steps):
         raise PublicError("agent.execution.planInvalid")
     for step in steps:
