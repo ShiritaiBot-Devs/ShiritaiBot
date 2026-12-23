@@ -258,6 +258,10 @@ export function Composer(props: ComposerProps) {
               (event.key === "ArrowRight" &&
                 input.selectionStart === input.value.length &&
                 input.selectionEnd === input.value.length);
+            if (accept && !prediction.canAccept()) {
+              prediction.dismiss();
+              return;
+            }
             if (accept || event.key === "Escape") {
               event.preventDefault();
               if (accept) state.edit(prediction.text);

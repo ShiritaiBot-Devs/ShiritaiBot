@@ -1174,8 +1174,9 @@ class AgentRuntime:
                         ):
                             emotion_block = ""
                     blocks = [emotion_block] if emotion_block else []
-                    if recall:
-                        blocks.append(await recall.render(cutoff=cutoff))
+                    recalled = await recall.render(cutoff=cutoff) if recall else ""
+                    if recalled:
+                        blocks.append(recalled)
                     history_shown = dict(injected.get("history", {}))
                     if history_hint:
                         blocks.append(
@@ -1185,6 +1186,10 @@ class AgentRuntime:
                         )
                     if summaries:
                         blocks.append(recent_lines(summaries, zone))
+                    context_prefix = (
+                        group_block.rendered + text
+                        + f"\n<context local_time='{clock}' timezone='{cfg.proactive.timezone}'>\n"
+                    )
                     user = {
                         "role": "user",
                         "_turn_input": True,
@@ -1192,11 +1197,12 @@ class AgentRuntime:
                         "_speaker": cfg.owner_name if ctx.owner else name or ctx.actor_name or ctx.actor,
                         "_original_content": text,
                         **({"_group_context": group_block.compact_text} if group_block.compact_text else {}),
-                        "content": group_block.rendered + text
-                        + f"\n<context local_time='{clock}' timezone='{cfg.proactive.timezone}'>\n"
-                        + "\n".join(block for block in blocks if block)
-                        + "\n</context>",
+                        "content": context_prefix + "\n".join(block for block in blocks if block) + "\n</context>",
                     }
+                    if recalled and ctx.web_message_ids:
+                        # Record the exact slice produced by recall, never infer trust from XML tags.
+                        start = len(context_prefix) + (len(emotion_block) + 1 if emotion_block else 0)
+                        user["_recall_span"] = [start, start + len(recalled)]
                     if not dialogue:
                         break
                     try:

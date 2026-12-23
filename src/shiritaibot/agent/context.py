@@ -77,6 +77,25 @@ def dialogue_message(message: dict) -> dict:
     return {"role": role, "content": content}
 
 
+def prediction_message(message: dict) -> dict | None:
+    """Use the original input and its separately identified memory, never the assembled context."""
+    if message["role"] == "assistant":
+        text = message.get("content")
+        if not isinstance(text, str) or message.get("tool_calls"):
+            return None
+        return {"role": "assistant", "content": text}
+    original = message.get("_original_content")
+    if not isinstance(original, str) or message.get("_goal_continuation"):
+        return None
+    content = message.get("content")
+    span = message.get("_recall_span")
+    if isinstance(content, str) and isinstance(span, list) and len(span) == 2:
+        start, end = span
+        if type(start) is int and type(end) is int and len(original) <= start < end <= len(content):
+            original += "\n" + content[start:end]
+    return {"role": "user", "content": original}
+
+
 def _reference_values(value) -> Iterator[str | int]:
     """Match values across schemas, excluding property names and boolean flags."""
     if isinstance(value, (list, dict)):
@@ -276,11 +295,10 @@ class ContextManager:
             session, memory_profile, dialogue_only=dialogue_only
         )
         if prediction_after is not None:
-            # Never include a summary spanning another workspace.
+            # Work summaries can include tool output and excerpts from other sessions.
             assert dialogue_only and not force_compact
             start = max(start, prediction_after)
-            if prediction_after > epoch_seq:
-                state = {}
+            state = {}
         max_turns = cfg.context.max_turns
         limit = max_turns * 4 if max_turns > 0 else 400
         rows = await self.store.context_messages(
@@ -316,7 +334,10 @@ class ContextManager:
                             "_seq": row["seq"],
                         })
                     continue
-            if dialogue_only:
+            if prediction_after is not None:
+                if projected := prediction_message(data):
+                    groups[-1].append(projected)
+            elif dialogue_only:
                 groups[-1].append(dialogue_message(data))
             else:
                 groups[-1].append({**data, "_seq": row["seq"]})

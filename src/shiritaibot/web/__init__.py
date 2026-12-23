@@ -55,6 +55,7 @@ from shiritaibot.core import (
     canonical,
     logs,
     now,
+    record_usage_for,
     session_dir,
     uid,
 )
@@ -1248,22 +1249,28 @@ def create_app(
                     return None
                 agent.prediction_turns.remove((session, turn))
                 boundary = await runtime.store.get("web_prediction_boundary", session) or {}
-                if body.seq <= boundary.get("seq", 0):
+                upgrade = await runtime.store.get("web_prediction_epoch", "upgrade")
+                if not upgrade:
+                    return None
+                cutoff = max(upgrade["seq"], boundary.get("seq", 0))
+                if body.seq <= cutoff:
                     return None
                 system = prompt_text("WEB_INPUT_PREDICTION")
                 budget = await runtime.llm.history_budget(cfg, "light", system, [], tool_free=True)
                 history = await ContextManager(runtime.store, runtime.llm).prepare(
                     session, cfg, {}, owner=True, memory_profile=await stored_memory_profile(session),
-                    dialogue_only=True, history_budget=budget, prediction_after=boundary.get("seq", 0),
+                    dialogue_only=True, history_budget=budget, prediction_after=cutoff,
                 )
                 messages = repair_history(history, None)
                 if not messages or messages[-1]["role"] != "assistant":
                     return None
                 if await current_turn() != turn or agent.title_tasks:
                     return None
-                reply = await runtime.llm.complete(
-                    "light", system, messages, [], settings=cfg, tool_free=True, quiet=True,
-                )
+                # Attribute both failed and successful candidates without enabling media resolution.
+                with record_usage_for(session):
+                    reply = await runtime.llm.complete(
+                        "light", system, messages, [], settings=cfg, tool_free=True, quiet=True,
+                    )
                 text = reply.text.strip()
                 if (
                     not reply.calls and 0 < len(text) <= 60 and text.isprintable()
