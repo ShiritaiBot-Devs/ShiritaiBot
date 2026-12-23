@@ -21,6 +21,8 @@ class Window:
     top: int
     width: int
     height: int
+    # Some X11 clients include asymmetric shadows in the graphics surface.
+    frame_extents: tuple[int, int, int, int] | None = None
 
     @property
     def identity(self):
@@ -50,7 +52,9 @@ class Driver(Protocol):
 
 def connect() -> Driver:
     if sys.platform == "linux":
-        if os.getenv("XDG_SESSION_TYPE") == "wayland" or not os.getenv("DISPLAY"):
+        if os.getenv("XDG_SESSION_TYPE") == "wayland":
+            raise Halt("wayland")
+        if not os.getenv("DISPLAY"):
             raise Halt("display")
         from .x11 import X11
 

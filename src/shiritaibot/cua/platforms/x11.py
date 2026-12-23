@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-import ctypes
+import re
+import shutil
+import subprocess
+from contextlib import contextmanager
 from importlib import import_module
 
 from PIL import Image
@@ -31,7 +34,7 @@ class X11:
         self.events = import_module("Xlib.protocol.event")
         self.display = import_module("Xlib.display").Display()
         self.root = self.display.screen().root
-        self.xdo = None
+        self.temporary: dict[str, int] = {}
         if not self.display.has_extension("XTEST"):
             self.display.close()
             raise Halt("display")
@@ -49,8 +52,23 @@ class X11:
         name = self._property(node, "_NET_WM_NAME")
         title = name.decode("utf-8", "replace") if name else node.get_wm_name() or ""
         pid = self._property(node, "_NET_WM_PID")
+        border = self._property(node, "_GTK_FRAME_EXTENTS")
+        extents = None
+        if (
+            border is not None
+            and len(border) == 4
+            and all(isinstance(side, int) and 0 <= side <= 512 for side in border)
+        ):
+            extents = (int(border[0]), int(border[1]), int(border[2]), int(border[3]))
         return Window(
-            node.id, int(pid[0]) if pid else 0, title, pos.x, pos.y, geometry.width, geometry.height
+            node.id,
+            int(pid[0]) if pid else 0,
+            title,
+            pos.x,
+            pos.y,
+            geometry.width,
+            geometry.height,
+            extents,
         )
 
     def windows(self):
@@ -157,43 +175,130 @@ class X11:
             raise Halt("key")
         self._event(self.X.KeyPress if down else self.X.KeyRelease, code)
 
-    def character(self, text: str):
-        # Prefer the existing layout. libxdo can temporarily map a missing Unicode
-        # keysym without touching the user's clipboard or passing text in argv.
-        match = next(((c, i) for c, i in self.display.keysym_to_keycodes(ord(text)) if i < 2), None)
-        if match:
-            code, shift = match
-            if shift:
-                self.key("shift", True)
-            try:
-                self._event(self.X.KeyPress, code)
-                self._event(self.X.KeyRelease, code)
-            finally:
-                if shift:
-                    self.key("shift", False)
+    def _binding(self, text: str):
+        symbol = ord(text) if ord(text) <= 255 else 0x01000000 | ord(text)
+        return next(
+            (
+                (code, level)
+                for code, level in self.display.keysym_to_keycodes(symbol)
+                if level in (0, 1)
+            ),
+            None,
+        )
+
+    @contextmanager
+    def literal_input(self):
+        """Suspend active Fcitx composition only during a verified literal.
+
+        Synthetic Latin keystrokes are otherwise interpreted as composition
+        (e.g. Pinyin). Never toggle a different window or a user-selected IM.
+        """
+        remote = shutil.which("fcitx5-remote")
+        if not remote:
+            yield
             return
-        if not self.xdo:
+
+        def call(*flags):
             try:
-                lib = ctypes.CDLL("libxdo.so.3")
-            except OSError as exc:
-                raise Halt("key") from exc
-            lib.xdo_new.restype = ctypes.c_void_p
-            lib.xdo_enter_text_window.argtypes = [
-                ctypes.c_void_p,
-                ctypes.c_ulong,
-                ctypes.c_char_p,
-                ctypes.c_uint,
-            ]
-            lib.xdo_free.argtypes = [ctypes.c_void_p]
-            obj = lib.xdo_new(None)
-            if not obj:
-                raise Halt("key")
-            self.xdo = lib, obj
-        lib, obj = self.xdo
-        if lib.xdo_enter_text_window(obj, 0, text.encode(), 1500):
+                result = subprocess.run(
+                    [remote, *flags],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    timeout=0.25,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                return ""
+            return (
+                result.stdout.decode("utf-8", "replace").strip() if result.returncode == 0 else ""
+            )
+
+        window = self.active()
+        if call() != "2":
+            yield
+            return
+        previous = call("-n")
+        if not re.fullmatch(r"[A-Za-z0-9._:+-]{1,128}", previous) or self.active() != window:
             raise Halt("key")
+        try:
+            call("-c")
+            if call() != "1" or self.active() != window:
+                raise Halt("key")
+            yield
+        finally:
+            if self.active() == window and call() == "1" and self.active() == window:
+                call("-s", previous)
+                if call("-n") != previous:
+                    raise Halt("key")
+
+    def text_chunks(self, text: str):
+        """Fit long multilingual literals without overwriting an assigned key."""
+        info = self.display.display.info
+        first = info.min_keycode
+        rows = self.display.get_keyboard_mapping(first, info.max_keycode - first + 1)
+        free = sum(not any(row) for row in rows)
+        start, symbols = 0, set()
+        for i, char in enumerate(text):
+            if self._binding(char) or char in symbols:
+                continue
+            if not free:
+                raise Halt("key")
+            if len(symbols) == free:
+                yield text[start:i]
+                start, symbols = i, set()
+            symbols.add(char)
+        yield text[start:]
+
+    @contextmanager
+    def text_keys(self, text: str):
+        """Hold mappings until the client processes all keys. Never use the clipboard."""
+        missing = list(dict.fromkeys(c for c in text if not self._binding(c)))
+        if not missing:
+            yield False
+            return
+        info = self.display.display.info
+        first = info.min_keycode
+        rows = self.display.get_keyboard_mapping(first, info.max_keycode - first + 1)
+        free = [(code, tuple(row)) for code, row in enumerate(rows, first) if not any(row)]
+        if len(free) < len(missing):
+            raise Halt("key")
+        original = {}
+        try:
+            for char, (code, row) in zip(missing, reversed(free)):
+                symbol = ord(char) if ord(char) <= 255 else 0x01000000 | ord(char)
+                # Giving XKB only one level implicitly synthesizes a case pair
+                # for e.g. Ä. Bind both levels so we send the requested case.
+                self.display.change_keyboard_mapping(code, [(symbol, symbol)])
+                self.temporary[char] = code
+                installed = tuple(self.display.get_keyboard_mapping(code, 1)[0])
+                original[code] = row, installed
+                if installed[0] != symbol:
+                    raise Halt("key")
+            self.display.sync()
+            yield True
+        finally:
+            self.temporary.clear()
+            for code, (prior, installed) in original.items():
+                # Leave a concurrent user layout change alone.
+                current = self.display.get_keyboard_mapping(code, 1)[0]
+                if tuple(current) == installed:
+                    self.display.change_keyboard_mapping(code, [prior])
+            self.display.sync()
+
+    def character(self, text: str):
+        match = (self.temporary[text], 0) if text in self.temporary else self._binding(text)
+        if not match:
+            raise Halt("key")
+        code, shift = match
+        if shift:
+            self.key("shift", True)
+        try:
+            self._event(self.X.KeyPress, code)
+            self._event(self.X.KeyRelease, code)
+        finally:
+            if shift:
+                self.key("shift", False)
 
     def close(self):
-        if self.xdo:
-            self.xdo[0].xdo_free(self.xdo[1])
         self.display.close()

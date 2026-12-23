@@ -40,8 +40,6 @@ class Mac:
         self.q = import_module("Quartz")
         self.app = import_module("AppKit")
         self.flags = 0
-        if not self.q.CGPreflightScreenCaptureAccess():
-            raise Halt("capture")
 
     def _rows(self):
         q = self.q
@@ -64,7 +62,10 @@ class Mac:
                 int(info[q.kCGWindowNumber]),
                 int(info[q.kCGWindowOwnerPID]),
                 str(info.get(q.kCGWindowName) or info.get(q.kCGWindowOwnerName) or ""),
-                *(int(bounds[field]) for field in ("X", "Y", "Width", "Height")),
+                int(bounds["X"]),
+                int(bounds["Y"]),
+                int(bounds["Width"]),
+                int(bounds["Height"]),
             )
             if win.title and min(win.width, win.height) > 30:
                 result.append(win)
@@ -85,7 +86,7 @@ class Mac:
     def capture(self, win: Window):
         q = self.q
         grab = getattr(q, "CGWindowListCreateImage", None)
-        if not grab:
+        if not grab or not q.CGPreflightScreenCaptureAccess():
             raise Halt("capture")
         image = grab(
             q.CGRectNull,
