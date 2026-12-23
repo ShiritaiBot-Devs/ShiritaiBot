@@ -11,6 +11,7 @@ from shiritaibot.core import Reply
 
 from .options import Option, locate
 from .plan import HEIGHT, WIDTH, Halt, Plan
+from .stream import box
 
 CLICK = {"click": ("left", 1), "double_click": ("left", 2), "right_click": ("right", 1)}
 
@@ -75,6 +76,8 @@ def resolve(
     state: dict,
     options: dict[str, Option],
     plan: Plan,
+    *,
+    region: str = "full",
 ) -> Option:
     """Validate the whole response before looking up a control in the current observation."""
     try:
@@ -99,8 +102,11 @@ def resolve(
             x, y = target["point"]["x"], target["point"]["y"]
             if not math.isfinite(x) or not math.isfinite(y):
                 raise Halt("invalid")
-            width, height = state.get("size", (WIDTH, HEIGHT))
-            return min(width - 1, int(x * width)), min(height - 1, int(y * height))
+            left, top, right, bottom = box(region, state.get("size", (WIDTH, HEIGHT)))
+            return (
+                min(right - 1, left + int(x * (right - left))),
+                min(bottom - 1, top + int(y * (bottom - top))),
+            )
 
         if action == "drag":
             return locate(action, point(value["from"]), state, options, plan, point(value["to"]))
