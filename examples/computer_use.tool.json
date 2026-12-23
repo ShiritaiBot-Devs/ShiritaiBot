@@ -2,11 +2,12 @@
   "type": "function",
   "function": {
     "name": "computer_use",
-    "description": "交给电脑操作子代理一个可验收的阶段。goal 写目标，target 只填 url 或 window。url 是隔离的同源公开 HTTPS 网页。window 在 Bot 所在电脑上操作，填唯一窗口标题片段或 active。列窗口用 list。verify.check 选 observe 只读、window 聚焦核对、quote 摘录原文、text 核对可见文字。网页还可用 path 核对路径、selected 核对选中项，area 限定行，persist 刷新复查。text、path、selected 需要 verify.expected。按需收窄 allow.actions。allow.fill 只填授权的非敏感原文，allow.hotkeys 只列必要快捷键。双击、右击、拖动须显式列出。auto 优先控件、无障碍树或本机 OCR，必要时可能把截图交给视觉模型。禁止传图时用 dom。排队后等待回报。只按 verified 和证据答复，失败时检查原因再规划。",
+    "description": "在真实窗口或隔离网页操作，必填 goal、target、verify。下列是互斥的参数片段。\n默认浏览器打开网址 \"target\":{\"open_url\":\"https://example.org/\"},\"verify\":{\"check\":\"launch\"},\"finish\":true\n读取窗口 \"goal\":\"检查当前窗口\",\"target\":{\"window\":\"窗口名\"},\"verify\":{\"check\":\"observe\"}\n自动聚焦填空框 \"allow\":{\"control\":\"控件原名\",\"fill\":\"原文\"},\"verify\":{\"check\":\"field\",\"expected\":\"原文\"}\n点击 \"goal\":\"打开所选条目\",\"target\":{\"window\":\"窗口名\"},\"allow\":{\"control\":\"控件原名\"},\"verify\":{\"check\":\"transition\"}\n搜索并打开匹配条目 \"workflow\":[{\"op\":\"fill\",\"control\":\"搜索\",\"fill\":\"关键词\"},{\"op\":\"pick\",\"question\":\"哪个是目标条目？\"}],\"verify\":{\"check\":\"transition\"}",
     "parameters": {
       "properties": {
         "goal": {
-          "type": "string"
+          "type": "string",
+          "description": "每次调用必填。简短写明这次要实现的可验证目标，已有观察时也须提供。"
         },
         "target": {
           "maxProperties": 1,
@@ -17,20 +18,32 @@
             },
             "window": {
               "type": "string"
+            },
+            "open_url": {
+              "type": "string"
             }
           },
-          "type": "object"
+          "type": "object",
+          "description": "三选一。window 填应用窗口标题，已知名称就直接指定。特殊值 window=\"active\" 为前台，window=\"list\" 配 observe 列表。open_url 仅配 launch 用默认浏览器打开公开 HTTPS 网址。url 用隔离网页。"
         },
         "verify": {
           "properties": {
             "check": {
               "enum": [
+                "launch",
                 "observe",
+                "controls",
+                "locate",
                 "window",
+                "changes",
+                "watch",
+                "control",
+                "field",
                 "selected",
                 "text",
                 "path",
-                "quote"
+                "quote",
+                "transition"
               ],
               "type": "string"
             },
@@ -38,17 +51,25 @@
               "type": "string"
             },
             "area": {
-              "type": "string"
+              "type": "string",
+              "description": "按原文复制控件的 area 分组或行副标题。空间范围只用顶层 region。"
             },
             "persist": {
               "default": false,
               "type": "boolean"
+            },
+            "wait_ms": {
+              "default": 0,
+              "maximum": 15000,
+              "minimum": 0,
+              "type": "integer"
             }
           },
           "required": [
             "check"
           ],
-          "type": "object"
+          "type": "object",
+          "description": "launch 仅确认系统接收。observe 一次读标题、正文和控件，等待刷新可设 verify.wait_ms（至多 15000）。window 只读标题，controls 查控件，locate 用 expected 按全名定位。changes 看变化，watch 筛事件。transition 点一次并返回新界面，不确定新增整行时省略 expected。用 expected 核实 field 焦点框全文、control 可用控件、selected 选中、text 独立文字或 path 网页路径。quote 摘录。 untrusted_visual_hints 是局部识别线索，at_percent 为窗口内从左到右、从上到下的百分比位置，读当前文字优先使用局部线索，不能证明选中。"
         },
         "allow": {
           "properties": {
@@ -72,6 +93,20 @@
               "type": "array"
             },
             "fill": {
+              "type": "string"
+            },
+            "control": {
+              "type": "string"
+            },
+            "area": {
+              "type": "string",
+              "description": "按原文复制控件的 area 分组或行副标题。空间范围只用顶层 region。"
+            },
+            "click_label": {
+              "default": false,
+              "type": "boolean"
+            },
+            "require_text": {
               "type": "string"
             },
             "hotkeys": {
@@ -105,19 +140,128 @@
               },
               "maxItems": 8,
               "type": "array"
+            },
+            "ordered_arrows": {
+              "default": false,
+              "type": "boolean"
             }
           },
-          "type": "object"
+          "type": "object",
+          "description": "仅单步操作。control 只复制目标原名，area 限分组。fill 原文自动聚焦唯一可编辑空框，省略 actions。require_text 绑定已核实的标题或独立整行。右键用 actions=[\"right_click\"]。click_label=true 可在缺控件时点击唯一文字。无控件树时在 dom 的 untrusted_visual_hints 里选目标空框，完整复制 @caret-… 或 @hint-… 作为 control，传 fill。顶层 strategy=dom 和 field，自动核对光标再填写短草稿，禁止回车。"
+        },
+        "workflow": {
+          "items": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "click",
+                  "fill",
+                  "wait",
+                  "choose",
+                  "pick"
+                ],
+                "type": "string"
+              },
+              "control": {
+                "type": "string"
+              },
+              "area": {
+                "type": "string"
+              },
+              "fill": {
+                "type": "string"
+              },
+              "choices": {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 12,
+                "type": "array"
+              },
+              "question": {
+                "type": "string"
+              },
+              "category": {
+                "maxLength": 40,
+                "type": "string"
+              },
+              "require_text": {
+                "type": "string"
+              },
+              "until": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "check": {
+                        "enum": [
+                          "control",
+                          "selected",
+                          "field",
+                          "text",
+                          "path"
+                        ],
+                        "type": "string"
+                      },
+                      "expected": {
+                        "type": "string"
+                      },
+                      "area": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "check",
+                      "expected"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "wait_ms": {
+                "default": 2400,
+                "maximum": 15000,
+                "minimum": 100,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "op"
+            ],
+            "type": "object"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "type": "array",
+          "description": "1 至 12 步，省略 allow。默认走原生控件。获准本地读屏的具名窗口还可用 dom，只允许 click 和 wait，各步用独立整行 text 验证，最后一步也可用 transition。最后一步用 verify，之前每步写 until，桌面 fill 自动核验可省。click 用 control，fill 加 fill 原文，wait 等待，choose 给 question 和 2 至 12 个 choices 原名。pick 只紧跟桌面 fill 作为最后一步，给 question，自动等稳定搜索结果再选择，顶层用 transition。遇到 outcome_unknown 就停止。 若查询词和结果类别就足以定位，pick 可填 category 为独立类别标签原文，唯一匹配就直接打开。需判断更多条件时只写 question。"
         },
         "strategy": {
-          "default": "auto",
+          "default": "native",
           "enum": [
+            "native",
             "auto",
             "dom",
             "vision",
             "guided"
           ],
-          "type": "string"
+          "type": "string",
+          "description": "默认 native 读取 DOM 或无障碍树，不截图。获准后 dom 可在桌面本地做 OCR。auto 和 vision 可向所配视觉模型传图。locate 和 click_label 仅作本地匹配。workflow 默认 native，获准本地读屏后可用 dom 做文字点击和等待。guided 仅用于 shiritai://appearance。"
+        },
+        "region": {
+          "default": "full",
+          "enum": [
+            "full",
+            "top_left",
+            "top_right",
+            "bottom_left",
+            "bottom_right",
+            "center"
+          ],
+          "type": "string",
+          "description": "默认 full。拥挤时限定区域，例如 top_left。桌面 observe 只返回该区域的正文与控件。命名操作会复核窗口和目标身份。"
         },
         "max_steps": {
           "default": 12,
@@ -130,6 +274,11 @@
           "maximum": 600,
           "minimum": 15,
           "type": "integer"
+        },
+        "finish": {
+          "default": false,
+          "type": "boolean",
+          "description": "如果用户仅需核对按键结果、打开网站、填写草稿或搜索打开并核对会话，最后一次调用请传 true，核验成功后直接返回简短回执。还有后续操作或需解释时省略。"
         }
       },
       "required": [

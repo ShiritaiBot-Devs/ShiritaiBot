@@ -1,6 +1,8 @@
 # Optional profile for a new data directory. Replace the example endpoints and
 # model names with your provider's values. Set the keys outside the repository.
-# For an existing installation, add the providers, models and cua route in Settings.
+# For an existing installation, use the session routes in Settings.
+# To keep all decisions on the active agent, omit the optional decisions and
+# vision providers and models, and set cua = [] under [routes].
 [[providers]]
 id = "decisions"
 protocol = "systemone"
@@ -21,7 +23,7 @@ api_key = "env:SHIRITAI_AGENT_KEY"
 
 [[models]]
 id = "screen-choice"
-model = "your-choice-model"
+model = "pplx-decider-flash-v1.3"  # replace if your provider uses a different model ID
 provider = "decisions"
 modalities = ["text"]
 
@@ -41,6 +43,7 @@ modalities = ["text"]
 agent = ["agent-flash"]
 chat = ["agent-flash"]
 light = ["agent-flash"]
+# This route delegates short choices. The main agent still plans and verifies.
 cua = ["screen-choice"]
 vision = ["screen-qwen"]
 
