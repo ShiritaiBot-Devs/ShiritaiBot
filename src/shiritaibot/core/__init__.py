@@ -169,6 +169,10 @@ class Context:
     # Bound by Permissions for each evaluation, including nested tool calls.
     active_tool: str = ""
     channel_capabilities: ChannelCapabilities | None = None
+    # Set by the loop from the successful provider response, never from tool arguments.
+    caller_model_id: str = ""
+    # An optional pre-planning observation must never switch active windows.
+    desktop_preview: bool = False
 
     @property
     def capabilities(self) -> ChannelCapabilities:
@@ -384,6 +388,7 @@ class Reply:
     calls: list[dict[str, Any]] = field(default_factory=list)
     usage: dict[str, Any] = field(default_factory=dict)
     opaque: dict[str, Any] = field(default_factory=dict)
+    model_id: str = ""
 
 
 NEEDS_INPUT = "NEEDS_INPUT:"
