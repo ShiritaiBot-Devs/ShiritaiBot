@@ -24,6 +24,7 @@ import {
   SystemSettings,
   type SystemActions,
 } from "../features/settings/SystemSettings";
+import { VoiceSettings } from "../features/settings/VoiceSettings";
 import { SearchSettings } from "../features/settings/SearchSettings";
 import { LimitSettings } from "../features/settings/LimitSettings";
 import { PersonaSettings } from "../features/settings/persona/PersonaSettings";
@@ -155,6 +156,8 @@ export function WorkspacePage({
         return <LimitSettings {...configProps} />;
       if (route.path === "settings/persona")
         return <PersonaSettings {...configProps} />;
+      if (route.path === "settings/voice")
+        return <VoiceSettings {...configProps} />;
       if (route.path === "settings/search")
         return <SearchSettings {...configProps} />;
       return <GeneralSettings {...configProps} />;

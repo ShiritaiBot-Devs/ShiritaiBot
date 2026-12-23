@@ -264,6 +264,8 @@ class HookBus:
             platform = "feishu"
         elif is_qq_official_session(ctx.channel):
             platform = "qq_official"
+        elif extension := re.match(r"(?:private|group):[^:]+:(ext_[a-z0-9_]+)/", ctx.channel):
+            platform = extension[1]
         elif ctx.background:
             return []
         return self.available_commands(
@@ -334,7 +336,7 @@ class HookBus:
             "qq_official": Platform.QQ,
             "web": Platform.WEB,
             "feishu": Platform.FEISHU,
-        }.get(platform, Platform(0))
+        }.get(platform, Platform.EXTENSION if platform.startswith("ext_") else Platform(0))
         return bool(kind & handler.types) and bool(channel & handler.platforms)
 
     def matches(self, handler: Handler, event: MessageEvent) -> bool:

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from shiritaibot.api.proactive import PREPARE_SESSION
 from shiritaibot.core import Context
 from shiritaibot.core.media import Media, check, current_plugin_dir
 
@@ -158,12 +159,12 @@ class Turn:
 
     @property
     def proactive(self) -> bool:
-        return self.session.startswith("background:proactive:")
+        return self.session.startswith(PREPARE_SESSION)
 
     @property
     def event_id(self) -> str:
         """Receipt id of the proactive event being handled; empty for other turns."""
-        return self.session.removeprefix("background:proactive:") if self.proactive else ""
+        return self.session.removeprefix(PREPARE_SESSION) if self.proactive else ""
 
 
 @dataclass(eq=False)

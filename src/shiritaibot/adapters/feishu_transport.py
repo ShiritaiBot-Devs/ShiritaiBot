@@ -154,7 +154,7 @@ def _parse_message(payload: dict, app_id: str, bot_open_id: str) -> FeishuInboun
 
     message_type = _string(message.get("message_type"))
     content = key = name = ""
-    if message_type in {"text", "file", "image"}:
+    if message_type in {"text", "file", "image", "audio"}:
         try:
             body = _object(json.loads(_string(message.get("content"))))
             if message_type == "text":

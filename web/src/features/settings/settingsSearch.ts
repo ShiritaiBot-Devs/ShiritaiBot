@@ -70,6 +70,22 @@ const legacyAccessFields: Record<string, string> = {
   autoGroups: "auto_enable_new_groups",
 };
 const extraFields: Record<string, string[]> = {
+  voice: [
+    "providers",
+    "routes",
+    "enabled",
+    "language",
+    "auto_send",
+    "pet_default_voice",
+    "silence_auto_stop_ms",
+    "post_polish",
+    "transcribe_im_voice",
+    "ttsTitle",
+    "max_duration_seconds",
+    "api_key",
+    "test",
+    "trial",
+  ].map((key) => "settings:voice." + key),
   shortcuts: [
     ...(desktop ? globalActions : []),
     ...workspaceActions,

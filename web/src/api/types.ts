@@ -549,14 +549,8 @@ export interface ToolInfo {
 export interface ToolCatalog {
   session: string;
   policy: SessionPolicy;
-  source: "session" | "default";
-  policy_source?:
-    | "session"
-    | "channel"
-    | "tier"
-    | "private_default"
-    | "owner_default"
-    | "group_default";
+  source: "session" | "channel" | "tier" | "dm_policy_overrides" | "default";
+  policy_source?: NonNullable<UserCapabilities["preview"]>["source"];
   tools: ToolInfo[];
   revision?: string;
   platform?: "feishu" | "web" | "qq" | "qq_official";
@@ -725,6 +719,7 @@ export interface UserCapabilities {
       | "private_default"
       | "owner_default"
       | "session"
+      | "dm_policy_overrides"
       | "channel";
     approval:
       | "group_user"
@@ -820,7 +815,11 @@ export interface WatchConfig {
   allow_private_http: boolean;
 }
 
+import type { SttConfig, TtsConfig } from "./voice";
+
 export interface Settings {
+  stt: SttConfig;
+  tts: TtsConfig;
   role_grants?: Partial<Record<GrantRole, Record<string, boolean>>>;
   limits: RuntimeLimits;
   watch: WatchConfig;
@@ -829,6 +828,7 @@ export interface Settings {
   models: ModelConfig[];
   routes: Record<string, string[]>;
   session_routes: Record<string, Record<string, string[]>>;
+  web_input_prediction: boolean;
   agent_split: boolean;
   agent_chat_handoff: boolean;
   adapters: AdapterConfig[];
@@ -932,6 +932,12 @@ export interface ExchangeRate {
 }
 
 export interface Statistics {
+  speech?: {
+    calls: number;
+    failures: number;
+    seconds: number;
+    costs: Record<string, number>;
+  };
   hours: number;
   bucket_hours: 1 | 24;
   timezone: string;

@@ -8,8 +8,6 @@ from shiritaibot.core import PublicError, canonical, fingerprint
 from shiritaibot.core.logs import describe_session, get_logger
 from shiritaibot.i18n import LOCALES, Text, t
 from shiritaibot.prompts import prompt as prompt_text
-from shiritaibot.store import MEMORY_PROFILE_FILTER, context_window, memory_context_key
-from shiritaibot.store import visible_turns as visible_turns
 from shiritaibot.tokens import (
     count_messages_tokens,
     count_text_tokens,
@@ -77,6 +75,25 @@ def dialogue_message(message: dict) -> dict:
                 )
             content = original + context
     return {"role": role, "content": content}
+
+
+def prediction_message(message: dict) -> dict | None:
+    """Use the original input and its separately identified memory, never the assembled context."""
+    if message["role"] == "assistant":
+        text = message.get("content")
+        if not isinstance(text, str) or message.get("tool_calls"):
+            return None
+        return {"role": "assistant", "content": text}
+    original = message.get("_original_content")
+    if not isinstance(original, str) or message.get("_goal_continuation"):
+        return None
+    content = message.get("content")
+    span = message.get("_recall_span")
+    if isinstance(content, str) and isinstance(span, list) and len(span) == 2:
+        start, end = span
+        if type(start) is int and type(end) is int and len(original) <= start < end <= len(content):
+            original += "\n" + content[start:end]
+    return {"role": "user", "content": original}
 
 
 def _reference_values(value) -> Iterator[str | int]:
@@ -268,52 +285,35 @@ class ContextManager:
         dialogue_only: bool = False,
         history_budget: int | None = None,
         history_query: bool | None = None,
+        prediction_after: int | None = None,
     ) -> list[dict]:
         """Build the next turn's history, or summarize the whole window when called without an input."""
         force_compact = incoming is None
         self.compacted_turns = 0
-        key = memory_context_key(session, memory_profile)
-        epoch_seq, state, start = await context_window(
-            self.store, session, memory_profile, dialogue_only=dialogue_only
+        key = self.store.memory_context_key(session, memory_profile)
+        epoch_seq, state, start = await self.store.context_window(
+            session, memory_profile, dialogue_only=dialogue_only
         )
-        query = (
-            "SELECT seq,turn,data FROM active_messages AS messages WHERE session=? AND seq>? AND turn!=? "
-            f"AND {MEMORY_PROFILE_FILTER} AND COALESCE(json_extract(data,'$._command'),0)=0"
-        )
-        args = (session, start, current_turn, memory_profile)
-        if force_compact and current_turn:
-            # Keep the cursor before the active turn, even if another message
-            # (such as a handoff) was appended after its first archived row.
-            query += (
-                " AND seq < COALESCE((SELECT MIN(seq) FROM active_messages AS messages WHERE session=? AND turn=?),"
-                " messages.seq + 1)"
-            )
-            args = (*args, session, current_turn)
+        if prediction_after is not None:
+            # Work summaries can include tool output and excerpts from other sessions.
+            assert dialogue_only and not force_compact
+            start = max(start, prediction_after)
+            state = {}
         max_turns = cfg.context.max_turns
+        limit = max_turns * 4 if max_turns > 0 else 400
+        rows = await self.store.context_messages(
+            session, start, current_turn, memory_profile,
+            before_turn=force_compact, dialogue_limit=limit + 1 if dialogue_only else None,
+        )
+        dialogue_start = start
         if dialogue_only:
-            limit = max_turns * 4 if max_turns > 0 else 400
-            rows = await self.store.query(
-                query
-                + " AND (json_extract(data,'$.role')='user' OR (json_extract(data,'$.role')='assistant'"
-                + " AND length(trim(json_extract(data,'$.content')))>0)) ORDER BY seq DESC LIMIT ?",
-                (*args, limit + 1),
-            )
-            # The SQL row cap can cut off history before turn/token trimming runs.
             dialogue_start = rows.pop()["seq"] if len(rows) > limit else start
             rows.reverse()
-        else:
-            rows = await self.store.query(query + " ORDER BY seq", args)
-            if force_compact and not rows:
-                return []
+        elif force_compact and not rows:
+            return []
         summaries = {}
         if not dialogue_only and rows:
-            # Only use projections for turns present in the current memory epoch.
-            projections = await self.store.query(
-                "SELECT id,data FROM records WHERE kind='turn_context' AND scope=? "
-                "AND json_extract(data,'$.seq')>?",
-                (session, max(epoch_seq, state.get("seq", 0))),
-            )
-            summaries = {row["id"]: json.loads(row["data"]) for row in projections}
+            summaries = await self.store.turn_projections(session, max(epoch_seq, state.get("seq", 0)))
         groups: list[list[dict]] = []
         last_seq: list[int] = []
         previous = None
@@ -323,7 +323,7 @@ class ContextManager:
                 last_seq.append(row["seq"])
                 previous = row["turn"]
             last_seq[-1] = row["seq"]
-            data = json.loads(row["data"])
+            data = row["data"]
             projection = summaries.get(row["turn"])
             if projection and row["seq"] <= projection["seq"]:
                 if data["role"] != "user":
@@ -334,7 +334,10 @@ class ContextManager:
                             "_seq": row["seq"],
                         })
                     continue
-            if dialogue_only:
+            if prediction_after is not None:
+                if projected := prediction_message(data):
+                    groups[-1].append(projected)
+            elif dialogue_only:
                 groups[-1].append(dialogue_message(data))
             else:
                 groups[-1].append({**data, "_seq": row["seq"]})
@@ -361,10 +364,10 @@ class ContextManager:
                 for row in rows:
                     if row["seq"] <= dialogue_start:
                         continue
-                    if json.loads(row["data"])["role"] == "user":
+                    if row["data"]["role"] == "user":
                         break
                     dialogue_start = row["seq"]
-            if dialogue_start > start:
+            if prediction_after is None and dialogue_start > start:
                 await self.store.put(
                     "dialogue_window", key, {"seq": dialogue_start, "epoch_seq": epoch_seq}
                 )

@@ -13,8 +13,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
-from shiritaibot.adapters.qq_official import QQReplyStream
-from shiritaibot.agent.commands import cancel_web_queue, command, slash_command
+from shiritaibot.agent.commands import CommandHandler, cancel_web_queue, slash_command
 from shiritaibot.agent.context import (
     ContextManager,
     ReviewHistory,
@@ -25,8 +24,17 @@ from shiritaibot.agent.execution import TurnExecution, TurnLimit, TurnState
 from shiritaibot.agent.goals import GOAL_USAGE, Goals, remaining
 from shiritaibot.agent.group_context import GroupContextBlock, build_group_context
 from shiritaibot.agent.plan import attach_notes, plan_anchor, read_plan
+from shiritaibot.api.channel import ChannelHints, HintProvider, ReplyStream
 from shiritaibot.api.event import AgentResult, LLMRequest, LLMResponse, Turn
-from shiritaibot.config import is_feishu_session
+from shiritaibot.api.memory import MemoryProvider
+from shiritaibot.api.proactive import (
+    PREPARE_SESSION,
+    REPORT_TOOL,
+    LoopResult,
+    is_background_session,
+    parse_loop_result,
+    report_spec,
+)
 from shiritaibot.core import (
     NEEDS_INPUT,
     Context,
@@ -43,26 +51,9 @@ from shiritaibot.core import (
 )
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import Logger, brief, describe_session, get_logger
+from shiritaibot.core.tool_bundle import ToolBundle
 from shiritaibot.i18n import Locale, Text, normalize, t, use_locale
-from shiritaibot.meme.inject import meme_prompt
-from shiritaibot.memory.judge import recall_question
-from shiritaibot.memory.recall import MemoryDelivery, MemoryRecall
-from shiritaibot.proactive import (
-    PREPARE_SESSION,
-    REPORT_TOOL,
-    LoopResult,
-    parse_loop_result,
-    report_spec,
-)
 from shiritaibot.prompts import prompt as prompt_text
-from shiritaibot.store import (
-    branches,
-    context_window,
-    memory_context_key,
-    owner_memory_scope,
-    visible_turns,
-)
-from shiritaibot.tools.deferred import ToolBundle
 
 # Minimum Jev probability for Chat; the LLM router is likewise told to prefer Work.
 ROUTER_CHAT_THRESHOLD = 0.6
@@ -286,7 +277,7 @@ class SessionActor:
             and not ctx.background
             and not ctx.routine_event
             and not ctx.interject
-            and not ctx.session.startswith("web:")
+            and ctx.capabilities.debounce
             and self.queue.empty()
             and policy.debounce_enabled
             and policy.debounce_seconds > 0
@@ -329,7 +320,7 @@ class SessionActor:
         self.wake.set()
 
     def _wake_web_queue(self) -> None:
-        if self.session.startswith("web:"):
+        if self.context and self.context.capabilities.persistent_inbox:
             self.runtime.web_queue_wake.set()
 
     @staticmethod
@@ -425,25 +416,29 @@ class AgentRuntime:
         store,
         llm,
         registry,
-        memory_for,
+        memory: MemoryProvider | None,
         deliver,
         short_term=None,
         emotion=None,
         skills=None,
+        command_handler: CommandHandler | None = None,
     ):
         self.config, self.store, self.llm = config, store, llm
-        self.registry, self.memory_for, self.deliver = registry, memory_for, deliver
+        self.registry, self.memory, self.deliver = registry, memory, deliver
         self.wait_for_interaction: (
             Callable[[str, InteractionRequired, float], Awaitable[None]] | None
         ) = None
         # Turn -> P(the message relies on the past), from the router's decision model.
         self.recall_hints: dict[str, float] = {}
-        # shiritaibot.memory.history.HistoryIndex, set by the app; None disables hints.
         self.history_index: Any = None
         self.short_term = short_term
         self.emotion = emotion
         self.skills = skills
+        self.command_handler = command_handler or getattr(getattr(registry, "permissions", None), "command_handler", None)
         self.actors: dict[str, SessionActor] = {}
+        self.title_tasks: set[asyncio.Task] = set()
+        # Only fresh, user-initiated Web turns may request one ephemeral suggestion.
+        self.prediction_turns: deque[tuple[str, str]] = deque(maxlen=128)
         self.web_queue_wake = asyncio.Event()
         # shiritaibot.plugin.core.hooks.HookBus: plugin LLM / agent lifecycle hooks.
         self.hooks: Any = None
@@ -455,8 +450,9 @@ class AgentRuntime:
         self.goals = Goals(self)
         self.stop_computer_use: Callable[[Context], Awaitable[None]] | None = None
         self.deliver_group_reply: Callable[[str, str, str], Awaitable[None]] | None = None
-        self.open_qq_stream: Callable[[Context], Awaitable[QQReplyStream | None]] | None = None
-        self.close_qq_stream: Callable[[str, QQReplyStream, str], Awaitable[str]] | None = None
+        self.link_account: Callable[[Context, str], Awaitable[str | None]] | None = None
+        self.channel_hints: HintProvider | None = None
+        self.open_stream: Callable[[Context], Awaitable[ReplyStream | None]] | None = None
 
     async def session_locale(self, session: str) -> tuple[Locale, bool]:
         """The bot language for ``session`` and whether /lang chose it (docs/I18N.md).
@@ -464,7 +460,7 @@ class AgentRuntime:
         A /lang override is forced: replies use it whatever language the user writes in.
         Without one, the global default applies and replies follow the user.
         """
-        if session.startswith("background:"):
+        if is_background_session(session):
             # Background work reports to the owner, so it speaks the owner chat's language.
             session = self.config.value.owner_notification_session()
         row = await self.store.get("session_locale", session)
@@ -523,12 +519,12 @@ class AgentRuntime:
             )
             if not self.config.value.adapter_context_valid(ctx):
                 return "ignored"
-        if not ctx.routine_event and slash_command(text.strip()):
+        if self.command_handler and not ctx.routine_event and slash_command(text.strip()):
             shown = "/link" if text.strip().split(maxsplit=1)[0].lower() == "/link" else brief(text, 80)
             loop_logger(ctx, self.store).log(Text("agent.log.command", value=prompt_text("ROLE_OWNER") if ctx.owner else ctx.actor, brief=shown))
             locale, _ = await self.session_locale(ctx.session)
             with record_usage_for(ctx.session, ctx.user_id), use_locale(locale):
-                return await command(self, ctx, text)
+                return await self.command_handler(self, ctx, text)
         if ctx.user_id and not ctx.owner and not ctx.routine_event and text.strip().casefold() not in STOP_MESSAGES:
             quota = self.config.value.tier_for(ctx.user_tier).quota
             try:
@@ -572,8 +568,7 @@ class AgentRuntime:
         return bool(actor.goal_wake or actor.steering or actor.buffered or actor.ready or not actor.queue.empty())
 
     async def cancel_user_turns(self, user_id: str) -> None:
-        rows = await self.store.query("SELECT id FROM chat_sessions WHERE user_id=?", (user_id,))
-        sessions = {row["id"] for row in rows}
+        sessions = await self.store.user_sessions(user_id)
         tasks = [
             actor.task for key, actor in self.actors.items()
             if key in sessions or (actor.context and actor.context.user_id == user_id)
@@ -591,7 +586,7 @@ class AgentRuntime:
                 or cfg.context_memory(ctx) != previous.context_memory(ctx)
                 or (ctx.collaborative and cfg.team_library != previous.team_library)
             )) or (
-                not session.startswith(("background:", PREPARE_SESSION))
+                not is_background_session(session)
                 and (
                     cfg.session_memory(session) != previous.session_memory(session)
                     or cfg.knowledge.library_for(session, owner=cfg.is_owner_session(session))
@@ -609,8 +604,30 @@ class AgentRuntime:
         for actor in self.actors.values():
             actor.task.cancel()
         await asyncio.gather(*(a.task for a in self.actors.values()), return_exceptions=True)
+        for task in self.title_tasks:
+            task.cancel()
+        await asyncio.gather(*self.title_tasks, return_exceptions=True)
         if self.emotion:
             await self.emotion.close()
+
+    async def generate_web_title(self, session: str, seq: int, text: str, cfg) -> None:
+        from shiritaibot.store import web_input_parts
+
+        try:
+            body, _ = web_input_parts(text, merged=True)
+            if not body.strip() or not await self.store.needs_web_title(session, seq):
+                return
+            async with asyncio.timeout(15):
+                reply = await self.llm.complete(
+                    "light", prompt_text("WEB_CHAT_TITLE"),
+                    [{"role": "user", "content": body.strip()[:2000]}], [], settings=cfg, tool_free=True,
+                )
+            title = reply.text.strip().strip('"').strip()
+            if title and len(title.splitlines()) == 1 and len(title) <= 48:
+                await self.store.save_web_title(session, seq, title)
+        except Exception:
+            # The existing opening excerpt remains usable when generation fails.
+            return
 
     async def group_context(self, ctx: Context, cfg, tools: list[dict]) -> str:
         block = await build_group_context(
@@ -625,10 +642,10 @@ class AgentRuntime:
     ) -> str:
         """Excerpts of older owner chats this turn refers to; updates ``shown`` in place."""
         try:
-            visible = await visible_turns(
-                self.store, ctx.session, ctx.memory_profile, shown.values(), cutoff=cutoff
+            visible = await self.store.visible_turns(
+                ctx.session, ctx.memory_profile, shown.values(), cutoff=cutoff
             )
-            judge = self.memory_for(ctx.memory_profile).judge if self.memory_for else None
+            judge = self.memory.history_judge(ctx.memory_profile) if self.memory else None
             block, seqs = await self.history_index.hint(
                 ctx.session,
                 ctx.memory_profile,
@@ -688,14 +705,14 @@ class AgentRuntime:
                 },
             }
         }
-        if ctx.owner and not ctx.group and cfg.memory.inject:
-            # Asked in the same request, so memory recall gets its gate for free.
-            questions["recall"] = recall_question(prompt_text("ROUTER_RECALL_SUBJECT"))
+        if self.memory and (question := self.memory.question(ctx, cfg)):
+            questions["recall"] = question
         answers = await self.llm.decide("router", material, questions, settings=cfg)
         if answers is not None:
-            recall = answers.get("recall")
-            if isinstance(recall, dict) and isinstance(recall.get("noul"), (int, float)):
-                self.recall_hints[ctx.turn] = float(recall["noul"])
+            if self.memory and "recall" in questions:
+                recall = self.memory.probability(answers.get("recall"))
+                if recall is not None:
+                    self.recall_hints[ctx.turn] = recall
             # Calibrated probabilities: only a clear Chat verdict leaves the Work route.
             answer = answers["route"] if isinstance(answers["route"], dict) else {}
             chat = (answer.get("probabilities") or {}).get("chat", 0)
@@ -734,7 +751,7 @@ class AgentRuntime:
                 workspace = None
                 if ctx.collaborative:
                     workspace = ctx.files(self.store.home).workspace
-                elif ctx.session.startswith("web:"):
+                elif ctx.capabilities.workspace:
                     row = await self.store.get("web_workspace", ctx.session)
                     workspace = Path(row["path"]) if row else None
                 elif ctx.user_id and ctx.channel_ref and not ctx.group:
@@ -808,15 +825,15 @@ class AgentRuntime:
         ctx = replace(
             self.registry.permissions.context(ctx), turn=ctx.turn if actor is None else uid()
         )
-        if ctx.collaborative and self.memory_for and not ctx.interject:
-            await self.memory_for(ctx.memory_profile).anchor_user(ctx)
+        if ctx.collaborative and self.memory and not ctx.interject:
+            await self.memory.anchor_user(ctx)
         edited_seq = None
         if isinstance(actor, SessionActor):
             # Publish the new turn before it can append history. A manual summary
             # holding this lock can safely exclude the entire in-flight turn.
             async with self.history_locks.setdefault(ctx.session, asyncio.Lock()):
                 if ctx.web_edit_seq:
-                    edited_seq = await branches.fork(self.store, ctx, text)
+                    edited_seq = await self.store.fork_input(ctx, text)
                 actor.context = ctx
         execution_session = runtime_session(ctx)
         proactive = execution_session.startswith(PREPARE_SESSION)
@@ -874,19 +891,12 @@ class AgentRuntime:
             locale=locale,
             forced=forced,
         )
-        chat_system = system
-        session_hints = ""
-        if not ctx.background and ctx.channel.startswith(("private:", "group:")):
-            if not is_feishu_session(ctx.channel):
-                session_hints = meme_prompt(cfg)
-            else:
-                session_hints = prompt_text("FEISHU_SESSION")
-                chat_system += session_hints
-                file_tool = self.registry.tools.get("feishu_file_send")
-                if file_tool and self.registry.permissions.decision(ctx, file_tool) != "deny":
-                    session_hints += (
-                        prompt_text("FEISHU_FILES")
-                    )
+        hints = (
+            self.channel_hints(ctx, cfg, self.registry)
+            if self.channel_hints and not ctx.background else ChannelHints()
+        )
+        chat_system = system + hints.dialogue
+        session_hints = hints.work
         if ctx.interject:
             session_hints += (
                 prompt_text("INTERJECT")
@@ -931,7 +941,7 @@ class AgentRuntime:
             "steps": 0,
             "summary_eligible": ctx.summary_eligible and not ctx.routine_event,
             "memory_profile": ctx.memory_profile,
-            "memory_scope": owner_memory_scope(ctx.memory_profile)
+            "memory_scope": self.store.owner_memory_scope(ctx.memory_profile)
             if ctx.collaborative or ((ctx.owner and ctx.mode == "agent" or ctx.personal_memory) and not ctx.group)
             else f"shared:{ctx.memory_profile}"
             if cfg.shared_memory(ctx.memory_profile)
@@ -1013,6 +1023,7 @@ class AgentRuntime:
                     "kind": "chat_reply_end", "session": ctx.session,
                     "id": preview_id, "committed": committed,
                     "turn": ctx.turn, "answer_start": None if has_calls else answer_start,
+                    "text": preview_text if committed and not has_calls else "",
                 })
             preview_id = preview_text = ""
             answer_start = 0
@@ -1036,26 +1047,26 @@ class AgentRuntime:
             elif preview_timer is None:
                 preview_timer = asyncio.get_running_loop().call_later(0.04, emit_preview)
 
-        stream = actor is not None and not ctx.background and execution_session.startswith("web:") and ctx.stream_reply
+        stream = actor is not None and not ctx.background and execution_session == ctx.session and ctx.capabilities.preview and ctx.stream_reply
         # Response hooks can rewrite the entire output before it becomes visible.
         stream_text = stream and (hooks is None or not hooks.has("llm_response"))
-        qq_stream = None
+        reply_stream = None
 
-        async def finalize_qq_stream(text: str = "") -> str:
-            nonlocal qq_stream
-            if qq_stream is None or self.close_qq_stream is None:
+        async def finalize_reply_stream(text: str = "") -> str:
+            nonlocal reply_stream
+            if reply_stream is None:
                 return text
-            active, qq_stream = qq_stream, None
-            return await self.close_qq_stream(ctx.session, active, text)
+            active, reply_stream = reply_stream, None
+            return await active.finish(text)
 
-        async def begin_qq_stream() -> QQReplyStream | None:
+        async def begin_reply_stream() -> ReplyStream | None:
             if (
-                actor is not None and ctx.reply_anchor is not None
-                and not (ctx.background or ctx.group or attempt or proactive or cfg.meme.enabled)
-                and execution_session == ctx.session and self.open_qq_stream is not None
+                actor is not None
+                and not (ctx.background or attempt or proactive)
+                and execution_session == ctx.session and self.open_stream is not None
                 and (hooks is None or not hooks.has("llm_response"))
             ):
-                return await self.open_qq_stream(ctx)
+                return await self.open_stream(ctx)
             return None
 
         async def collect_steering() -> list[dict]:
@@ -1089,33 +1100,33 @@ class AgentRuntime:
                 # Skip context the conversation window already shows: this session's own
                 # turns, summaries injected by a visible turn and an unchanged mood.
                 # Background and routine turns read a different slice of history.
-                injected_key = memory_context_key(ctx.session, ctx.memory_profile)
+                injected_key = self.store.memory_context_key(ctx.session, ctx.memory_profile)
                 injected: dict = {}
                 foreground = actor is not None and not ctx.background and not ctx.routine_event
                 if foreground:
                     injected = await self.store.get("context_injected", injected_key) or {}
                 dialogue = (
                     cfg.agent_chat_handoff and route == "agent_chat" and actor is not None
-                    and ctx.channel.startswith(("private:", "web:"))
+                    and ctx.capabilities.dialogue
                 )
                 context = ContextManager(self.store, self.llm)
                 cutoff = None
                 if dialogue:
-                    if ctx.channel.startswith("private:") and not is_feishu_session(ctx.channel):
-                        chat_system += meme_prompt(cfg, tool_guidance=False)
                     chat_system += prompt_text("WORK_HANDOFF", marker=WORK_HANDOFF)
                     chat_window = await execution.history_budget(route, chat_system, [], tool_free=True)
-                    _, _, cutoff = await context_window(
-                        self.store, ctx.session, ctx.memory_profile, dialogue_only=True
+                    _, _, cutoff = await self.store.context_window(
+                        ctx.session, ctx.memory_profile, dialogue_only=True
                     )
                 chat_route = route in {"chat", "agent_chat"}
                 memory_budget = cfg.memory.chat_inject_chars if chat_route else cfg.memory.inject_chars
                 shared_memory = cfg.shared_memory(ctx.memory_profile)
                 recall_hint = self.recall_hints.pop(ctx.turn, None)
                 recall = None
-                if cfg.memory.inject and memory_budget > 0 and (private_memory or shared_memory):
-                    recall = MemoryRecall(self.memory_for(ctx.memory_profile))
-                delivery = MemoryDelivery() if dialogue and recall else None
+                if self.memory and cfg.memory.inject and memory_budget > 0 and (private_memory or shared_memory):
+                    recall = self.memory.recall(
+                        ctx, text, memory_budget, recall_hint, shared=shared_memory,
+                        chat_mode=chat_route, dialogue=dialogue,
+                    )
                 history_hint = (
                     foreground and private_memory and cfg.context.history_hint
                     and (not ctx.collaborative or ctx.access.granted("history_query", "core"))
@@ -1145,8 +1156,7 @@ class AgentRuntime:
                     if foreground:
                         shown_summaries = injected.get("short_term", {})
                         shown_emotion = injected.get("emotion") or {}
-                        visible = await visible_turns(
-                            self.store,
+                        visible = await self.store.visible_turns(
                             ctx.session,
                             ctx.memory_profile,
                             [
@@ -1169,19 +1179,9 @@ class AgentRuntime:
                         ):
                             emotion_block = ""
                     blocks = [emotion_block] if emotion_block else []
-                    if recall:
-                        blocks.append(
-                            await recall.render(
-                                ctx,
-                                text,
-                                memory_budget,
-                                recall_hint,
-                                shared=shared_memory,
-                                chat_mode=chat_route,
-                                cutoff=cutoff,
-                                delivery=delivery,
-                            )
-                        )
+                    recalled = await recall.render(cutoff=cutoff) if recall else ""
+                    if recalled:
+                        blocks.append(recalled)
                     history_shown = dict(injected.get("history", {}))
                     if history_hint:
                         blocks.append(
@@ -1191,6 +1191,10 @@ class AgentRuntime:
                         )
                     if summaries:
                         blocks.append(recent_lines(summaries, zone))
+                    context_prefix = (
+                        group_block.rendered + text
+                        + f"\n<context local_time='{clock}' timezone='{cfg.proactive.timezone}'>\n"
+                    )
                     user = {
                         "role": "user",
                         "_turn_input": True,
@@ -1198,11 +1202,12 @@ class AgentRuntime:
                         "_speaker": cfg.owner_name if ctx.owner else name or ctx.actor_name or ctx.actor,
                         "_original_content": text,
                         **({"_group_context": group_block.compact_text} if group_block.compact_text else {}),
-                        "content": group_block.rendered + text
-                        + f"\n<context local_time='{clock}' timezone='{cfg.proactive.timezone}'>\n"
-                        + "\n".join(block for block in blocks if block)
-                        + "\n</context>",
+                        "content": context_prefix + "\n".join(block for block in blocks if block) + "\n</context>",
                     }
+                    if recalled and ctx.web_message_ids:
+                        # Record the exact slice produced by recall, never infer trust from XML tags.
+                        start = len(context_prefix) + (len(emotion_block) + 1 if emotion_block else 0)
+                        user["_recall_span"] = [start, start + len(recalled)]
                     if not dialogue:
                         break
                     try:
@@ -1213,6 +1218,7 @@ class AgentRuntime:
                     except PublicError as exc:
                         prepare_error = exc
                         break
+                    assert cutoff is not None
                     if context.dialogue_start <= cutoff or not (recent or mood or recall or history_hint):
                         break
                     # Only discarded rows can change visibility. The cutoff strictly advances
@@ -1224,16 +1230,23 @@ class AgentRuntime:
                 # Interject turns carry a synthetic observation, not something anyone said.
                 if not ctx.interject:
                     if edited_seq is not None:
-                        await branches.complete_input(self.store, ctx, edited_seq, user)
+                        await self.store.complete_input(ctx, edited_seq, user)
                         user["_seq"] = edited_seq
                     elif group_block.cursor_seq:
                         await append(user, group_cursor=(group_block.cursor_seq, group_block.epoch_seq))
                     else:
                         await append(user)
+                    if (
+                        ctx.web_message_ids and ctx.session.startswith("web:") and ctx.session != "web:owner"
+                        and cfg.routes.get("light") and isinstance(user.get("_seq"), int)
+                    ):
+                        task = asyncio.create_task(self.generate_web_title(ctx.session, user["_seq"], text, cfg))
+                        self.title_tasks.add(task)
+                        task.add_done_callback(self.title_tasks.discard)
                 if prepare_error is not None:
                     raise prepare_error
-                if delivery is not None and recall is not None and not ctx.interject:
-                    await recall.record_delivery(ctx, delivery)
+                if dialogue and recall is not None and not ctx.interject:
+                    await recall.commit()
                 if foreground and not ctx.interject:
                     shown = dict(injected.get("short_term", {}))
                     shown.update((row["id"], ctx.turn) for row in summaries)
@@ -1269,19 +1282,19 @@ class AgentRuntime:
                         raise PublicError("agent.contextLimit")
                     # The tool-free request excludes plugin request injections as well as tool specs.
                     log.debug(Text("agent.log.agentChat", count=len(chat_history)))
-                    qq_stream = await begin_qq_stream()
+                    reply_stream = await begin_reply_stream()
                     opening = ""
 
                     def dialogue_delta(delta: str) -> None:
                         nonlocal opening
-                        assert qq_stream is not None
-                        if not delta or qq_stream.text:
-                            qq_stream.add(delta)
+                        assert reply_stream is not None
+                        if not delta or reply_stream.handle.text:
+                            reply_stream.handle.add(delta)
                             return
                         opening += delta
                         visible = opening.strip()
                         if visible and not WORK_HANDOFF.startswith(visible):
-                            qq_stream.add(opening)
+                            reply_stream.handle.add(opening)
                             opening = ""
 
                     chat_reply = await execution.work(
@@ -1294,13 +1307,13 @@ class AgentRuntime:
                         scope=ctx.session,
                         tool_free=True,
                         **(
-                            {"on_text": dialogue_delta} if qq_stream
+                            {"on_text": dialogue_delta} if reply_stream
                             else {"on_text": partial(preview, handoff=True)} if stream_text else {}
                         ),
                     )
                     if chat_reply.text.strip() == WORK_HANDOFF and not chat_reply.calls:
                         finish_preview()
-                        await finalize_qq_stream()
+                        await finalize_reply_stream()
                         chat_reply = None
                         route = "agent"
                         if selected_model:
@@ -1415,7 +1428,7 @@ class AgentRuntime:
                             request.messages, request.tools = deepcopy(history), deepcopy(tools)
                             await hooks.call("llm_request", info, request)
                         if not request.tools:
-                            qq_stream = await begin_qq_stream()
+                            reply_stream = await begin_reply_stream()
                         reply = await execution.work(
                             execution.complete,
                             route,
@@ -1425,7 +1438,7 @@ class AgentRuntime:
                             settings=cfg,
                             scope=ctx.session,
                             **(
-                                {"on_text": qq_stream.add} if qq_stream
+                                {"on_text": reply_stream.handle.add} if reply_stream
                                 else {"on_text": preview, "on_phase": preview_phase} if stream_text else {}
                             ),
                         )
@@ -1486,14 +1499,14 @@ class AgentRuntime:
                             if ctx.group_wake and self.deliver_group_reply:
                                 await self.deliver_group_reply(ctx.session, final, ctx.group_wake)
                             else:
-                                remaining_text = await finalize_qq_stream(final)
+                                remaining_text = await finalize_reply_stream(final)
                                 if remaining_text:
                                     await self.deliver(execution_session, remaining_text)
                         body["status"] = TurnState.WAITING_INPUT if waiting_text else TurnState.COMPLETED
                         return
                     if cfg.policy.max_steps == 1:
                         raise TurnLimit("steps")
-                    await finalize_qq_stream()
+                    await finalize_reply_stream()
                     # Main-loop text is visible before tools run; proactive turns
                     # deliver only their final structured notification decision.
                     if not proactive and not ctx.background and reply.text.strip():
@@ -1637,7 +1650,7 @@ class AgentRuntime:
             await self.deliver(execution_session, error)
         finally:
             finish_preview()
-            await finalize_qq_stream()
+            await finalize_reply_stream()
             await repair_checkpoint()
             body["model_steps"] = execution.steps
             if hooks is not None and hooks.has("agent_done"):
@@ -1650,7 +1663,13 @@ class AgentRuntime:
                 )
             body["finished"] = now().isoformat()
             await self.store.put("turn", ctx.turn, body, execution_session)
-            if ctx.session.startswith("web:") and not ctx.background:
+            if (
+                cfg.web_input_prediction and cfg.routes.get("light")
+                and ctx.web_message_ids and ctx.session.startswith("web:")
+                and body["status"] == "completed" and not ctx.background
+            ):
+                self.prediction_turns.append((ctx.session, ctx.turn))
+            if ctx.capabilities.persistent_inbox and not ctx.background:
                 self.store.bus.emit({
                     "kind": "web_task_finished", "id": ctx.turn, "session": ctx.session,
                     "status": body["status"],

@@ -183,7 +183,8 @@
       "group_default": "群聊默认设置",
       "private_default": "私聊默认设置",
       "owner_default": "主人默认设置",
-      "session": "此会话的设置",
+      "session": "会话配置",
+      "dm_policy_overrides": "私聊覆盖设置（SQLite）",
       "channel": "此账号的设置"
     },
     "user": "个人设置",

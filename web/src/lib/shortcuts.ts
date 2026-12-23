@@ -5,7 +5,7 @@ import { readValue } from "./composer";
 export const mac = desktop
   ? desktop.platform === "darwin"
   : /Mac|iPhone|iPad/.test(navigator.platform);
-export const globalActions = ["pet", "region", "screen"] as const;
+export const globalActions = ["pet", "voice", "region", "screen"] as const;
 export const workspaceActions = [
   "search",
   "newChat",

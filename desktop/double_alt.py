@@ -1,4 +1,4 @@
-"""Detect two standalone Alt/Option taps without a keyboard hook."""
+"""Detect standalone Alt/Option taps and holds without a keyboard hook."""
 
 import asyncio
 import ctypes
@@ -47,6 +47,7 @@ def mac_state():
 
 
 async def watch_double_alt(report):
+    held = False
     try:
         if sys.platform == "win32":
             sample = windows_state()
@@ -65,11 +66,18 @@ async def watch_double_alt(report):
             now = time.monotonic()
             # Windows' last-input timestamp also changes on Alt edges. A change
             # between edges indicates other input during or between the taps.
-            if chord or (marker != previous and (down == was_down or sys.platform == "darwin")):
+            other_input = marker != previous and (down == was_down or sys.platform == "darwin")
+            if chord or (other_input and (not held or sys.platform == "darwin")):
+                if held:
+                    held = False
+                    report(voiceHold="cancel")
                 pressed = first = None
             elif down and not was_down:
                 pressed = now
             elif was_down and not down:
+                if held:
+                    held = False
+                    report(voiceHold="up")
                 if pressed is None or now - pressed > 0.25:
                     first = None
                 elif first is not None and now - first <= 0.45:
@@ -77,5 +85,13 @@ async def watch_double_alt(report):
                     first = None
                 else:
                     first = now
+                pressed = None
+            elif down and pressed is not None and not held and now - pressed >= 0.4:
+                held = True
+                first = None
+                report(voiceHold="down")
     except (AttributeError, OSError):
         report(doubleAltAvailable=False)
+    finally:
+        if held:
+            report(voiceHold="cancel")

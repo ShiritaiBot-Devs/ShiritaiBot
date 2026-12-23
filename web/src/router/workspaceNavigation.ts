@@ -1,5 +1,6 @@
 import {
   Sun,
+  Mic,
   Globe,
   Smile,
   MonitorCog,
@@ -82,6 +83,7 @@ export const settingsSections = [
       "agents",
       "plugins",
       "search",
+      "voice",
     ],
   },
   { id: "data", pages: ["memory", "knowledge", "memes", "security", "about"] },
@@ -135,6 +137,7 @@ export const settingsGroups: WorkspaceGroup[] = [
   },
   { id: "agents", icon: Network, entries: [["settings/agents", "subagents"]] },
   { id: "plugins", icon: Puzzle, entries: [["settings/plugins", "plugins"]] },
+  { id: "voice", icon: Mic, entries: [["settings/voice", "settings"]] },
   { id: "search", icon: Globe, entries: [["settings/search", "settings"]] },
   {
     id: "memory",

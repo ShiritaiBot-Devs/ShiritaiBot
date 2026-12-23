@@ -4,10 +4,11 @@ import asyncio
 from functools import partial
 from pathlib import Path
 
-from shiritaibot.adapters.onebot11 import AdapterHub, OneBot
-from shiritaibot.adapters.qq_official import QQOfficial
+from shiritaibot.adapters.hub import AdapterHub
 from shiritaibot.agent import AgentRuntime
+from shiritaibot.api.adapter import Adapter
 from shiritaibot.auth import Permissions, Vault
+from shiritaibot.commands import command
 from shiritaibot.config import (
     BUILTIN_MEMORY_PROFILES,
     AdapterConfig,
@@ -33,15 +34,18 @@ from shiritaibot.memory import MemoryManager, ShortTermMemory
 from shiritaibot.memory.extract import MemoryExtractor
 from shiritaibot.memory.history import HistoryIndex
 from shiritaibot.memory.maintenance import MemoryMaintenance
+from shiritaibot.memory.provider import ProfileMemory
 from shiritaibot.plugin.core import PluginManager
 from shiritaibot.proactive import PREPARE_SESSION, ProactiveEngine
 from shiritaibot.routine import RoutineManager
 from shiritaibot.skill import SkillManager
 from shiritaibot.store import Store
+from shiritaibot.stt import SttManager
 from shiritaibot.subagent import SubagentManager
 from shiritaibot.subagent.native import NativeRunner
 from shiritaibot.tools import ToolRegistry
 from shiritaibot.tools.builtin import register_builtin
+from shiritaibot.tts import TtsManager
 from shiritaibot.watch import WatchManager
 
 log = get_logger("ShiritaiBot")
@@ -66,7 +70,8 @@ class FeishuAdapterConflict(PublicError):
 
 
 class Application:
-    def __init__(self, home: Path, *, desktop: bool = False):
+    def __init__(self, home: Path, *, desktop: bool = False, adapters: tuple[Adapter, ...] = ()):
+        self.adapter_types = adapters
         self.home = home.resolve()
         self.desktop = desktop
         self.bus = EventBus()
@@ -96,6 +101,10 @@ class Application:
         self.registry = ToolRegistry(self.permissions, self.store)
         await self.refresh_secret_list()
         self.llm = ProviderManager(self.config, self.vault, self.store)
+        self.stt = SttManager(self.config, self.vault, self.store, self.llm)
+        self.tts = TtsManager(self.config, self.vault)
+        self.bus.emit({"kind": "tts_status", **self.tts.status()})
+        self.bus.emit({"kind": "stt_status", **self.stt.status()})
         self.permissions.llm = self.llm
         self.memory = MemoryManager(self.store, self.config, self.llm)
         self.permissions.memory_for = self.memory_for
@@ -113,7 +122,8 @@ class Application:
         await self.open_knowledge_libraries(self.config.value)
         from shiritaibot.auth.team import TeamDirectory
 
-        self.adapters = AdapterHub(self.config, self.vault, self.store)
+        self.adapters = AdapterHub(self.config, self.vault, self.store, adapters=self.adapter_types)
+        self.adapters.voice = self.stt.channel_audio
         self.team = TeamDirectory(self)
         self.permissions.approval_endpoint = self.team.connected
         self.adapters.team = self.team
@@ -169,11 +179,12 @@ class Application:
             self.store,
             self.llm,
             self.registry,
-            self.memory_for,
+            ProfileMemory(self.memory_for),
             self.deliver,
             self.short_term,
             emotion=self.emotion,
             skills=self.skills,
+            command_handler=command,
         )
         self.runtime.hooks = self.plugins.hooks
         self.runtime.ensure_user_memory = self.ensure_user_memory
@@ -184,8 +195,9 @@ class Application:
         self.adapters.runtime, self.adapters.permissions = self.runtime, self.permissions
         self.adapters.heartflow = Heartflow(self.runtime, self.adapters.enqueue)
         self.runtime.deliver_group_reply = self.adapters.deliver_group_reply
-        self.runtime.open_qq_stream = self.adapters.open_qq_stream
-        self.runtime.close_qq_stream = self.adapters.close_qq_stream
+        self.runtime.channel_hints = self.adapters.channel_hints
+        self.runtime.link_account = self.adapters.link_account
+        self.runtime.open_stream = self.adapters.open_stream
         self.permissions.notify = self.notify_approval
         self.proactive.notify_interaction = partial(self.adapters.notify_owner, handoff=False)
         self.runtime.wait_for_interaction = self.proactive.wait_for_interaction
@@ -499,27 +511,27 @@ class Application:
                 settings, expected_version=expected_version, preserve_adapter_secrets=False
             )
 
-    async def enable_joined_group(self, bot: OneBot | QQOfficial, group_id: str) -> None:
+    async def enable_joined_group(self, cfg: AdapterConfig, bot: object, group_id: str) -> None:
         async with self.configure_lock:
-            if self.adapters.instances.get(bot.config.id) is not bot:
+            if self.adapters.instances.get(cfg.id) is not bot:
                 return
             # A socket disconnect can cancel the consumer during the TOML write.
             # Finish publishing this update before releasing the configuration lock.
-            commit = asyncio.create_task(self._save_joined_group(bot, group_id))
+            commit = asyncio.create_task(self._save_joined_group(cfg, group_id))
             try:
                 await asyncio.shield(commit)
             except asyncio.CancelledError:
                 await commit
                 raise
 
-    async def _save_joined_group(self, bot: OneBot | QQOfficial, group_id: str) -> None:
+    async def _save_joined_group(self, cfg: AdapterConfig, group_id: str) -> None:
         while True:
             version = self.config.version
             settings = self.config.value.model_copy(deep=True)
-            adapter = next((item for item in settings.adapters if item.id == bot.config.id), None)
+            adapter = next((item for item in settings.adapters if item.id == cfg.id), None)
             if (
                 adapter is None
-                or adapter != bot.config
+                or adapter != cfg
                 or not settings.access.enable_joined_group(adapter, group_id)
             ):
                 return
@@ -528,7 +540,7 @@ class Application:
             except ConfigRevisionConflict:
                 continue
             self.bus.emit({"kind": "onebot_group_enabled"})
-            bot.log.log(Text("adapters.log.groupAutoEnabled", target=group_id))
+            get_logger(cfg.id).log(Text("adapters.log.groupAutoEnabled", target=group_id))
             return
 
     async def add_feishu_adapter(self, adapter: AdapterConfig) -> int:
@@ -557,6 +569,7 @@ class Application:
         expected_version: int | None = None,
         preserve_adapter_secrets: bool = True,
     ) -> None:
+        self.adapters.validate(settings)
         log.log("app.log.reloading")
         previous = self.config.value
         settings = settings.model_copy(deep=True)
@@ -575,6 +588,11 @@ class Application:
         await self.open_memory_profiles(settings)
         await self.open_knowledge_libraries(settings)
         await self.config.save(settings, expected_version=expected_version)
+        if settings.stt != previous.stt:
+            self.stt.failures.clear()
+            self.bus.emit({"kind": "stt_status", **self.stt.status()})
+        if settings.tts != previous.tts:
+            self.bus.emit({"kind": "tts_status", **self.tts.status()})
         if previous.limits.routine_retention_days != settings.limits.routine_retention_days:
             self.routine.pruned = 0
         if previous.limits != settings.limits:

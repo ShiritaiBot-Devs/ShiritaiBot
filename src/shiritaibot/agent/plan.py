@@ -1,6 +1,5 @@
 from shiritaibot.core import PublicError, canonical
 from shiritaibot.i18n import t
-from shiritaibot.store import memory_context_key
 
 PLAN_STATUSES = {
     "pending": {"in_progress", "skipped"},
@@ -26,7 +25,7 @@ PLAN_SCHEMA = {
 
 
 async def read_plan(store, session, profile):
-    row = await store.get("session_tasks", memory_context_key(session, profile))
+    row = await store.get("session_tasks", store.memory_context_key(session, profile))
     return row["steps"] if row else []
 
 
@@ -65,20 +64,22 @@ def attach_notes(history: list[dict], notes: list[str], sent_tail: dict | None) 
 
 async def update_plan(store, ctx, steps):
     old = {step["id"]: step["status"] for step in await read_plan(store, ctx.session, ctx.memory_profile)}
+    if old and all(status in {"completed", "skipped"} for status in old.values()):
+        old.clear()
     if len({step["id"] for step in steps}) != len(steps):
         raise PublicError("agent.execution.planInvalid")
     for step in steps:
         previous = old.get(step["id"])
         if previous and step["status"] != previous and step["status"] not in PLAN_STATUSES[previous]:
             raise PublicError("agent.execution.planTransition", id=step["id"])
-    key = memory_context_key(ctx.session, ctx.memory_profile)
+    key = store.memory_context_key(ctx.session, ctx.memory_profile)
     await store.put("session_tasks", key, {"steps": steps}, ctx.session)
     store.bus.emit({"kind": "task_plan", "session": ctx.session})
     return {"updated": True}
 
 
 async def clear_plan(store, session, profile, *, archive=""):
-    key = memory_context_key(session, profile)
+    key = store.memory_context_key(session, profile)
     if archive and (row := await store.get("session_tasks", key)):
         await store.put("task_plan_archive", archive, {"steps": row["steps"]}, session)
     await store.delete("session_tasks", key)

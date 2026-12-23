@@ -37,6 +37,11 @@
     "global": "跟随全局默认",
     "light": "使用分诊与摘要路由"
   },
+  "prediction": {
+    "label": "预测下一条消息",
+    "description": "WebUI 回复结束后显示建议。按 Tab 或 → 填入草稿，Esc 关闭。",
+    "help": "开启后会将当前上下文窗口内的对话正文和召回记忆发送给 Light 模型，可能产生额外费用。建议不会自动发送。"
+  },
   "handoff": {
     "description": "遇到多步任务或需要核查细节时交给 Agent Work。",
     "label": "Chat 转 Work 判断",

@@ -107,6 +107,22 @@ def record_usage_for(session: str, user_id: str = ""):
 
 
 @dataclass(frozen=True, slots=True)
+class ChannelCapabilities:
+    debounce: bool = True
+    dialogue: bool = False
+    preview: bool = False
+    persistent_inbox: bool = False
+    workspace: bool = False
+
+
+LOCAL_CHAT = ChannelCapabilities(
+    debounce=False, dialogue=True, preview=True, persistent_inbox=True, workspace=True,
+)
+DIRECT_CHAT = ChannelCapabilities(dialogue=True)
+GROUP_CHAT = ChannelCapabilities()
+
+
+@dataclass(frozen=True, slots=True)
 class Context:
     session: str
     actor: str
@@ -152,6 +168,16 @@ class Context:
     full_access: bool = False
     # Bound by Permissions for each evaluation, including nested tool calls.
     active_tool: str = ""
+    channel_capabilities: ChannelCapabilities | None = None
+
+    @property
+    def capabilities(self) -> ChannelCapabilities:
+        if self.channel_capabilities is not None:
+            return self.channel_capabilities
+        # Older snapshots and programmatic callers only supply a channel address.
+        if self.session.startswith("web:"):
+            return LOCAL_CHAT
+        return DIRECT_CHAT if self.channel.startswith("private:") else GROUP_CHAT
 
     @property
     def access(self) -> SessionAccess:

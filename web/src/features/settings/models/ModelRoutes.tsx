@@ -2,7 +2,7 @@ import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ArrowUp, Trash2 } from "lucide-react";
+import { OrderedRoute } from "../../../ui/OrderedRoute";
 import {
   ROUTES,
   GLOBAL_ONLY_ROUTES,
@@ -15,7 +15,7 @@ import type { ConfigPageProps } from "../../../pages/common";
 import { SessionPicker } from "../../../components/SessionPicker";
 import { modelOptions } from "../../../components/ModelOptions";
 import { SettingSection, SettingsFields } from "../SettingsFields";
-import { SettingRow, Switch, IconButton } from "../../../ui/workspace";
+import { SettingRow, Switch } from "../../../ui/workspace";
 import { VISION_FIELDS } from "../../../config/schema";
 export function ModelRoutes({
   config,
@@ -87,8 +87,13 @@ export function ModelRoutes({
           />
         ) : (
           <>
-            {(["agent_split", "agent_chat_handoff"] as const).map((key, i) => {
-              const name = i ? "handoff" : "split";
+            {(
+              [
+                ["agent_split", "split"],
+                ["agent_chat_handoff", "handoff"],
+                ["web_input_prediction", "prediction"],
+              ] as const
+            ).map(([key, name]) => {
               return (
                 <SettingRow
                   key={key}
@@ -99,7 +104,9 @@ export function ModelRoutes({
                   <Switch
                     label={t(`${name}.label`)}
                     value={!!config[key]}
-                    disabled={i === 1 && !config.agent_split}
+                    disabled={
+                      key === "agent_chat_handoff" && !config.agent_split
+                    }
                     onChange={(v) => setConfig({ ...config, [key]: v })}
                   />
                 </SettingRow>
@@ -162,40 +169,12 @@ export function ModelRoutes({
                   }}
                 />
               </SettingRow>
-              {ids.length > 0 && (
-                <ol className="model-route-list" aria-label={tx(label)}>
-                  {ids.map((id, i) => (
-                    <li key={i}>
-                      <div>
-                        <span>{modelNameById(config.models, id)}</span>
-                        <IconButton
-                          disabled={!i}
-                          label={t("moveUpLabel", { model: id })}
-                          onClick={() => {
-                            const next = [...ids];
-                            [next[i - 1], next[i]] = [next[i], next[i - 1]];
-                            update(key, next);
-                          }}
-                        >
-                          <ArrowUp size={14} />
-                        </IconButton>
-                        <IconButton
-                          className="work-danger"
-                          label={t("removeFromRoute", { model: id })}
-                          onClick={() =>
-                            update(
-                              key,
-                              ids.filter((_, j) => j !== i),
-                            )
-                          }
-                        >
-                          <Trash2 size={14} />
-                        </IconButton>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              )}
+              <OrderedRoute
+                ids={ids}
+                label={tx(label)}
+                name={(id) => modelNameById(config.models, id)}
+                onChange={(next) => update(key, next)}
+              />
             </div>
           );
         })}

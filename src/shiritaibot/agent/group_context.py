@@ -9,7 +9,6 @@ from shiritaibot.core import Context, PublicError
 from shiritaibot.core.logs import describe_session, get_logger
 from shiritaibot.core.text import clip_image_text
 from shiritaibot.prompts import prompt
-from shiritaibot.store import MEMORY_PROFILE_FILTER, memory_context_key
 
 log = get_logger("agent.context.log.source")
 
@@ -36,7 +35,7 @@ async def build_group_context(store, llm, ctx: Context, cfg, *, can_query: bool,
         return GroupContextBlock()
     settings = cfg.group_context
     profile = ctx.memory_profile
-    key = memory_context_key(ctx.session, profile)
+    key = store.memory_context_key(ctx.session, profile)
     epoch_seq = after = 0
     inputs = set(ctx.group_input_seqs)
     through = max(inputs, default=0) if not snapshot else 0
@@ -66,15 +65,10 @@ async def build_group_context(store, llm, ctx: Context, cfg, *, can_query: bool,
                     rows.pop(i)
                     break
     if not snapshot and any(row["message_id"].startswith("outbox:self:") for row in rows):
-        last = await store.query(
-            "SELECT json_extract(data,'$.content') AS text FROM messages WHERE session=? "
-            f"AND seq>? AND {MEMORY_PROFILE_FILTER} AND json_extract(data,'$.role')='assistant' "
-            "AND json_type(data,'$.content')='text' AND length(trim(json_extract(data,'$.content')))>0 "
-            "ORDER BY seq DESC LIMIT 1", (ctx.session, epoch_seq, profile),
-        )
+        last = await store.last_assistant_text(ctx.session, epoch_seq, profile)
         if last:
             for i, row in enumerate(rows):
-                if row["message_id"].startswith("outbox:self:") and row["text"].strip() == last[0]["text"].strip():
+                if row["message_id"].startswith("outbox:self:") and row["text"].strip() == last.strip():
                     rows.pop(i)
                     break
 

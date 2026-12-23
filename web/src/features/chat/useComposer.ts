@@ -11,7 +11,6 @@ import {
   modelNameById,
 } from "../../lib/models";
 import {
-  composerHeight,
   draftKey,
   modelKey,
   PRESETS,
@@ -32,6 +31,8 @@ export interface ComposerProps {
   act: Action;
   session: string;
   running?: boolean;
+  replySeq?: number;
+  predictionBlocked?: boolean;
   submitting?: boolean;
   onConfigure?: (command: string) => void;
   onSend: (text: string, attachments?: ChatAttachment[]) => void;
@@ -98,13 +99,6 @@ export function useComposer({
     if (!onConfigure) writeValue(draftKey(session), text);
   }, [session, text, onConfigure]);
 
-  useEffect(() => {
-    const element = inputRef.current;
-    if (!element) return;
-    element.style.height = "auto";
-    element.style.height = composerHeight(element.scrollHeight) + "px";
-  }, [text]);
-
   const providers = new Set(
     (config.data?.providers ?? [])
       .filter((row) => row.enabled)
@@ -167,8 +161,8 @@ export function useComposer({
     onSend("/stop");
   }
 
-  function send() {
-    const message = text.trim();
+  function send(value = text) {
+    const message = value.trim();
     if (uploading || (!message && !attachments.length)) return;
     if (onConfigure) {
       writeValue(modelKey(session), model);
@@ -316,6 +310,8 @@ export function useComposer({
     sendLabel,
     currentPreset,
     presetLabel,
+    predictionEnabled: !!config.data?.web_input_prediction,
+    catalog: tools.data,
     matches,
     active,
     pick,

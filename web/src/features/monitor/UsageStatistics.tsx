@@ -327,6 +327,26 @@ export function UsageStatistics({
           </MetricStrip>
         )}
       </section>
+      {data?.speech && data.speech.calls > 0 && (
+        <section>
+          <SectionHeader title={t("speech.title")} />
+          <MetricStrip className="monitor-metrics">
+            {(
+              [
+                ["calls", formatNumber(data.speech.calls)],
+                ["failures", formatNumber(data.speech.failures)],
+                ["seconds", formatNumber(Math.round(data.speech.seconds))],
+                ["cost", totalCost(data.speech.costs, currency, rate)],
+              ] as const
+            ).map(([key, value]) => (
+              <div key={key}>
+                <span>{t(`speech.${key}`)}</span>
+                <strong>{value}</strong>
+              </div>
+            ))}
+          </MetricStrip>
+        </section>
+      )}
       {data && totals && (
         <>
           <UsageTrends stats={data} names={names} />

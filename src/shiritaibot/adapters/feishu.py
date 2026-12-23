@@ -19,10 +19,20 @@ from shiritaibot.adapters.feishu_transport import (
     FeishuTransport,
     ResourceTooLarge,
 )
+from shiritaibot.adapters.voice import VoiceTranscriber
 from shiritaibot.agent.commands import builtin_slash, slash_command
 from shiritaibot.api.event import MessageEvent
 from shiritaibot.config import AdapterConfig, ConfigService
-from shiritaibot.core import ApprovalPort, Context, PublicError, RuntimePort, now, uid
+from shiritaibot.core import (
+    DIRECT_CHAT,
+    GROUP_CHAT,
+    ApprovalPort,
+    Context,
+    PublicError,
+    RuntimePort,
+    now,
+    uid,
+)
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
 from shiritaibot.core.media import human_size
@@ -56,8 +66,8 @@ FEISHU_MESSAGE = re.compile(r"om_[A-Za-z0-9_-]{1,128}")
 def feishu_segments(kind: str, text: str, key: str, name: str, message_id: str) -> list[dict]:
     """OneBot-style segments for plugins: the text, then an image or file by its key."""
     parts = [{"type": "text", "data": {"text": text}}] if text else []
-    if kind in {"image", "file"} and FEISHU_KEY.fullmatch(key or ""):
-        parts.append({"type": kind, "data": {"key": key, "name": name, "message_id": message_id}})
+    if kind in {"image", "file", "audio"} and FEISHU_KEY.fullmatch(key or ""):
+        parts.append({"type": "record" if kind == "audio" else kind, "data": {"key": key, "name": name, "message_id": message_id}})
     return parts
 
 
@@ -77,11 +87,13 @@ class Feishu:
         settings: ConfigService,
         active_context: Callable[[Context], bool] | None = None,
         identity_notice: Callable[[str, str], Awaitable[None]] | None = None,
+        voice: VoiceTranscriber | None = None,
     ) -> None:
         self.config, self.vault, self.store = config, vault, store
         self.dm = getattr(store, "dm", None)
         self.runtime, self.permissions, self.reply, self.hooks = runtime, permissions, reply, hooks
         self.settings = settings
+        self.voice = voice
         self.active_context = active_context
         self.identity_notice = identity_notice or reply
         self.log = get_logger(config.id)
@@ -236,6 +248,7 @@ class Feishu:
             "agent" if owner else "chat",
             owner,
             group,
+            channel_capabilities=GROUP_CHAT if group else DIRECT_CHAT,
             memory_profile=settings.session_memory(channel)
             if self.settings
             else ("default" if group else cfg.memory_profile),
@@ -278,6 +291,26 @@ class Feishu:
                 user_name=ctx.user_name, verified_owner=ctx.verified_owner,
             ))
         forward = ""
+        voice_wake = False
+        if (
+            self.voice is not None and message.message_type == "audio"
+            and settings.stt.enabled and settings.stt.transcribe_im_voice
+            and (not group or prefix or self.self_id in message.mentions)
+            and (group or not settings.private_require_keyword or settings.matches_wake_keyword(text))
+            and (transport := self.transport) is not None
+            and FEISHU_MESSAGE.fullmatch(message.message_id)
+            and FEISHU_KEY.fullmatch(message.attachment_key)
+        ):
+            async def download(limit: int) -> bytes:
+                try:
+                    return await transport.read_resource(message.message_id, message.attachment_key, "file", limit)
+                except (ResourceTooLarge, FeishuSendError):
+                    return b""
+
+            forward = await self.voice(download)
+            voice_wake = bool(forward)
+            if not forward:
+                forward = t("markers.voice")
         if message.message_type == "merge_forward":
             if not group and self.settings.value.private_require_keyword:
                 return
@@ -313,7 +346,7 @@ class Feishu:
                 message.sender_id,
                 "",
                 forward or text,
-                bool(prefix or mentioned_command),
+                bool(prefix or mentioned_command or voice_wake),
                 memory_profile=ctx.memory_profile,
             )
             ctx = replace(ctx, group_input_seqs=(seq,))
@@ -365,7 +398,7 @@ class Feishu:
                                      message.attachment_name, message.message_id),
             raw=message.raw,
         )
-        if (group and not (prefix or mentioned_command)) or (
+        if (group and not (prefix or mentioned_command or voice_wake)) or (
             not group and settings.private_require_keyword and not keyword
             and text.startswith("/") and not slash_command(text)
         ):

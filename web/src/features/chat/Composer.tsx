@@ -10,16 +10,19 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PRESETS, SEND_MODES } from "../../lib/composer";
+import { composerHeight, PRESETS, SEND_MODES } from "../../lib/composer";
 import { IconButton } from "../../ui/workspace";
 import { ContextUsageDetails } from "../../components/ContextUsageDetails";
 import { useFullAccessConfirmation } from "../../components/FullAccessConfirmation";
 import { ChatAttachments } from "./ChatAttachments";
 import { ComposerMenu, ComposerOptions } from "./ComposerMenu";
 import { WorkspaceChip } from "./WorkspaceChip";
+import { useVoiceInput } from "../../hooks/useVoiceInput";
+import { VoiceButton, VoiceCaption } from "./VoiceCaption";
 import { useComposer, type ComposerProps } from "./useComposer";
+import { useInputPrediction } from "./useInputPrediction";
 import "./thread-composer.css";
 
 export function ContextGauge({
@@ -80,23 +83,90 @@ export function ContextGauge({
 }
 
 export function Composer(props: ComposerProps) {
-  const { t } = useTranslation("composer");
+  const { t } = useTranslation(["composer", "permissions"]);
   const state = useComposer(props);
+  const source = state.catalog?.policy_source;
   const { selectPreset, warningDialog } = useFullAccessConfirmation(
     props.session,
     state.choosePreset,
   );
   const fileInput = useRef<HTMLInputElement>(null);
   const commandsId = useId();
+  const voiceStatus = useQuery({
+    queryKey: ["stt-status"],
+    queryFn: () => props.client.sttStatus(),
+    refetchInterval: 5000,
+  }).data;
   const ready = Boolean(state.text.trim() || state.attachments.length);
-  const stopping = props.running && !ready;
+  const startedEmpty = useRef(false);
+  const voice = useVoiceInput(
+    props.client,
+    voiceStatus,
+    (text) => {
+      const combined = [state.text.trimEnd(), text]
+        .filter(Boolean)
+        .join(" ")
+        .slice(0, 32000);
+      if (
+        voiceStatus?.auto_send &&
+        startedEmpty.current &&
+        !ready &&
+        !state.uploading &&
+        !props.submitting &&
+        !state.queue.sending
+      )
+        state.send(combined);
+      else state.edit(combined);
+      state.inputRef.current?.focus();
+    },
+    props.session,
+  );
+  const startVoice = {
+    ...voice,
+    start: () => {
+      startedEmpty.current = !ready && !state.uploading;
+      return voice.start();
+    },
+  };
+  function cancelVoice() {
+    voice.cancel();
+    state.inputRef.current?.focus();
+  }
+  const [composing, setComposing] = useState(false);
+  const prediction = useInputPrediction(
+    props.client,
+    props.session,
+    props.replySeq,
+    state.workspace?.path,
+    state.predictionEnabled &&
+      !props.onConfigure &&
+      !props.running &&
+      !props.submitting &&
+      !props.predictionBlocked &&
+      !composing &&
+      !voice.active &&
+      !state.text &&
+      !state.uploading &&
+      !state.attachments.length &&
+      !state.queue.items.length &&
+      !state.queue.sending,
+  );
+  useEffect(() => {
+    const element = state.inputRef.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = composerHeight(element.scrollHeight) + "px";
+  }, [state.text, prediction.text, state.inputRef]);
+
+  const stopping = props.running && !ready && !voice.active;
   return (
     <form
       className="thread-composer"
       inert={props.submitting || state.queue.sending}
       onSubmit={(event) => {
         event.preventDefault();
-        state.send();
+        if (voice.active) void voice.stop();
+        else state.send();
       }}
     >
       <ChatAttachments
@@ -158,9 +228,9 @@ export function Composer(props: ComposerProps) {
           ))}
         </div>
       )}
+      <VoiceCaption voice={voice} onCancel={cancelVoice} />
       <textarea
         ref={state.inputRef}
-        rows={1}
         value={state.text}
         aria-label={t("message")}
         aria-autocomplete="list"
@@ -168,9 +238,46 @@ export function Composer(props: ComposerProps) {
         aria-activedescendant={
           state.active >= 0 ? "command-option-" + state.active : undefined
         }
-        placeholder={t("placeholder")}
+        placeholder={prediction.text || t("placeholder")}
+        rows={1}
+        onCompositionStart={() => setComposing(true)}
+        onCompositionEnd={() => setComposing(false)}
         onChange={(event) => state.edit(event.target.value)}
-        onKeyDown={state.onKeyDown}
+        onKeyDown={(event) => {
+          if (
+            prediction.text &&
+            !event.nativeEvent.isComposing &&
+            !event.ctrlKey &&
+            !event.altKey &&
+            !event.metaKey &&
+            !event.shiftKey
+          ) {
+            const input = event.currentTarget;
+            const accept =
+              event.key === "Tab" ||
+              (event.key === "ArrowRight" &&
+                input.selectionStart === input.value.length &&
+                input.selectionEnd === input.value.length);
+            if (accept && !prediction.canAccept()) {
+              prediction.dismiss();
+              return;
+            }
+            if (accept || event.key === "Escape") {
+              event.preventDefault();
+              if (accept) state.edit(prediction.text);
+              prediction.dismiss();
+              return;
+            }
+          }
+          if (voice.active && !event.nativeEvent.isComposing) {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              if (voice.canStop) void voice.stop();
+              return;
+            }
+          }
+          state.onKeyDown(event);
+        }}
       />
       <div className="thread-composer-bar">
         <div className="thread-composer-tools">
@@ -180,7 +287,12 @@ export function Composer(props: ComposerProps) {
             multiple
             hidden
             onChange={(event) => {
-              void state.upload(Array.from(event.currentTarget.files ?? []));
+              const files = Array.from(event.currentTarget.files ?? []);
+              if (files.length) {
+                // An attachment selected during recording requires review even if removed later.
+                startedEmpty.current = false;
+                void state.upload(files);
+              }
               event.currentTarget.value = "";
             }}
           />
@@ -191,6 +303,9 @@ export function Composer(props: ComposerProps) {
           >
             <Paperclip size={16} />
           </IconButton>
+          {(voiceStatus?.ready || voice.active) && (
+            <VoiceButton voice={startVoice} />
+          )}
           <WorkspaceChip
             client={props.client}
             act={props.act}
@@ -244,6 +359,18 @@ export function Composer(props: ComposerProps) {
             display={state.presetLabel}
             icon={<ShieldCheck size={15} />}
           >
+            {source && (
+              <Menu.Group>
+                <Menu.Label>
+                  {t("permissions:check.approval", {
+                    source: t(`permissions:check.sources.${source}`),
+                  })}
+                  {state.catalog?.source === "dm_policy_overrides" &&
+                    source !== "dm_policy_overrides" &&
+                    " + " + t("permissions:check.sources.dm_policy_overrides")}
+                </Menu.Label>
+              </Menu.Group>
+            )}
             <ComposerOptions
               options={PRESETS}
               value={state.currentPreset}
@@ -258,7 +385,7 @@ export function Composer(props: ComposerProps) {
           <button
             className="thread-send"
             type={stopping ? "button" : "submit"}
-            disabled={!stopping && (state.uploading || !ready)}
+            disabled={!stopping && (state.uploading || !ready || voice.active)}
             aria-label={t(stopping ? "stop" : "send")}
             onClick={stopping ? state.stop : undefined}
           >

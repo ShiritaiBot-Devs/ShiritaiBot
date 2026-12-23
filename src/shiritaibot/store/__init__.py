@@ -10,7 +10,7 @@ from typing import Any
 import aiosqlite
 
 from shiritaibot.config import RuntimeLimits
-from shiritaibot.core import EventBus, PublicError, canonical, now, session_dir, uid
+from shiritaibot.core import Context, EventBus, PublicError, canonical, now, session_dir, uid
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import LOCALES, Locale, Text, normalize, t
 from shiritaibot.store.dm import DirectChats
@@ -30,6 +30,13 @@ FINISH_WEB_RECEIPTS = (
     "WHERE kind='web_receipt' AND scope=? "
 )
 ACTIVE_WEB_RECEIPT = "AND json_extract(data,'$.status') IN ('waiting','dispatching','executing','queued','steering') "
+
+# Keep title generation and the sidebar excerpt on the same visible message.
+WEB_OPENING = """
+    json_extract(data,'$.role')='user'
+    AND (coalesce(json_extract(data,'$._command'),0)=0
+         OR NOT is_settings_command(json_extract(data,'$.content')))
+"""
 
 
 def is_settings_command(text: str | None) -> bool:
@@ -134,6 +141,79 @@ def web_input_parts(text: str, *, merged: bool = False) -> tuple[str, list[dict[
 
 
 class Store:
+    memory_context_key = staticmethod(memory_context_key)
+    owner_memory_scope = staticmethod(owner_memory_scope)
+    context_window = context_window
+    visible_turns = visible_turns
+
+    async def fork_input(self, ctx: Context, text: str) -> int:
+        from .branches import fork
+
+        return await fork(self, ctx, text)
+
+    async def complete_input(self, ctx: Context, seq: int, user: dict) -> None:
+        from .branches import complete_input
+
+        await complete_input(self, ctx, seq, user)
+
+    async def user_sessions(self, user_id: str) -> set[str]:
+        rows = await self.query("SELECT id FROM chat_sessions WHERE user_id=?", (user_id,))
+        return {row["id"] for row in rows}
+
+    async def last_assistant_text(self, session: str, epoch_seq: int, profile: str) -> str:
+        rows = await self.query(
+            "SELECT json_extract(data,'$.content') AS text FROM messages WHERE session=? "
+            f"AND seq>? AND {MEMORY_PROFILE_FILTER} AND json_extract(data,'$.role')='assistant' "
+            "AND json_type(data,'$.content')='text' AND length(trim(json_extract(data,'$.content')))>0 "
+            "ORDER BY seq DESC LIMIT 1", (session, epoch_seq, profile),
+        )
+        return rows[0]["text"] if rows else ""
+
+    async def turn_projections(self, session: str, after: int) -> dict[str, dict]:
+        rows = await self.query(
+            "SELECT id,data FROM records WHERE kind='turn_context' AND scope=? "
+            "AND json_extract(data,'$.seq')>?",
+            (session, after),
+        )
+        return {row["id"]: json.loads(row["data"]) for row in rows}
+
+    async def context_messages(
+        self, session: str, start: int, current_turn: str, memory_profile: str,
+        *, before_turn: bool, dialogue_limit: int | None,
+    ) -> list[dict]:
+        rows = await self._context_rows(
+            session, start, current_turn, memory_profile, before_turn, dialogue_limit
+        )
+        for row in rows:
+            row["data"] = json.loads(row["data"])
+        return rows
+
+    async def _context_rows(
+        self, session: str, start: int, current_turn: str, memory_profile: str,
+        before_turn: bool, limit: int | None,
+    ) -> list[dict]:
+        query = (
+            "SELECT seq,turn,data FROM active_messages AS messages WHERE session=? AND seq>? AND turn!=? "
+            f"AND {MEMORY_PROFILE_FILTER} AND COALESCE(json_extract(data,'$._command'),0)=0"
+        )
+        args = (session, start, current_turn, memory_profile)
+        if before_turn and current_turn:
+            # Keep the cursor before the active turn, even if another message
+            # (such as a handoff) was appended after its first archived row.
+            query += (
+                " AND seq < COALESCE((SELECT MIN(seq) FROM active_messages AS messages WHERE session=? AND turn=?),"
+                " messages.seq + 1)"
+            )
+            args = (*args, session, current_turn)
+        if limit is not None:
+            return await self.query(
+                query
+                + " AND (json_extract(data,'$.role')='user' OR (json_extract(data,'$.role')='assistant'"
+                + " AND length(trim(json_extract(data,'$.content')))>0)) ORDER BY seq DESC LIMIT ?",
+                (*args, limit),
+            )
+        return await self.query(query + " ORDER BY seq", args)
+
     def __init__(self, home: Path, bus: EventBus, *, config=None):
         self.home, self.bus = home, bus
         self.config = config
@@ -614,7 +694,17 @@ class Store:
     async def set_web_workspace(self, session: str, path: Path | None) -> None:
         async with self.transaction() as db:
             recent = await self._web_workspace_history()
+            # Bound future predictions even when switching back to the default directory.
             stamp = now().timestamp()
+            default = session_dir(self.home, "workspaces", session)
+            async with db.execute(
+                "SELECT MAX(seq), (SELECT json_extract(data,'$.path') FROM records "
+                "WHERE kind='web_workspace' AND id=?) FROM messages WHERE session=?", (session, session),
+            ) as cursor:
+                last = await cursor.fetchone()
+            if last and last[0] and Path(last[1] or default) != (path or default):
+                boundary = canonical({"id": session, "scope": session, "seq": last[0]})
+                await db.execute(PUT_RECORD, ("web_prediction_boundary", session, session, boundary, stamp, stamp))
             if path is None:
                 await db.execute("DELETE FROM records WHERE kind='web_workspace' AND id=?", (session,))
             else:
@@ -628,21 +718,22 @@ class Store:
         self.bus.emit({"kind": "web_workspace", "id": session})
 
     async def web_chats(self) -> list[dict]:
-        rows = await self.query("""
+        rows = await self.query(f"""
             WITH ids(id) AS (
                 SELECT 'web:owner' UNION SELECT id FROM web_chat
                 UNION SELECT id FROM records WHERE kind='session' AND id GLOB 'web:*'
                 UNION SELECT DISTINCT session FROM messages WHERE session GLOB 'web:*'
             )
-            SELECT i.id, c.title, coalesce(c.pinned,0) AS pinned,
+            SELECT i.id, coalesce(c.title, a.title) AS title, coalesce(c.pinned,0) AS pinned,
                 json_extract(w.data,'$.path') AS workspace,
-                (SELECT substr(coalesce(json_extract(data,'$._original_content'),
-                                        json_extract(data,'$.content')),1,320)
-                 FROM active_messages WHERE session=i.id AND json_extract(data,'$.role')='user'
-                 AND (COALESCE(json_extract(data,'$._command'),0)=0
-                      OR NOT is_settings_command(json_extract(data,'$.content')))
-                 ORDER BY seq LIMIT 1) AS opening
+                substr(coalesce(json_extract(m.data,'$._original_content'),
+                                json_extract(m.data,'$.content')),1,320) AS opening
             FROM ids i LEFT JOIN web_chat c ON c.id=i.id
+            LEFT JOIN messages m ON m.seq=(
+                SELECT seq FROM active_messages WHERE session=i.id AND {WEB_OPENING}
+                ORDER BY seq LIMIT 1
+            )
+            LEFT JOIN web_auto_title a ON a.seq=m.seq
             LEFT JOIN records w ON w.kind='web_workspace' AND w.id=i.id
             WHERE coalesce(c.deleted,0)=0 OR EXISTS (SELECT 1 FROM messages WHERE session=i.id)
             ORDER BY i.id
@@ -662,6 +753,25 @@ class Store:
             if row["workspace"] and Path(row["workspace"]) == session_dir(self.home, "workspaces", row["id"]):
                 row["workspace"] = None
         return rows
+
+    async def needs_web_title(self, session: str, seq: int) -> bool:
+        return bool(await self.query(f"""
+            SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM web_chat WHERE id=? AND title IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM web_auto_title WHERE seq=?)
+            AND ? = (SELECT seq FROM active_messages WHERE session=? AND {WEB_OPENING}
+                     ORDER BY seq LIMIT 1)
+        """, (session, seq, seq, session)))
+
+    async def save_web_title(self, session: str, seq: int, title: str) -> None:
+        # A hidden version may finish late. Cache its result only for that message.
+        changed = await self.execute("""
+            INSERT INTO web_auto_title(seq,title)
+            SELECT seq,? FROM messages WHERE session=? AND seq=?
+            AND NOT EXISTS (SELECT 1 FROM web_chat WHERE id=? AND title IS NOT NULL)
+            ON CONFLICT(seq) DO NOTHING
+        """, (title, session, seq, session))
+        if changed:
+            self.bus.emit({"kind": "web_chat_title", "session": session})
 
     async def update_web_chat(self, session: str, title: str | None, pinned: bool | None) -> None:
         changed = await self.execute(
@@ -687,10 +797,14 @@ class Store:
                         (session,),
                     )
                 await self.db.execute("DELETE FROM web_versions WHERE session=?", (session,))
+                await self.db.execute(
+                    "DELETE FROM web_auto_title WHERE seq IN (SELECT seq FROM messages WHERE session=?)",
+                    (session,),
+                )
                 await self.db.execute("DELETE FROM messages WHERE session=?", (session,))
                 await self.db.execute(
                     "DELETE FROM records WHERE kind IN "
-                    "('tool_diff','artifact','help_image','chat_media','web_workspace','web_attachment','web_context','web_receipt',"
+                    "('tool_diff','artifact','help_image','chat_media','web_workspace','web_prediction_boundary','web_attachment','web_context','web_receipt',"
                     "'session_tasks','session_goals','goal_archive','task_plan_archive','turn_context') AND scope=?",
                     (session,),
                 )

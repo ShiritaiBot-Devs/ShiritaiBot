@@ -5,6 +5,7 @@ from datetime import datetime
 from shiritaibot.auth.access import scoped_record
 from shiritaibot.core import Context, PublicError, now
 from shiritaibot.watch import WatchManager, WatchStageError, excerpt, stage
+from shiritaibot.watch.models import WatchItem
 
 
 async def _read_source(manager: WatchManager, ctx: Context, row: dict) -> tuple[str, str | None]:
@@ -76,4 +77,5 @@ async def query_watch(manager: WatchManager, ctx: Context, args: dict) -> dict:
             "last_fired_at": row.get("last_fired_at"),
             "summary": excerpt(summary, 2048) if summary is not None else None,
             "recent_samples": samples[:3],
+            "definition": {field: row.get(field) for field in WatchItem.model_fields},
         }
