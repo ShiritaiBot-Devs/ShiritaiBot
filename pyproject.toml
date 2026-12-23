@@ -35,16 +35,21 @@ dependencies = [
   "lark-oapi==1.7.5",
   "aiohttp>=3.9,<4",
   "packaging>=24,<27",
-  "playwright>=1.51,<2",
-  "python-xlib>=0.33,<1 ; sys_platform == 'linux'",
-  "pywin32>=306 ; sys_platform == 'win32'",
-  "pyobjc-framework-quartz>=11 ; sys_platform == 'darwin'",
   "python-multipart>=0.0.26,<1",
   "mutagen>=1.47,<2",
 ]
 
 [project.optional-dependencies]
 learn = ["requests>=2.32.3,<3", "beautifulsoup4>=4.12,<5", "gmssl==3.2.2"]
+cua-ocr = ["rapidocr-onnxruntime>=1.4.4,<2"]
+cua = [
+  "playwright>=1.51,<2",
+  "python-xlib>=0.33,<1 ; sys_platform == 'linux'",
+  "pywin32>=306 ; sys_platform == 'win32'",
+  "comtypes>=1.4,<2 ; sys_platform == 'win32'",
+  "pyobjc-framework-quartz>=11 ; sys_platform == 'darwin'",
+  "pyobjc-framework-ApplicationServices>=11 ; sys_platform == 'darwin'",
+]
 
 [dependency-groups]
 dev = ["ruff>=0.11", "pyright>=1.1", "pytest>=8.4,<10"]
