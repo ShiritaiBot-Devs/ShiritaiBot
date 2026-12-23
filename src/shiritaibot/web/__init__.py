@@ -917,6 +917,8 @@ def create_app(
 
     def capabilities(tier: str, grants: dict[str, bool], user_id: str = "preview", *, preview: Context | None = None):
         # Without a selected conversation show grant defaults only. Never execute a tool.
+        from shiritaibot.config import COMPUTER_SCOPES
+
         ctx = Context(
             "private:preview:" + user_id, user_id, owner=user_id == "owner", user_id=user_id,
             user_tier=tier, user_grants=grants, memory_profile=f"user:{user_id}",
@@ -941,21 +943,29 @@ def create_app(
             targets = [(name, preview.access if preview else team if name == "team_send" else isolated)]
             if name == "memory_forget":
                 targets = [(f"{name}:personal", isolated), (f"{name}:team", team)]
+            if name == "computer_use":
+                targets = [(key, preview.access if preview else isolated) for key in COMPUTER_SCOPES]
             for key, access in targets:
-                rule = access.grant_rule(name, category)
+                scoped = key in COMPUTER_SCOPES
+                rule = access.grant_rule(key if scoped else name, category)
                 matches = name != "memory_forget" or (
                     preview and (preview.personal_memory and not preview.collaborative) == (access is isolated)
                 )
                 trace = None
                 if tool and preview and matches:
-                    _, trace = runtime.permissions.evaluate(preview, tool)
+                    args = None
+                    if scoped:
+                        target = {"window": "list"} if key.endswith(":desktop") else {"url": "https://example.org"}
+                        args = {"goal": "preview", "target": target, "verify": {"check": "observe"}}
+                    _, trace = runtime.permissions.evaluate(preview, tool, args)
                 rows.append({
-                    "name": key, "category": category, "description": t(description),
+                    "name": key, "category": category,
+                    "description": t("tools.computer_use." + key.split(":")[1]) if scoped else t(description),
                     "trace": trace.to_dict() if trace else None,
                     "explanation": denial_message(trace) if trace and trace.decision == "deny" else "",
                     "virtual": tool is None,
-                    "granted": access.tool_granted(tool) if tool else access.granted(name, category),
-                    "builtin": access.tool_builtin_granted(tool) if tool else access.builtin_granted(name, category),
+                    "granted": access.tool_granted(tool) if tool and not scoped else access.granted(key, category),
+                    "builtin": access.tool_builtin_granted(tool) if tool and not scoped else access.builtin_granted(key, category),
                     "source": rule[1] if rule else None,
                     "scope": rule[0] if rule else None,
                 })
@@ -1147,7 +1157,7 @@ def create_app(
         if (
             runtime.runtime.busy(session)
             or await runtime.store.queued_web_receipts(session)
-            or await runtime.store.with_status("subagent_run", ("queued", "running"), limit=1, scope=session)
+            or await runtime.store.with_status("subagent_run", ("queued", "running", "paused"), limit=1, scope=session)
         ):
             raise HTTPException(409, t("web.workspaceBusy"))
 
