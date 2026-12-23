@@ -399,7 +399,7 @@ class SubagentManager:
         control = config.on_goal if config.kind == "cua" else None
         if control:
             self.controllers[key] = control
-        if self.goals and row.get("goal_id"):
+        if self.goals and row.get("goal_id") and control:
             self.goals.track_child(row["goal_id"], task, control)
 
         def cleanup(finished):
@@ -469,10 +469,9 @@ class SubagentManager:
             self.slots.notify_all()
 
     @asynccontextmanager
-    async def _running_slot(self, *, deadline: float | None = None):
+    async def _running_slot(self):
         async with self.slots:
-            async with asyncio.timeout_at(deadline):
-                await self.slots.wait_for(lambda: self.running < self.config.value.limits.subagent_concurrency)
+            await self.slots.wait_for(lambda: self.running < self.config.value.limits.subagent_concurrency)
             self.running += 1
         try:
             yield
@@ -643,17 +642,23 @@ class SubagentManager:
         key = row["id"]
         direct = config.kind == "cua" and not row.get("goal_id")
         try:
-            deadline = config.deadline if config.kind == "cua" else None
-            async with self._running_slot(deadline=deadline):
+            if config.kind == "cua":
+                async def stage_status(value):
+                    if value == "running":
+                        self.resolve_context(ctx)
+                    if row["status"] != value:
+                        row["status"] = value
+                        await self.store.put("subagent_run", key, row, ctx.session)
+
+                result = await config.execute(slot=self._running_slot, status=stage_status)
+                row.update(status=result["status"], result=canonical(result))
+                return result
+            async with self._running_slot():
                 ctx = self.resolve_context(ctx)
                 row["status"] = "running"
                 await self.store.put("subagent_run", key, row, ctx.session)
                 log.log(Text("subagent.log.started", id=config.id), key[:8])
-                if config.kind == "cua":
-                    result = await config.execute()
-                    row.update(status=result["status"], result=canonical(result))
-                    return result
-                elif config.kind == "shiritaibot":
+                if config.kind == "shiritaibot":
                     if self.native is None:
                         raise PublicError("subagent.runnerMissing")
                     summary = await self.native.run(
@@ -679,7 +684,15 @@ class SubagentManager:
             raise
         except Exception as exc:
             if config.kind == "cua":
-                reason = "timeout" if isinstance(exc, TimeoutError) else "permission" if isinstance(exc, PublicError) else "input"
+                if isinstance(exc, TimeoutError):
+                    reason = "timeout"
+                elif isinstance(exc, PublicError):
+                    reason = "permission"
+                else:
+                    # Never expose the exception text (may contain window
+                    # contents), or turn a read failure into an input denial.
+                    reason = "input" if config.phase == "perform" else "observation"
+                    config.stop_cause = config.stop_cause or f"{config.phase}:{type(exc).__name__}"
                 result = config.result(reason)
                 row.update(status="failed", result=canonical(result))
                 if direct and isinstance(exc, PublicError):
