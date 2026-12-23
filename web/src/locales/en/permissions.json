@@ -77,6 +77,9 @@
     "subagent_cli": "Command-line subagents"
   },
   "toolNames": {
+    "computer_use": "Computer use",
+    "computer_use:browser": "Isolated browser",
+    "computer_use:desktop": "Host desktop",
     "artifact_read": "Read saved tool output",
     "current_time": "Check the time",
     "email_history": "Read synced email",
