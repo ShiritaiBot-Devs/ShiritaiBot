@@ -77,6 +77,9 @@
     "subagent_cli": "命令行子代理"
   },
   "toolNames": {
+    "computer_use": "电脑操作",
+    "computer_use:browser": "隔离浏览器",
+    "computer_use:desktop": "本机桌面",
     "artifact_read": "读取较长的工具输出",
     "current_time": "查看当前时间",
     "email_history": "查看已同步的邮件",
