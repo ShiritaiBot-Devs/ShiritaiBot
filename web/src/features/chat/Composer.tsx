@@ -10,9 +10,9 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PRESETS, SEND_MODES } from "../../lib/composer";
+import { composerHeight, PRESETS, SEND_MODES } from "../../lib/composer";
 import { IconButton } from "../../ui/workspace";
 import { ContextUsageDetails } from "../../components/ContextUsageDetails";
 import { useFullAccessConfirmation } from "../../components/FullAccessConfirmation";
@@ -22,6 +22,7 @@ import { WorkspaceChip } from "./WorkspaceChip";
 import { useVoiceInput } from "../../hooks/useVoiceInput";
 import { VoiceButton, VoiceCaption } from "./VoiceCaption";
 import { useComposer, type ComposerProps } from "./useComposer";
+import { useInputPrediction } from "./useInputPrediction";
 import "./thread-composer.css";
 
 export function ContextGauge({
@@ -131,6 +132,32 @@ export function Composer(props: ComposerProps) {
     voice.cancel();
     state.inputRef.current?.focus();
   }
+  const [composing, setComposing] = useState(false);
+  const prediction = useInputPrediction(
+    props.client,
+    props.session,
+    props.replySeq,
+    state.workspace?.path,
+    state.predictionEnabled &&
+      !props.onConfigure &&
+      !props.running &&
+      !props.submitting &&
+      !props.predictionBlocked &&
+      !composing &&
+      !voice.active &&
+      !state.text &&
+      !state.uploading &&
+      !state.attachments.length &&
+      !state.queue.items.length &&
+      !state.queue.sending,
+  );
+  useEffect(() => {
+    const element = state.inputRef.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = composerHeight(element.scrollHeight) + "px";
+  }, [state.text, prediction.text, state.inputRef]);
+
   const stopping = props.running && !ready && !voice.active;
   return (
     <form
@@ -204,7 +231,6 @@ export function Composer(props: ComposerProps) {
       <VoiceCaption voice={voice} onCancel={cancelVoice} />
       <textarea
         ref={state.inputRef}
-        rows={1}
         value={state.text}
         aria-label={t("message")}
         aria-autocomplete="list"
@@ -212,9 +238,37 @@ export function Composer(props: ComposerProps) {
         aria-activedescendant={
           state.active >= 0 ? "command-option-" + state.active : undefined
         }
-        placeholder={t("placeholder")}
+        placeholder={prediction.text || t("placeholder")}
+        rows={1}
+        onCompositionStart={() => setComposing(true)}
+        onCompositionEnd={() => setComposing(false)}
         onChange={(event) => state.edit(event.target.value)}
         onKeyDown={(event) => {
+          if (
+            prediction.text &&
+            !event.nativeEvent.isComposing &&
+            !event.ctrlKey &&
+            !event.altKey &&
+            !event.metaKey &&
+            !event.shiftKey
+          ) {
+            const input = event.currentTarget;
+            const accept =
+              event.key === "Tab" ||
+              (event.key === "ArrowRight" &&
+                input.selectionStart === input.value.length &&
+                input.selectionEnd === input.value.length);
+            if (accept && !prediction.canAccept()) {
+              prediction.dismiss();
+              return;
+            }
+            if (accept || event.key === "Escape") {
+              event.preventDefault();
+              if (accept) state.edit(prediction.text);
+              prediction.dismiss();
+              return;
+            }
+          }
           if (voice.active && !event.nativeEvent.isComposing) {
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();

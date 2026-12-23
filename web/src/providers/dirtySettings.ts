@@ -6,6 +6,7 @@ const owners: Partial<Record<keyof Settings, string>> = {
   routes: "models",
   session_routes: "models",
   vision: "models",
+  web_input_prediction: "models",
   agent_split: "models",
   agent_chat_handoff: "models",
   adapters: "channels",

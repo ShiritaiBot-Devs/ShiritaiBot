@@ -8,6 +8,7 @@ import { CopyButton } from "./CopyButton";
 
 export interface VersionActions {
   busy?: boolean;
+  onEditStart?: () => void;
   onVersionChange?: (
     seq: number,
     change: { text: string } | { target: number },
@@ -17,6 +18,7 @@ export interface VersionActions {
 export function MessageActions({
   message,
   busy,
+  onEditStart,
   onVersionChange,
 }: VersionActions & { message: HistoryMessage }) {
   const { t } = useTranslation("chat");
@@ -97,7 +99,10 @@ export function MessageActions({
             className="thread-edit"
             label={t("timeline.editMessage")}
             disabled={disabled}
-            onClick={() => setDraft(messageText(message))}
+            onClick={() => {
+              onEditStart?.();
+              setDraft(messageText(message));
+            }}
           >
             <Pencil size={14} />
           </IconButton>

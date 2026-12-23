@@ -38,6 +38,11 @@
     "global": "Follows the global default",
     "light": "Uses the triage and summary route"
   },
+  "prediction": {
+    "label": "Predict the next message",
+    "description": "Suggest a draft after a WebUI reply. Tab or → accepts it, Esc dismisses it.",
+    "help": "Sends conversation text and recalled memories within the current context window to the Light model. This may incur additional costs. Suggestions are never sent automatically."
+  },
   "handoff": {
     "description": "Hand off tasks or requests to check details to Agent Work.",
     "label": "Chat-to-Work handoff",

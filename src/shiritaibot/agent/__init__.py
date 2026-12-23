@@ -435,6 +435,8 @@ class AgentRuntime:
         self.command_handler = command_handler or getattr(getattr(registry, "permissions", None), "command_handler", None)
         self.actors: dict[str, SessionActor] = {}
         self.title_tasks: set[asyncio.Task] = set()
+        # Only fresh, user-initiated Web turns may request one ephemeral suggestion.
+        self.prediction_turns: deque[tuple[str, str]] = deque(maxlen=128)
         self.web_queue_wake = asyncio.Event()
         # shiritaibot.plugin.core.hooks.HookBus: plugin LLM / agent lifecycle hooks.
         self.hooks: Any = None
@@ -1172,8 +1174,9 @@ class AgentRuntime:
                         ):
                             emotion_block = ""
                     blocks = [emotion_block] if emotion_block else []
-                    if recall:
-                        blocks.append(await recall.render(cutoff=cutoff))
+                    recalled = await recall.render(cutoff=cutoff) if recall else ""
+                    if recalled:
+                        blocks.append(recalled)
                     history_shown = dict(injected.get("history", {}))
                     if history_hint:
                         blocks.append(
@@ -1183,6 +1186,10 @@ class AgentRuntime:
                         )
                     if summaries:
                         blocks.append(recent_lines(summaries, zone))
+                    context_prefix = (
+                        group_block.rendered + text
+                        + f"\n<context local_time='{clock}' timezone='{cfg.proactive.timezone}'>\n"
+                    )
                     user = {
                         "role": "user",
                         "_turn_input": True,
@@ -1190,11 +1197,12 @@ class AgentRuntime:
                         "_speaker": cfg.owner_name if ctx.owner else name or ctx.actor_name or ctx.actor,
                         "_original_content": text,
                         **({"_group_context": group_block.compact_text} if group_block.compact_text else {}),
-                        "content": group_block.rendered + text
-                        + f"\n<context local_time='{clock}' timezone='{cfg.proactive.timezone}'>\n"
-                        + "\n".join(block for block in blocks if block)
-                        + "\n</context>",
+                        "content": context_prefix + "\n".join(block for block in blocks if block) + "\n</context>",
                     }
+                    if recalled and ctx.web_message_ids:
+                        # Record the exact slice produced by recall, never infer trust from XML tags.
+                        start = len(context_prefix) + (len(emotion_block) + 1 if emotion_block else 0)
+                        user["_recall_span"] = [start, start + len(recalled)]
                     if not dialogue:
                         break
                     try:
@@ -1650,6 +1658,12 @@ class AgentRuntime:
                 )
             body["finished"] = now().isoformat()
             await self.store.put("turn", ctx.turn, body, execution_session)
+            if (
+                cfg.web_input_prediction and cfg.routes.get("light")
+                and ctx.web_message_ids and ctx.session.startswith("web:")
+                and body["status"] == "completed" and not ctx.background
+            ):
+                self.prediction_turns.append((ctx.session, ctx.turn))
             if ctx.capabilities.persistent_inbox and not ctx.background:
                 self.store.bus.emit({
                     "kind": "web_task_finished", "id": ctx.turn, "session": ctx.session,

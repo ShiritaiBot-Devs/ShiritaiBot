@@ -828,6 +828,7 @@ export interface Settings {
   models: ModelConfig[];
   routes: Record<string, string[]>;
   session_routes: Record<string, Record<string, string[]>>;
+  web_input_prediction: boolean;
   agent_split: boolean;
   agent_chat_handoff: boolean;
   adapters: AdapterConfig[];

@@ -694,7 +694,17 @@ class Store:
     async def set_web_workspace(self, session: str, path: Path | None) -> None:
         async with self.transaction() as db:
             recent = await self._web_workspace_history()
+            # Bound future predictions even when switching back to the default directory.
             stamp = now().timestamp()
+            default = session_dir(self.home, "workspaces", session)
+            async with db.execute(
+                "SELECT MAX(seq), (SELECT json_extract(data,'$.path') FROM records "
+                "WHERE kind='web_workspace' AND id=?) FROM messages WHERE session=?", (session, session),
+            ) as cursor:
+                last = await cursor.fetchone()
+            if last and last[0] and Path(last[1] or default) != (path or default):
+                boundary = canonical({"id": session, "scope": session, "seq": last[0]})
+                await db.execute(PUT_RECORD, ("web_prediction_boundary", session, session, boundary, stamp, stamp))
             if path is None:
                 await db.execute("DELETE FROM records WHERE kind='web_workspace' AND id=?", (session,))
             else:
@@ -794,7 +804,7 @@ class Store:
                 await self.db.execute("DELETE FROM messages WHERE session=?", (session,))
                 await self.db.execute(
                     "DELETE FROM records WHERE kind IN "
-                    "('tool_diff','artifact','help_image','chat_media','web_workspace','web_attachment','web_context','web_receipt',"
+                    "('tool_diff','artifact','help_image','chat_media','web_workspace','web_prediction_boundary','web_attachment','web_context','web_receipt',"
                     "'session_tasks','session_goals','goal_archive','task_plan_archive','turn_context') AND scope=?",
                     (session,),
                 )

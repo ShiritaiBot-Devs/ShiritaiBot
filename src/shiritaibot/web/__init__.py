@@ -28,8 +28,8 @@ from shiritaibot import __version__ as BOT_VERSION
 from shiritaibot.adapters.dm import thread_context
 from shiritaibot.adapters.onebot11 import OneBot
 from shiritaibot.adapters.qq_official import MAX_CALLBACK_BYTES, CallbackError, QQOfficial
-from shiritaibot.agent import STOP_MESSAGES
-from shiritaibot.agent.context import context_usage
+from shiritaibot.agent import STOP_MESSAGES, repair_history
+from shiritaibot.agent.context import ContextManager, context_usage
 from shiritaibot.agent.plan import read_plan
 from shiritaibot.app import Application
 from shiritaibot.auth import denial_message
@@ -55,6 +55,7 @@ from shiritaibot.core import (
     canonical,
     logs,
     now,
+    record_usage_for,
     session_dir,
     uid,
 )
@@ -132,6 +133,11 @@ class MessageInput(Model):
 
 WebChatId = Annotated[str, Field(pattern=r"^web:[a-zA-Z0-9_-]{1,80}$")]
 MessageSeq = Annotated[int, Field(gt=0, le=2**63 - 1)]
+
+
+class PredictionInput(Model):
+    seq: MessageSeq
+    workspace: str
 
 
 class EditMessageInput(Model):
@@ -1207,6 +1213,76 @@ def create_app(
     @api.get("/api/web-chats/{session}/context", dependencies=protected)
     async def web_chat_context(session: WebChatId):
         return await context_usage(runtime.store, session, runtime.config.value.policy.max_context_tokens)
+
+    prediction_slot = asyncio.Lock()
+
+    @api.post("/api/web-chats/{session}/prediction", dependencies=protected)
+    async def web_prediction(session: WebChatId, body: PredictionInput) -> str | None:
+        agent = runtime.runtime
+        settings = runtime.config.value
+        if not settings.web_input_prediction or prediction_slot.locked():
+            return None
+        cfg = settings.with_session_routes(session)
+        if not cfg.routes.get("light"):
+            return None
+
+        async def current_turn():
+            if settings is not runtime.config.value or await branch_busy(session):
+                return None
+            if str(await workspace_for(runtime.store, runtime.home, session)) != body.workspace:
+                return None
+            rows = await runtime.store.query(
+                "SELECT seq,turn,json_extract(data,'$.role') AS role FROM active_messages "
+                "WHERE session=? ORDER BY seq DESC LIMIT 1", (session,),
+            )
+            if rows and rows[0]["seq"] == body.seq and rows[0]["role"] == "assistant":
+                return rows[0]["turn"]
+            return None
+
+        try:
+            async with prediction_slot, asyncio.timeout(5):
+                # Titles already in flight get the route first. Never cancel them on timeout.
+                if agent.title_tasks:
+                    await asyncio.wait(tuple(agent.title_tasks))
+                turn = await current_turn()
+                if not turn or (session, turn) not in agent.prediction_turns:
+                    return None
+                agent.prediction_turns.remove((session, turn))
+                boundary = await runtime.store.get("web_prediction_boundary", session) or {}
+                upgrade = await runtime.store.get("web_prediction_epoch", "upgrade")
+                if not upgrade:
+                    return None
+                cutoff = max(upgrade["seq"], boundary.get("seq", 0))
+                if body.seq <= cutoff:
+                    return None
+                system = prompt_text("WEB_INPUT_PREDICTION")
+                budget = await runtime.llm.history_budget(cfg, "light", system, [], tool_free=True)
+                history = await ContextManager(runtime.store, runtime.llm).prepare(
+                    session, cfg, {}, owner=True, memory_profile=await stored_memory_profile(session),
+                    dialogue_only=True, history_budget=budget, prediction_after=cutoff,
+                )
+                messages = repair_history(history, None)
+                if not messages or messages[-1]["role"] != "assistant":
+                    return None
+                if await current_turn() != turn or agent.title_tasks:
+                    return None
+                # Attribute both failed and successful candidates without enabling media resolution.
+                with record_usage_for(session):
+                    reply = await runtime.llm.complete(
+                        "light", system, messages, [], settings=cfg, tool_free=True, quiet=True,
+                    )
+                text = reply.text.strip()
+                if (
+                    not reply.calls and 0 < len(text) <= 60 and text.isprintable()
+                    and not text.startswith(("```", "{", "[", "<", "/", "用户：", "User:"))
+                    and text.casefold() not in STOP_MESSAGES
+                    and await current_turn() == turn
+                ):
+                    return text
+        except Exception:
+            # Optional suggestions have no user-visible failure state or retries.
+            return None
+        return None
 
     @api.get("/api/session-context", dependencies=protected)
     async def session_context(session: str):

@@ -893,6 +893,7 @@ class ProviderManager:
         *,
         tool_free: bool = False,
         track_context: bool = False,
+        quiet: bool = False,
         skill_prompt: str = "",
         on_text: TextDelta | None = None,
         on_phase: Callable[[str], None] | None = None,
@@ -941,6 +942,8 @@ class ProviderManager:
             available = input_limit(cfg, model, route, reserved_output)
             if available is not None and estimate > available:
                 context_skipped = True
+                if quiet:
+                    continue
                 log.warning(
                     Text("llm.log.contextTooLong", display_name=model.display_name, max_context=model.max_context or available), route
                 )
@@ -1042,7 +1045,8 @@ class ProviderManager:
                 if context_rejected(exc):
                     context_skipped = True
                     await self._record_call(model, provider.protocol, "failed", route=route, scope=scope)
-                    await self.store.activity("provider.context_limit", model.display_name)
+                    if not quiet:
+                        await self.store.activity("provider.context_limit", model.display_name)
                     continue
                 if subscription and (
                     (isinstance(exc, ResponseStreamError) and exc.code == LIMIT_EXCEEDED)
@@ -1054,6 +1058,9 @@ class ProviderManager:
                     self.subscriptions.mark_limit(provider.id)
                     subscription_error = t("llm.subscriptionLimit")
                 await self._record_call(model, provider.protocol, "failed", route=route, scope=scope)
+                self.record_failure(provider.id)
+                if quiet:
+                    continue
                 detail = failure(provider.id, exc)
                 # This summary can reach group chats; provider, model and endpoint stay in the log.
                 failures.append(describe_error(exc, limit=300, endpoint=False))
@@ -1062,7 +1069,6 @@ class ProviderManager:
                     route,
                 )
                 await self.store.activity("provider.failed", detail)
-                self.record_failure(provider.id)
         if subscription_error:
             raise SubscriptionError(subscription_error)
         if context_skipped:
