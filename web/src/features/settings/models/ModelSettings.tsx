@@ -379,6 +379,22 @@ export function ModelSettings(
               )}
             </SettingSection>
           )}
+          {!detail && (
+            <SettingSection title={t("pricing.title")}>
+              <SettingRow
+                label={t("pricing.updates")}
+                description={t("pricing.updatesHint")}
+              >
+                <Switch
+                  label={t("pricing.updates")}
+                  value={config.pricing_updates}
+                  onChange={(pricing_updates) =>
+                    setConfig({ ...config, pricing_updates })
+                  }
+                />
+              </SettingRow>
+            </SettingSection>
+          )}
           <SettingsCollection
             title={t("modelsTitle")}
             icon={Bot}

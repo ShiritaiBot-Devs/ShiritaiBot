@@ -1344,6 +1344,7 @@ class Settings(Model):
     limits: RuntimeLimits = Field(default_factory=RuntimeLimits)
     providers: list[ProviderConfig] = Field(default_factory=list)
     models: list[ModelConfig] = Field(default_factory=list)
+    pricing_updates: bool = False
     # chat: Chat 默认；agent: Agent Work（长程任务，含 Main/Proactive Loop）；
     # agent_chat: Agent 模式日常对话；router: Work/Chat 分流；light: 主动事件分诊；
     # memory: 记忆抽取与判断（空则用 light）；approval: 工具自动审批（空则用 light）；
@@ -2087,7 +2088,12 @@ class ConfigService:
 
     def apply_prices(self) -> None:
         providers = {p.id: p for p in self.value.providers}
-        if any(p.enabled and official_provider(p) for p in providers.values()):
+        # An unlisted model may gain a price on a later refresh.
+        if self.value.pricing_updates and any(
+            m.enabled and m.price_auto and m.model.strip()
+            and providers[m.provider].enabled and official_provider(providers[m.provider])
+            for m in self.value.models
+        ):
             self.pricing.enabled.set()
         else:
             self.pricing.enabled.clear()

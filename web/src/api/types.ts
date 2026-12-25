@@ -835,6 +835,7 @@ export interface Settings {
   public_personas: string[];
   providers: ProviderConfig[];
   models: ModelConfig[];
+  pricing_updates: boolean;
   routes: Record<string, string[]>;
   session_routes: Record<string, Record<string, string[]>>;
   web_input_prediction: boolean;

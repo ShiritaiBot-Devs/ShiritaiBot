@@ -28,8 +28,13 @@ function PeriodPrices({
   onChange: (value: TokenPrices) => void;
 }) {
   const { t } = useTranslation("models");
+  const description = value.price_cached
+    ? undefined
+    : value.price_input || value.price_output
+      ? t("pricing.cacheFallback", { price: value.price_input })
+      : t("pricing.unpricedPeriod");
   return (
-    <SettingRow label={label}>
+    <SettingRow label={label} description={description}>
       <div className="model-period-prices">
         {tokenFields.map((field) => {
           const key = field.key as keyof TokenPrices;
@@ -198,7 +203,11 @@ export function ModelPricingFields({
       {(period || offpeak) && (
         <SettingRow
           label={t("pricing.timeOfUse")}
-          description={t("pricing.hours")}
+          description={
+            offpeak
+              ? [t("pricing.hours"), t("pricing.zeroRule")].join(" ")
+              : t("pricing.hours")
+          }
         >
           <Switch
             label={t("pricing.timeOfUse")}

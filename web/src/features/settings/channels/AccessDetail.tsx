@@ -15,6 +15,7 @@ import { chatPath } from "../../../router/workspaceNavigation";
 import { CollaborationBoundary } from "../permissions/CollaborationBoundary";
 import { updateMembership, tiers } from "./access";
 import { roleForTier } from "../../../lib/permissions";
+import { formatCost } from "../../../lib/usageCosts";
 import {
   IdentitySettings,
   GroupPointers,
@@ -33,6 +34,8 @@ export function UserAccount({
 }: AccountProps & { user: DirectUser }) {
   const { t } = useTranslation("adapters", { keyPrefix: "dm" });
   const [editing, setEditing] = useState(false);
+  const quotaValue = (value: number) =>
+    user.quota.kind === "cost" ? formatCost(value) : value.toLocaleString();
   if (editing)
     return (
       <UserPermissions {...props} user={user} close={() => setEditing(false)} />
@@ -71,8 +74,8 @@ export function UserAccount({
             {user.quota.kind !== "unlimited" && user.quota.limit > 0 && (
               <div className="muted">
                 {t("quotaStatus", {
-                  used: user.quota.used.toLocaleString(),
-                  limit: user.quota.limit.toLocaleString(),
+                  used: quotaValue(user.quota.used),
+                  limit: quotaValue(user.quota.limit),
                   period: t(`quotaPeriods.${user.quota.period}`),
                   reset: user.quota.reset_at
                     ? new Date(user.quota.reset_at).toLocaleString()

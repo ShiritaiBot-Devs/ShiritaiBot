@@ -76,7 +76,7 @@ class PriceCache:
                     if len(data) > MAX_BYTES:
                         raise ValueError("Oversized price book")
         book = _validate(data, self.book)
-        changed = book.providers != self.book.providers
+        changed = book.providers != self.book.providers or book.checked_at != self.book.checked_at
         await asyncio.to_thread(self._store, book)
         self.book = book
         return changed
@@ -84,7 +84,9 @@ class PriceCache:
     async def watch(self, on_change: Callable[[], None]) -> None:
         while True:
             await asyncio.sleep(max(0, self.next_check - time.time()))
-            await self.enabled.wait()
+            # Settings can change again before a woken task resumes.
+            while not self.enabled.is_set():
+                await self.enabled.wait()
             self.next_check = time.time() + DAY
             try:
                 if await self.refresh():
