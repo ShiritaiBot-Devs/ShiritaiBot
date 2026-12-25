@@ -226,6 +226,22 @@ def clip(text: str | None, limit: int) -> str:
     return text if len(text) <= limit else text[:limit] + t("githubPlugin.truncated", count=len(text))
 
 
+def error_detail(entry) -> str:
+    """Render one item of GitHub's `errors` array without dropping resource/field."""
+    if isinstance(entry, str):
+        return entry
+    if not isinstance(entry, dict):
+        return ""
+    message = str(entry.get("message") or "")
+    target = ".".join(str(part) for part in (entry.get("resource"), entry.get("field")) if part)
+    code = str(entry.get("code") or "")
+    if message:
+        return f"{target}{t('common.colon')}{message}" if target else message
+    if target and code:
+        return f"{target}{t('common.colon')}{code}"
+    return target or code
+
+
 def login(user: dict | None) -> str:
     return (user or {}).get("login", "")
 
@@ -582,11 +598,8 @@ class GitHubPlugin(Plugin):
             try:
                 data = response.json()
                 message = data.get("message", "")
-                details = [
-                    e.get("message") or e.get("code", "")
-                    for e in data.get("errors", [])
-                    if isinstance(e, dict)
-                ]
+                errors = data.get("errors") or []
+                details = [error_detail(e) for e in errors] if isinstance(errors, list) else []
                 if details:
                     message += t("common.colon") + t("common.clauseSeparator").join(filter(None, details))
             except ValueError:
