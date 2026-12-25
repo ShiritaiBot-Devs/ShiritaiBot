@@ -33,6 +33,16 @@ from shiritaibot.core import (
     ToolRisk,
 )
 from shiritaibot.i18n import DEFAULT_LOCALE, Locale, join_list, set_instance_locale, t
+from shiritaibot.pricing import (
+    BUILTIN,
+    PriceBook,
+    Tariff,
+    TokenPrices,
+    legacy_preset,
+    lookup,
+    official_provider,
+)
+from shiritaibot.pricing.cache import PriceCache
 from shiritaibot.prompts import prompt as prompt_text
 from shiritaibot.prompts import zh as zh_prompts
 
@@ -236,6 +246,7 @@ def _default_subagent_command(data: dict[str, Any]) -> list[str]:
 
 class ProviderConfig(Instance):
     id: str = Field(pattern=r"^[a-zA-Z0-9_.-]{1,128}$")
+    preset: str = Field(default_factory=legacy_preset, max_length=64)
     # systemone: TypeSafe decision models (e.g. Jev); they classify and never generate text.
     protocol: Literal[
         "chat_completions", "responses", "openai_subscription", "anthropic", "gemini", "systemone"
@@ -342,7 +353,7 @@ class TtsConfig(Model):
         return providers
 
 
-class ModelConfig(Instance):
+class ModelConfig(Instance, TokenPrices):
     id: str = Field(pattern=r"^[a-zA-Z0-9_.-]{1,128}$")
     provider: str
     model: str
@@ -361,12 +372,29 @@ class ModelConfig(Instance):
         min_length=1,
     )
     extra_body: dict[str, JsonValue] = Field(default_factory=dict)
-    # Unit prices per million tokens, for dashboard cost estimates. All 0 means unpriced;
-    # price_cached 0 bills cache hits at price_input.
+    # A legacy all-zero price is unset. Explicit manual zeroes remain unpriced.
     currency: Literal["USD", "CNY"] = "USD"
-    price_input: float = Field(default=0, ge=0, le=100000)
-    price_cached: float = Field(default=0, ge=0, le=100000)
-    price_output: float = Field(default=0, ge=0, le=100000)
+    price_offpeak: TokenPrices | None = None
+    price_auto: bool = Field(
+        default_factory=lambda data: not any(
+            data.get(key) for key in ("price_input", "price_cached", "price_output", "price_offpeak")
+        )
+    )
+    _tariff: Tariff | None = PrivateAttr(default=None)
+
+    def with_pricing(self, provider: ProviderConfig, book: PriceBook = BUILTIN) -> ModelConfig:
+        if not self.price_auto:
+            # Explicit prices, including custom peak/off-peak pairs, belong to the user.
+            return self
+        tariff = lookup(provider, self.model, book)
+        fields = (
+            tariff.fields(self.currency)
+            if tariff
+            else {**TokenPrices().model_dump(), "price_offpeak": None}
+        )
+        model = self.model_copy(update=fields)
+        model._tariff = tariff
+        return model
 
     @property
     def display_name(self) -> str:
@@ -1877,11 +1905,12 @@ class Settings(Model):
         ]:
             if len({x.id for x in items}) != len(items):
                 raise ValueError(t("config.duplicateIds"))
-        providers = {p.id for p in self.providers}
+        providers = {p.id: p for p in self.providers}
         models = {m.id for m in self.models}
         missing = [m.id for m in self.models if m.provider not in providers]
         if missing:
             raise ValueError(t("config.modelProviderMissing", models=join_list(missing)))
+        self.models = [m.with_pricing(providers[m.provider]) for m in self.models]
         routes = [*self.routes.items()]
         for overrides in self.session_routes.values():
             routes.extend(overrides.items())
@@ -2034,6 +2063,10 @@ def settings_toml_data(value: Settings) -> dict:
     data = value.model_dump()
     for model in data["models"]:
         model["extra_body"] = json.dumps(model["extra_body"], ensure_ascii=False)
+        # Resolve automatic prices afresh on load. Keep the selected currency, not a stale quote.
+        if model["price_auto"]:
+            for key in ("price_input", "price_cached", "price_output", "price_offpeak", "price_auto"):
+                del model[key]
     return _toml_safe(data)
 
 
@@ -2050,8 +2083,22 @@ class ConfigService:
         self.upgraded_permissions = 0
         self.upgraded_access = False
         self.lock = asyncio.Lock()
+        self.pricing = PriceCache(home)
+
+    def apply_prices(self) -> None:
+        providers = {p.id: p for p in self.value.providers}
+        if any(p.enabled and official_provider(p) for p in providers.values()):
+            self.pricing.enabled.set()
+        else:
+            self.pricing.enabled.clear()
+        # Reprice the currently active models, including after a concurrent settings save.
+        # Derived rates never change the settings revision or overwrite a user's draft.
+        self.value.models = [
+            m.with_pricing(providers[m.provider], self.pricing.book) for m in self.value.models
+        ]
 
     async def load(self) -> None:
+        await asyncio.to_thread(self.pricing.load)
         if await asyncio.to_thread(self.path.exists):
             try:
                 data = tomllib.loads(await asyncio.to_thread(self.path.read_text, encoding="utf-8"))
@@ -2062,6 +2109,7 @@ class ConfigService:
                         if isinstance(adapter, dict) and adapter.get("type") == "qq_official":
                             adapter.setdefault("qq_transport", "webhook")
                 self.value = Settings.model_validate(data)
+                self.apply_prices()
                 self.upgraded_access = any(
                     AccessRules.model_fields.keys() & adapter.keys() for adapter in data.get("adapters", [])
                 )
@@ -2101,5 +2149,6 @@ class ConfigService:
 
             await asyncio.to_thread(write)
             self.value = value
+            self.apply_prices()
             set_instance_locale(value.locale)
             self.version += 1

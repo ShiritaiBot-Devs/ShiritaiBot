@@ -6,6 +6,7 @@ from pathlib import Path
 
 from shiritaibot.core import Context, PublicError, now, session_dir
 from shiritaibot.store.identity import IdentityResolver, decode_user, ulid
+from shiritaibot.store.statistics import record_cost
 
 
 def reset_hint(stamp: float) -> str:
@@ -26,6 +27,11 @@ def quota_window(stamp: float, period: str) -> tuple[float, float]:
     else:
         reset = start + timedelta(days=7 if period == "week" else 1)
     return start.timestamp(), reset.timestamp()
+
+
+def _quota_prices(models) -> dict:
+    # Downloaded estimates must never change who is allowed to chat.
+    return {model.id: model for model in models if not model.price_auto}
 
 
 class DirectChats(IdentityResolver):
@@ -138,17 +144,15 @@ class DirectChats(IdentityResolver):
                 if limit and (used[0] or 0) >= limit:
                     raise PublicError("commands.dm.rateQuota", time=datetime.fromtimestamp(reset).astimezone().strftime("%Y-%m-%d %H:%M %Z"))
             elif quota.limit_kind == "cost" and quota.limit_value:
-                from shiritaibot.store.statistics import cost, tokens
                 rows = await (await db.execute(
-                    "SELECT data FROM records WHERE kind='usage' AND created>=? "
+                    "SELECT data,created FROM records WHERE kind='usage' AND created>=? "
                     "AND json_extract(data,'$.user_id')=?", (midnight, user_id)
                 )).fetchall()
                 spent = 0.0
+                configured = _quota_prices(models)
                 for row in rows:
                     data = json.loads(row["data"])
-                    model = next((item for item in models if item.id == data.get("model")), None)
-                    if model:
-                        spent += cost(tokens(data.get("usage") or {}, data.get("protocol", "")), model) or 0
+                    spent += record_cost(data, row["created"], configured.get(data.get("model"))) or 0
                 if spent >= quota.limit_value:
                     raise PublicError("commands.dm.rateQuota", time=datetime.fromtimestamp(reset).astimezone().strftime("%Y-%m-%d %H:%M %Z"))
             elif quota.limit_kind == "turns" and quota.limit_value:
@@ -163,7 +167,7 @@ class DirectChats(IdentityResolver):
         stamp = now().timestamp()
         start, reset = quota_window(stamp, quota.limit_period)
         rows = await self.store.query(
-            "SELECT kind,data FROM records WHERE created>=? AND kind='usage' "
+            "SELECT data,created FROM records WHERE created>=? AND kind='usage' "
             "AND json_extract(data,'$.user_id')=?",
             (start, user_id),
         )
@@ -172,16 +176,13 @@ class DirectChats(IdentityResolver):
         )
         tokens_used = 0
         cost_used = 0.0
+        configured = _quota_prices(models) if quota.limit_kind == "cost" else {}
         for row in rows:
-            if row["kind"] != "usage":
-                continue
             data = json.loads(row["data"])
             usage = data.get("usage") or {}
             tokens_used += data.get("total_tokens") or usage.get("total_tokens") or 0
-            model = next((item for item in models if item.id == data.get("model")), None)
-            if model:
-                from shiritaibot.store.statistics import cost, tokens
-                cost_used += cost(tokens(usage, data.get("protocol", "")), model) or 0
+            if configured:
+                cost_used += record_cost(data, row["created"], configured.get(data.get("model"))) or 0
         used = {"tokens": tokens_used, "turns": requests[0]["count"], "cost": cost_used}.get(quota.limit_kind, 0)
         limit = quota.limit_value or (quota.max_tokens_per_day if quota.limit_kind == "tokens" and quota.limit_period == "day" else 0)
         return {

@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from shiritaibot.core import now
+from shiritaibot.pricing.estimate import cost
 
 TOKEN_FIELDS = ("input_tokens", "output_tokens", "cached_tokens", "total_tokens")
 MAX_STATS_HOURS = 30 * 24
@@ -87,7 +88,12 @@ def tokens(usage: dict, protocol: str = "") -> dict:
             number("output_tokens") if "output_tokens" in usage else number("completion_tokens")
         )
         details = usage.get("input_tokens_details") or usage.get("prompt_tokens_details") or {}
-        cached = number("cached_tokens", details)
+        if "prompt_cache_hit_tokens" in usage:
+            cached = number("prompt_cache_hit_tokens")
+            if "prompt_tokens" not in usage and "input_tokens" not in usage:
+                incoming = cached + number("prompt_cache_miss_tokens")
+        else:
+            cached = number("cached_tokens", details)
         total = number("total_tokens") or incoming + outgoing
     return {
         "input_tokens": incoming,
@@ -112,20 +118,21 @@ def cache_reported(usage: dict) -> bool:
             "cache_creation_input_tokens",
             "cachedContentTokenCount",
             "cached_tokens",
+            "prompt_cache_hit_tokens",
         )
     )
 
 
-def cost(counts: dict, model) -> float | None:
-    """Estimated spend from per-million prices; None when the model has no prices set."""
-    if model is None or not (model.price_input or model.price_cached or model.price_output):
+def record_cost(data: dict, created: float, model, counts: dict | None = None) -> float | None:
+    usage = data.get("usage")
+    if model is None or not usage:
         return None
-    cached = min(counts["cached_tokens"], counts["input_tokens"])
-    return (
-        (counts["input_tokens"] - cached) * model.price_input
-        + cached * (model.price_cached or model.price_input)
-        + counts["output_tokens"] * model.price_output
-    ) / 1_000_000
+    return cost(
+        counts or tokens(usage, data.get("protocol", "")),
+        model,
+        data.get("requested_at", created),
+        usage,
+    )
 
 
 async def subscription_usage(store, provider_id: str, zone: str | None = None) -> dict:
@@ -204,6 +211,7 @@ async def statistics(
         + (" AND scope=?" if session is not None else ""),
         args,
     )
+    configured = {model.id: model for model in models}
     per_model: dict[str, dict] = {}
     speech_calls = speech_failures = 0
     speech_seconds = 0.0
@@ -226,12 +234,15 @@ async def statistics(
             name = str(data.get("model") or "")
             entry = per_model.setdefault(
                 name,
-                {"model": name, "llm_calls": 0, **dict.fromkeys(TOKEN_FIELDS, 0)},
+                {"model": name, "llm_calls": 0, "cost": None, **dict.fromkeys(TOKEN_FIELDS, 0)},
             )
             entry["llm_calls"] += 1
             if data.get("model_label"):
                 entry["model_label"] = data["model_label"]
             counted = tokens(data.get("usage") or {}, data.get("protocol", ""))
+            price = record_cost(data, row["created"], configured.get(name), counted)
+            if price is not None:
+                entry["cost"] = (entry["cost"] or 0) + price
             if data.get("protocol") != "systemone" and data.get("route") != "light":
                 eligible_cached_tokens += counted["cached_tokens"]
                 eligible_input_tokens += counted["input_tokens"]
@@ -265,12 +276,10 @@ async def statistics(
             "count"
         ]
         bucket["messages"] += row["count"]
-    configured = {model.id: model for model in models}
     costs: dict[str, float] = {}
     for entry in per_model.values():
         model = configured.get(entry["model"])
-        price = cost(entry, model)
-        entry["cost"] = price
+        price = entry["cost"]
         currency = model.currency if model is not None and price is not None else None
         entry["currency"] = currency
         entry["cache_hit_rate"] = (

@@ -1,7 +1,7 @@
 import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, Server, Download, Plus, BadgeDollarSign } from "lucide-react";
+import { Bot, Server, Download, Plus } from "lucide-react";
 import { type ConfigPageProps } from "../../../pages/common";
 import {
   createProvider,
@@ -19,12 +19,14 @@ import { SegmentedControl } from "../../../ui/SegmentedControl";
 import { jsonObjectError } from "../../../ui/FieldControl";
 import {
   CATEGORIES,
+  emptyPricing,
   mapRouteModels,
   newModel,
   type Category,
 } from "../../../lib/modelConfig";
 import { configuredModelName } from "../../../lib/models";
 import { ModelRoutes } from "./ModelRoutes";
+import { ModelPricingFields } from "./ModelPricingFields";
 import type {
   DiscoveredModel,
   ProviderConfig,
@@ -80,19 +82,33 @@ export function ModelSettings(
   const sub = (p?: ProviderConfig) => p?.protocol === "openai_subscription";
   function editProvider(i: number, next: ProviderConfig) {
     const id = providers[i].id;
+    const changed =
+      providers[i].base_url !== next.base_url ||
+      providers[i].protocol !== next.protocol;
     setConfig({
       ...config,
       providers: providers.map((p, j) => (i === j ? next : p)),
       models:
-        id === next.id
+        id === next.id && !changed
           ? models
           : models.map((m) =>
-              m.provider === id ? { ...m, provider: next.id } : m,
+              m.provider === id
+                ? {
+                    ...m,
+                    provider: next.id,
+                    ...(changed && m.price_auto !== false
+                      ? { ...emptyPricing, currency: m.currency }
+                      : {}),
+                  }
+                : m,
             ),
     });
   }
   function editModel(i: number, next: ModelConfig) {
     const id = models[i].id;
+    if (next.price_auto !== false && models[i].model !== next.model) {
+      next = { ...next, ...emptyPricing, currency: next.currency };
+    }
     setConfig({
       ...config,
       ...(next.id !== id
@@ -161,13 +177,22 @@ export function ModelSettings(
           );
         if (!entry.pricing) throw Error(t("pricing.notPublished"));
         const current = latest.current;
+        if (
+          !current.models.includes(model) ||
+          !current.providers.includes(owner)
+        ) {
+          throw Error(t("pricing.changed"));
+        }
         setConfig({
           ...current,
           models: current.models.map((m) =>
-            m.id === model.id &&
-            m.provider === model.provider &&
-            m.model === model.model
-              ? { ...m, ...entry.pricing }
+            m === model
+              ? {
+                  ...m,
+                  price_auto: false,
+                  price_offpeak: null,
+                  ...entry.pricing,
+                }
               : m,
           ),
         });
@@ -188,8 +213,7 @@ export function ModelSettings(
     .filter(
       (f) =>
         (owner?.protocol !== "systemone" || f.key !== "reasoning_effort") &&
-        (f.key !== "cache_ttl" || owner?.protocol === "anthropic") &&
-        (!sub(owner) || !(f.key === "currency" || f.key.startsWith("price_"))),
+        (f.key !== "cache_ttl" || owner?.protocol === "anthropic"),
     )
     .map((f) =>
       sub(owner) && f.key === "max_output"
@@ -388,11 +412,30 @@ export function ModelSettings(
             }}
           >
             {model && (
-              <InstanceFields
-                fields={modelFields}
-                value={model}
-                onChange={(next) => editModel(modelIndex, next)}
-              />
+              <div className="settings-stack">
+                <InstanceFields
+                  fields={modelFields}
+                  value={model}
+                  onChange={(next) => editModel(modelIndex, next)}
+                />
+                {owner && !sub(owner) && (
+                  <ModelPricingFields
+                    key={JSON.stringify([
+                      model.id,
+                      model.provider,
+                      model.model,
+                    ])}
+                    client={client}
+                    provider={owner}
+                    model={model}
+                    onChange={(prices) =>
+                      editModel(modelIndex, { ...model, ...prices })
+                    }
+                    onFetch={pricing}
+                    working={working}
+                  />
+                )}
+              </div>
             )}
             {model && owner && (
               <Toolbar className="model-add">
@@ -401,12 +444,6 @@ export function ModelSettings(
                   test={() => client.testModel(owner, model)}
                   disabled={!!jsonObjectError(model.extra_body)}
                 />
-                {!sub(owner) && (
-                  <button disabled={working || !model.model} onClick={pricing}>
-                    <BadgeDollarSign size={14} />
-                    {t("fetchPricing")}
-                  </button>
-                )}
               </Toolbar>
             )}
           </SettingsCollection>

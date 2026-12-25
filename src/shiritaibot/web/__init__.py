@@ -67,6 +67,7 @@ from shiritaibot.llm.subscription import PROTOCOL as SUBSCRIPTION_PROTOCOL
 from shiritaibot.meme.core import MAX_MEME_BYTES
 from shiritaibot.memory.graph import memory_graph
 from shiritaibot.plugin.core.packages import MAX_ARCHIVE, download_github, validate_id
+from shiritaibot.pricing import official_provider
 from shiritaibot.proactive import PREPARE_SESSION
 from shiritaibot.prompts import prompt as prompt_text
 from shiritaibot.routine import RoutineItem
@@ -363,7 +364,23 @@ def create_app(
 
     @api.post("/api/providers/discover", dependencies=protected)
     async def discover(body: ProviderConfig):
-        return await runtime.llm.discover(body)
+        return await runtime.llm.discover(body, runtime.config.pricing.book)
+
+    @api.post("/api/providers/pricing", dependencies=protected)
+    async def provider_pricing(body: ProviderConfig):
+        """Local defaults for the editor, including manually entered model IDs."""
+        book = runtime.config.pricing.book
+        provider = official_provider(body)
+        return {
+            key: {
+                "checked_at": book.checked_at[provider],
+                "default": tariff.fields(),
+                "cny": tariff.fields("CNY") if tariff.peak_cny else None,
+                "long_context": tariff.long_context,
+                "writes": tariff.writes,
+            }
+            for key, tariff in book.providers.get(provider, {}).items()
+        }
 
     def subscription_provider(provider_id: str) -> ProviderConfig | None:
         return next(

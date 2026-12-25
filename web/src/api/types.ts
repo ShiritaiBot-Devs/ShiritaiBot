@@ -29,6 +29,7 @@ export interface Instance {
 }
 
 export interface ProviderConfig extends Instance {
+  preset?: string;
   protocol: Protocol;
   base_url: string;
   api_key: string;
@@ -53,7 +54,7 @@ export type SubscriptionStatus =
       usage: { today: SubscriptionUsage; last_7_days: SubscriptionUsage };
     };
 
-export interface ModelConfig extends Instance {
+export interface ModelConfig extends Instance, ModelPricing {
   provider: string;
   model: string;
   max_output: number;
@@ -67,20 +68,28 @@ export interface ModelConfig extends Instance {
   // embedding models only serve the embedding route; dims 0 keeps the default.
   kind: "text" | "embedding";
   dims: number;
-  // Per-million-token prices for dashboard cost; all 0 means unpriced.
-  currency: Currency;
+}
+
+export type Currency = "USD" | "CNY";
+
+export interface TokenPrices {
   price_input: number;
   price_cached: number;
   price_output: number;
 }
 
-export type Currency = "USD" | "CNY";
-
-export interface ModelPricing {
+export interface ModelPricing extends TokenPrices {
   currency: Currency;
-  price_input: number;
-  price_cached: number;
-  price_output: number;
+  price_auto?: boolean;
+  price_offpeak?: TokenPrices | null;
+}
+
+export interface PricePreset {
+  checked_at: number;
+  default: ModelPricing;
+  cny: ModelPricing | null;
+  long_context: [number, number, number, number] | null;
+  writes: "5m/1h" | "30m/12h" | null;
 }
 
 export interface AdapterConfig extends Instance {
@@ -894,7 +903,7 @@ export interface DiscoveredModel {
   id: string;
   name: string;
   max_output: number;
-  // Only OpenRouter-style providers list prices; null means unknown.
+  // Provider-reported prices or a verified local preset. Null means unknown.
   pricing: ModelPricing | null;
 }
 
