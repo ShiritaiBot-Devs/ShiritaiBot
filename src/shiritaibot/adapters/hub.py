@@ -6,7 +6,6 @@ import random
 import re
 from collections import deque
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
-from zoneinfo import ZoneInfo
 
 from shiritaibot.adapters.dm import link_reply, register_dm, rejection_text, thread_context
 from shiritaibot.adapters.drivers import AdapterDriver, builtin_drivers
@@ -783,9 +782,6 @@ class AdapterHub:
         self, bot: OneBot | QQOfficial, session: str, user: str, speaker: str, text: str
     ) -> None:
         """Occasionally let the Bot read untriggered group chatter and chime in."""
-        # Imported lazily: proactive -> memory -> agent would cycle at module load.
-        from shiritaibot.proactive import quiet_hours
-
         settings = self.config.value
         group = settings.group_context
         if (
@@ -797,13 +793,6 @@ class AdapterHub:
             return
         busy = getattr(self.runtime, "busy", None)
         if busy is not None and busy(session):
-            return
-        proactive = settings.proactive
-        try:
-            local = now().astimezone(ZoneInfo(proactive.timezone))
-        except Exception:
-            local = now().astimezone()
-        if quiet_hours(proactive.quiet_start, proactive.quiet_end, local):
             return
         clock = asyncio.get_running_loop().time()
         if clock - self.interject_at.get(session, float("-inf")) < group.interject_cooldown:

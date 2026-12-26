@@ -7,14 +7,12 @@ import json
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from time import monotonic
-from zoneinfo import ZoneInfo
 
 from shiritaibot.config import HeartflowConfig
-from shiritaibot.core import Context, canonical, now, record_usage_for, uid
+from shiritaibot.core import Context, canonical, record_usage_for, uid
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import Text, t
-from shiritaibot.proactive import quiet_hours
 from shiritaibot.prompts import prompt as prompt_text
 
 log = get_logger("adapters.heartflow.log.source")
@@ -150,15 +148,7 @@ class Heartflow:
         group.updated = at
         while group.sent and group.sent[0] <= at - 3600:
             group.sent.popleft()
-        quiet = self.config.value.proactive
-        if quiet_hours(
-            quiet.quiet_start, quiet.quiet_end, now().astimezone(ZoneInfo(quiet.timezone))
-        ):
-            if group.phase != "QUIET":
-                self.phase(session, group, "QUIET")
-                self.discard_batch(group)
-                group.wake = uid()
-        elif group.phase == "QUIET" or (
+        if group.phase == "QUIET" or (
             group.phase in ("REST", "FOCUS")
             and at >= group.until
             and (group.phase == "FOCUS" or group.energy >= cost(cfg, 0))

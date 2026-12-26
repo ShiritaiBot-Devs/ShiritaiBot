@@ -586,6 +586,8 @@ class Application:
         await self.open_memory_profiles(settings)
         await self.open_knowledge_libraries(settings)
         await self.config.save(settings, expected_version=expected_version)
+        if previous.proactive.quiet_enabled != settings.proactive.quiet_enabled:
+            self.proactive.wake.set()
         if settings.stt != previous.stt:
             self.stt.failures.clear()
             self.bus.emit({"kind": "stt_status", **self.stt.status()})
