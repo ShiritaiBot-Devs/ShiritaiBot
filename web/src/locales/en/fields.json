@@ -547,6 +547,10 @@
     "timezone": {
       "label": "Time zone"
     },
+    "quiet_enabled": {
+      "label": "Enable Do Not Disturb",
+      "help": "Delay non-urgent proactive notifications during this window. Group replies are not affected. The schedule can span midnight."
+    },
     "quiet_start": {
       "label": "Do Not Disturb starts"
     },

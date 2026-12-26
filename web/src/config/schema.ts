@@ -28,6 +28,8 @@ export interface FieldSpec {
   key: string;
   label: string;
   kind: FieldKind;
+  /** Sibling switch that enables editing a time field. */
+  enabledBy?: string;
   help?: string;
   placeholder?: string;
   options?: string[];
@@ -793,11 +795,23 @@ export const PROACTIVE_FIELDS: FieldSpec[] = [
     placeholder: "Asia/Shanghai",
   },
   {
+    key: "quiet_enabled",
+    label: "fields:proactive.quiet_enabled.label",
+    kind: "boolean",
+    help: "fields:proactive.quiet_enabled.help",
+  },
+  {
     key: "quiet_start",
     label: "fields:proactive.quiet_start.label",
     kind: "time",
+    enabledBy: "quiet_enabled",
   },
-  { key: "quiet_end", label: "fields:proactive.quiet_end.label", kind: "time" },
+  {
+    key: "quiet_end",
+    label: "fields:proactive.quiet_end.label",
+    kind: "time",
+    enabledBy: "quiet_enabled",
+  },
   {
     key: "throttle_seconds",
     label: "fields:proactive.throttle_seconds.label",

@@ -547,6 +547,10 @@
     "timezone": {
       "label": "时区"
     },
+    "quiet_enabled": {
+      "label": "启用免打扰",
+      "help": "在指定时段内延后非紧急的主动通知，不影响群聊应答。时段可跨午夜。"
+    },
     "quiet_start": {
       "label": "免打扰开始"
     },

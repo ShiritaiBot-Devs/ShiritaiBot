@@ -28,7 +28,7 @@ from shiritaibot.api.proactive import (
     report_spec as report_spec,
 )
 from shiritaibot.auth.team import group_actor_context
-from shiritaibot.config import MAIN_SESSION
+from shiritaibot.config import MAIN_SESSION, ProactiveConfig
 from shiritaibot.core import (
     Context,
     ExternalEvent,
@@ -182,6 +182,10 @@ def quiet_hours(start: str, end: str, local: datetime) -> bool:
     if start == end:
         return False
     return start <= time < end if start < end else time >= start or time < end
+
+
+def in_quiet_hours(cfg: ProactiveConfig, local: datetime) -> bool:
+    return cfg.quiet_enabled and quiet_hours(cfg.quiet_start, cfg.quiet_end, local)
 
 
 class ProactiveEngine:
@@ -796,6 +800,12 @@ class ProactiveEngine:
     async def flush_notifications(self) -> None:
         cfg = self.config.value.proactive
         local = now().astimezone(ZoneInfo(cfg.timezone))
+        quiet = in_quiet_hours(cfg, local)
+
+        def released(note: dict) -> bool:
+            # On disable, only held notifications bypass digest and source delays.
+            return not cfg.quiet_enabled and note.get("deferred", False)
+
         pending = await self.store.with_status("notification", ("pending",))
         by_target: dict[tuple[str, str], list[dict]] = {}
         for note in pending:
@@ -826,8 +836,8 @@ class ProactiveEngine:
                     await self.store.put("notification", note["id"], note)
                     continue
                 note["target_session"] = target
-            if note["urgency"] != "critical":
-                if quiet_hours(cfg.quiet_start, cfg.quiet_end, local):
+            if note["urgency"] != "critical" and not released(note):
+                if quiet:
                     if not note.get("deferred"):
                         # Log once so a held notification is visible instead of silently waiting.
                         note["deferred"] = True
@@ -853,7 +863,9 @@ class ProactiveEngine:
                 and now().timestamp() - last["at"] < cfg.throttle_seconds
                 and all(n["urgency"] != "critical" for n in notes)
             ):
-                continue
+                notes = [note for note in notes if released(note)]
+                if not notes:
+                    continue
             text = "\n\n".join(n["message"] for n in notes)
             recipient = t("proactive.recipient.session") if scoped else t("proactive.recipient.owner")
             log.log(Text("proactive.log.sending", recipient=recipient, count=len(notes), source=source, brief=brief(text, 120)))
