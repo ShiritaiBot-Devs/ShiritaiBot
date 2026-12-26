@@ -15,7 +15,7 @@ const kinds = ["all", "entity", "fact", "event", "conflict"] as const;
 
 export function MemoryBrowser({ client }: { client: ApiClient }) {
   const { t } = useTranslation("memory");
-  const [selected, setProfile] = useState("default");
+  const [profile, setProfile] = useState("default");
   const [kind, setKind] = useState<MemoryKind | "all">("all");
   const [text, setText] = useState(""),
     [query, setQuery] = useState("");
@@ -25,9 +25,6 @@ export function MemoryBrowser({ client }: { client: ApiClient }) {
     queryKey: ["memory-profiles"],
     queryFn: () => client.memoryProfiles(),
   });
-  const profile = profiles.data?.some((row) => row.id === selected)
-    ? selected
-    : "default";
   const filter = kind === "all" ? "" : kind;
   const listing = useQuery({
     queryKey: ["memory", profile, filter, query, page],

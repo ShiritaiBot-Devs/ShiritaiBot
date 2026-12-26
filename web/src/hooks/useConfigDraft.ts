@@ -89,8 +89,15 @@ export function useConfigDraft(client: ApiClient | null) {
         result = await client.saveConfig(snapshot.settings, snapshot.revision);
       } catch (error) {
         if (error instanceof ApiError && error.status === 412) {
-          await queryClient.cancelQueries({ queryKey: ["config"] });
-          await queryClient.invalidateQueries({ queryKey: ["config"] });
+          // A concurrent edit can change both ID validation and the open library menu.
+          await Promise.all(
+            [["config"], ["memory-profiles"], ["knowledge-libraries"]].map(
+              async (queryKey) => {
+                await queryClient.cancelQueries({ queryKey });
+                await queryClient.invalidateQueries({ queryKey });
+              },
+            ),
+          );
         }
         throw error;
       }

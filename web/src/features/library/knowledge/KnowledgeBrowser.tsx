@@ -17,7 +17,7 @@ export function KnowledgeBrowser({
   ...props
 }: PageProps & { limit: number }) {
   const { t } = useTranslation("knowledge");
-  const [selected, select] = useState("default");
+  const [library, select] = useState("default");
   const libraries = useQuery({
     queryKey: ["knowledge-libraries"],
     queryFn: () => props.client.knowledgeLibraries(),
@@ -25,9 +25,6 @@ export function KnowledgeBrowser({
   const options = libraries.data?.length
     ? libraries.data
     : [{ id: "default", name: t("defaultLibrary") }];
-  const library = options.some((row) => row.id === selected)
-    ? selected
-    : options[0].id;
   return (
     <div className="library-browser">
       {libraries.error && (
