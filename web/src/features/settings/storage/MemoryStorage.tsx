@@ -1,8 +1,9 @@
+import { LibraryCreateDialog } from "../../library/LibraryCreateDialog";
 import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { SettingsCollection } from "../../../ui/SettingsCollection";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Database, Plus, Trash2 } from "lucide-react";
+import { Database, Trash2 } from "lucide-react";
 import type { SessionConfigPageProps } from "../../../pages/common";
 import type { MemoryProfileConfig } from "../../../api/types";
 import {
@@ -14,8 +15,7 @@ import { SessionPicker } from "../../../components/SessionPicker";
 import { useSessionDirectory } from "../../../hooks/useSessionDirectory";
 import { MEMORY_FIELDS } from "../../../config/schema";
 import { SettingsFields, SettingSection } from "../SettingsFields";
-import { IconButton, SettingRow, ActionDialog } from "../../../ui/workspace";
-import { EnumControl } from "../../../ui/SegmentedControl";
+import { IconButton, SettingRow } from "../../../ui/workspace";
 
 export function MemoryStorage({
   config,
@@ -29,11 +29,6 @@ export function MemoryStorage({
   const [session, setSession] = useState(() =>
     isMainSession(currentSession) ? currentSession : "web:owner",
   );
-  const [creating, setCreating] = useState(false),
-    [id, setId] = useState(""),
-    [name, setName] = useState("");
-  const [audience, setAudience] =
-    useState<MemoryProfileConfig["audience"]>("personal");
   const memory = config.memory,
     custom = memory.profiles ?? {},
     bindings = memory.sessions ?? {};
@@ -85,75 +80,11 @@ export function MemoryStorage({
             status: { tone: "neutral", label: id },
           }))}
           add={
-            <ActionDialog
-              title={t("custom.add")}
-              closeLabel={t("common:close")}
-              open={creating}
-              onOpenChange={setCreating}
-              trigger={
-                <button
-                  className="work-icon"
-                  aria-label={t("custom.add")}
-                  title={t("custom.add")}
-                >
-                  <Plus size={16} />
-                </button>
-              }
-            >
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!name.trim() || Object.hasOwn(profiles, id)) return;
-                  update({
-                    ...memory,
-                    profiles: {
-                      ...custom,
-                      [id]: { name: name.trim(), audience },
-                    },
-                  });
-                  setCreating(false);
-                  setId("");
-                  setName("");
-                }}
-              >
-                <label>
-                  {t("custom.id")}
-                  <input
-                    required
-                    pattern="[a-z][a-z0-9_\-]{0,63}"
-                    placeholder={t("custom.idPlaceholder")}
-                    value={id}
-                    onChange={(e) => setId(e.target.value)}
-                  />
-                </label>
-                <label>
-                  {t("custom.name")}
-                  <input
-                    required
-                    maxLength={80}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </label>
-                <SettingRow label={t("custom.audience")}>
-                  <EnumControl
-                    label={t("custom.audience")}
-                    value={audience}
-                    onChange={setAudience}
-                    options={[
-                      { value: "personal", label: t("audience.personal") },
-                      { value: "shared", label: t("audience.session") },
-                    ]}
-                  />
-                </SettingRow>
-                <button
-                  className="primary"
-                  disabled={!id || !name.trim() || Object.hasOwn(profiles, id)}
-                >
-                  {t("custom.add")}
-                </button>
-              </form>
-            </ActionDialog>
+            <LibraryCreateDialog
+              kind="memory"
+              config={config}
+              onCreate={setConfig}
+            />
           }
         >
           <div className="settings-rows">

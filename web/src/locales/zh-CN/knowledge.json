@@ -52,6 +52,7 @@
     "removeHint": "移出配置会保留磁盘上的文档",
     "displayNameOf": "{key} 的显示名称",
     "idHint": "标识须以小写字母开头，使用字母、数字、下划线或连字符，且未被占用。",
+    "create": "＋ 新建知识库…",
     "add": "添加知识库",
     "namePlaceholder": "显示名称",
     "nameLabel": "知识库名称",

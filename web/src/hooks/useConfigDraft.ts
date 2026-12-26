@@ -81,44 +81,55 @@ export function useConfigDraft(client: ApiClient | null) {
     });
   };
   const discard = useCallback(() => setDraft(null), []);
-  const save = useCallback(async () => {
-    if (!client || !draft) return null;
-    let result;
-    try {
-      result = await client.saveConfig(draft.settings, draft.revision);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 412) {
-        await queryClient.cancelQueries({ queryKey: ["config"] });
-        await queryClient.invalidateQueries({ queryKey: ["config"] });
+  const persist = useCallback(
+    async (snapshot: ConfigSnapshot) => {
+      if (!client) return null;
+      let result;
+      try {
+        result = await client.saveConfig(snapshot.settings, snapshot.revision);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 412) {
+          await queryClient.cancelQueries({ queryKey: ["config"] });
+          await queryClient.invalidateQueries({ queryKey: ["config"] });
+        }
+        throw error;
       }
-      throw error;
-    }
-    // Refresh the server copy before dropping the draft so the form never
-    // flashes the previous values for one frame.
-    const keys = [
-      ["config"],
-      ["tools"],
-      ["commands"],
-      ["help-menu-sections"],
-      ["diagnostics"],
-      ["openai-subscription"],
-      ["memory-profiles"],
-      ["knowledge-libraries"],
-      ["knowledge"],
-      ["knowledge-search"],
-      ["knowledge-document"],
-      ["history"],
-      ["memory-detail"],
-    ];
-    await Promise.all(
-      keys.map((queryKey) => queryClient.cancelQueries({ queryKey })),
-    );
-    await Promise.all(
-      keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-    );
-    setDraft((current) => (current === draft ? null : current));
-    return result;
-  }, [client, draft, queryClient]);
+      // Refresh the server copy before dropping the draft so the form never
+      // flashes the previous values for one frame.
+      const keys = [
+        ["config"],
+        ["tools"],
+        ["commands"],
+        ["help-menu-sections"],
+        ["diagnostics"],
+        ["openai-subscription"],
+        ["memory-profiles"],
+        ["knowledge-libraries"],
+        ["knowledge"],
+        ["knowledge-search"],
+        ["knowledge-document"],
+        ["history"],
+        ["memory-detail"],
+      ];
+      await Promise.all(
+        keys.map((queryKey) => queryClient.cancelQueries({ queryKey })),
+      );
+      await Promise.all(
+        keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+      setDraft((current) => (current === snapshot ? null : current));
+      return result;
+    },
+    [client, queryClient],
+  );
+  const save = useCallback(
+    async () => (draft ? persist(draft) : null),
+    [draft, persist],
+  );
+  const saveLibrary = async (settings: Settings) => {
+    if (!query.data || draft) return null;
+    return persist({ settings, revision: query.data.revision });
+  };
 
   return {
     config,
@@ -129,6 +140,7 @@ export function useConfigDraft(client: ApiClient | null) {
     update,
     applyPluginSnapshot,
     discard,
+    saveLibrary,
     save,
   };
 }

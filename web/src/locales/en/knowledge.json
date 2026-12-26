@@ -55,6 +55,7 @@
     "removeHint": "Removing it from the settings keeps its documents on disk",
     "displayNameOf": "Display name of {key}",
     "idHint": "IDs start with a lowercase letter, use letters, numbers, underscores, or hyphens, and must not already be taken.",
+    "create": "＋ New knowledge base…",
     "add": "Add knowledge base",
     "namePlaceholder": "Display name",
     "nameLabel": "Knowledge base name",

@@ -1,4 +1,4 @@
-import { ChoiceMenu } from "../../../ui/ChoiceMenu";
+import { LibraryMenu } from "../LibraryMenu";
 import { type ReactNode, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -39,7 +39,8 @@ export function KnowledgeBrowser({
         key={library}
         library={library}
         selector={
-          <ChoiceMenu
+          <LibraryMenu
+            kind="knowledge"
             label={t("libraries.title")}
             value={library}
             options={options.map(({ id, name }) => ({

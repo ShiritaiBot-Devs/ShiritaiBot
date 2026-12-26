@@ -404,6 +404,12 @@ button.ui-select:has(span) {
   opacity: 0.5;
   pointer-events: none;
 }
+.ui-menu .ui-menu-divider {
+  height: 1px;
+  margin: 5px 10px;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+.ui-menu [role="menuitem"],
 .ui-menu [role="menuitemradio"] {
   gap: 8px;
   font-size: 13px;

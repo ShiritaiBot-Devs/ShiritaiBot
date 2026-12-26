@@ -1,4 +1,4 @@
-import { ChoiceMenu } from "../../../ui/ChoiceMenu";
+import { LibraryMenu } from "../LibraryMenu";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -52,7 +52,8 @@ export function MemoryBrowser({ client }: { client: ApiClient }) {
           setQuery(value);
         }}
         selector={
-          <ChoiceMenu
+          <LibraryMenu
+            kind="memory"
             label={t("browse.store")}
             value={profile}
             options={(profiles.data?.length
