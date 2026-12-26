@@ -56,7 +56,7 @@ const fixed = {
   navigate: "↑ ↓",
   rotate: "← ↑ ↓ →",
   pan: "Shift+← ↑ ↓ →",
-  zoom: "＋ / −",
+  zoom: "+ / −",
   trend: "← →",
 };
 const labels: Record<string, string> = {
