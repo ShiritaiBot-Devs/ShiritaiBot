@@ -452,13 +452,6 @@
   }
 }
 
-[data-workspace-theme] .toast--success {
-  pointer-events: none;
-}
-[data-workspace-theme] .toast--success button {
-  pointer-events: auto;
-}
-
 .settings-rows .settings-choice {
   min-height: 28px;
   padding: 2px 8px;
