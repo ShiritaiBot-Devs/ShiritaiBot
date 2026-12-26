@@ -11,6 +11,7 @@ export function ChoiceMenu<T extends string>({
   onChange,
   children,
   disabled,
+  action,
   separateFirst,
   id,
   className,
@@ -34,6 +35,7 @@ export function ChoiceMenu<T extends string>({
   onChange: (choice: T) => void;
   children?: ReactNode;
   disabled?: boolean;
+  action?: { label: string; onSelect: () => void };
   separateFirst?: boolean;
 }) {
   const selected = options.find((item) => item.value === value)?.label ?? value;
@@ -113,6 +115,12 @@ export function ChoiceMenu<T extends string>({
               ),
             )}
           </Menu.RadioGroup>
+          {action && (
+            <>
+              <Menu.Separator className="ui-menu-divider" />
+              <Menu.Item onSelect={action.onSelect}>{action.label}</Menu.Item>
+            </>
+          )}
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>

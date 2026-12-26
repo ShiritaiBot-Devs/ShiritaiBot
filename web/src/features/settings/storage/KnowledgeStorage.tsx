@@ -1,10 +1,11 @@
+import { LibraryCreateDialog } from "../../library/LibraryCreateDialog";
 import { ChoiceMenu } from "../../../ui/ChoiceMenu";
 import { SettingsCollection } from "../../../ui/SettingsCollection";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Database, Plus, Trash2 } from "lucide-react";
+import { Database, Trash2 } from "lucide-react";
 import type { SessionConfigPageProps } from "../../../pages/common";
-import { ActionDialog, IconButton, SettingRow } from "../../../ui/workspace";
+import { IconButton, SettingRow } from "../../../ui/workspace";
 import { SettingSection, SettingsFields } from "../SettingsFields";
 import { SessionPicker } from "../../../components/SessionPicker";
 import { useSessionDirectory } from "../../../hooks/useSessionDirectory";
@@ -20,20 +21,12 @@ export function KnowledgeStorage({
 }: SessionConfigPageProps) {
   const { t } = useTranslation(["knowledge", "common"]);
   const { names: sessionNames } = useSessionDirectory(client);
-  const [id, setId] = useState(""),
-    [name, setName] = useState(""),
-    [open, setOpen] = useState(false);
   const [session, setSession] = useState(() =>
     isMainSession(currentSession) ? currentSession : "web:owner",
   );
   const knowledge = config.knowledge,
     libraries = knowledge.libraries ?? {},
     bindings = knowledge.sessions ?? {};
-  const validId =
-    /^[a-z][a-z0-9_-]{0,63}$/.test(id) &&
-    id !== "default" &&
-    id !== "disabled" &&
-    !Object.hasOwn(libraries, id);
   const update = (next: Partial<typeof knowledge>) =>
     setConfig({ ...config, knowledge: { ...knowledge, ...next } });
   const names: Record<string, string> = {
@@ -74,58 +67,11 @@ export function KnowledgeStorage({
             status: { tone: "neutral", label: id },
           }))}
           add={
-            <ActionDialog
-              open={open}
-              onOpenChange={setOpen}
-              title={t("libraries.add")}
-              closeLabel={t("common:close")}
-              trigger={
-                <button
-                  className="work-icon"
-                  title={t("libraries.add")}
-                  aria-label={t("libraries.add")}
-                >
-                  <Plus size={16} />
-                </button>
-              }
-            >
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!validId || !name.trim()) return;
-                  update({
-                    libraries: { ...libraries, [id]: { name: name.trim() } },
-                  });
-                  setId("");
-                  setName("");
-                  setOpen(false);
-                }}
-              >
-                <label>
-                  {t("libraries.idLabel")}
-                  <input
-                    value={id}
-                    maxLength={64}
-                    required
-                    onChange={(e) => setId(e.target.value)}
-                    placeholder={t("libraries.idPlaceholder")}
-                  />
-                </label>
-                {id && !validId && <small>{t("libraries.idHint")}</small>}
-                <label>
-                  {t("libraries.nameLabel")}
-                  <input
-                    value={name}
-                    maxLength={80}
-                    required
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </label>
-                <button className="primary" disabled={!validId || !name.trim()}>
-                  {t("libraries.add")}
-                </button>
-              </form>
-            </ActionDialog>
+            <LibraryCreateDialog
+              kind="knowledge"
+              config={config}
+              onCreate={setConfig}
+            />
           }
         >
           <div className="settings-rows">

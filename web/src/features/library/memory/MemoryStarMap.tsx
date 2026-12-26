@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import type { ApiClient } from "../../../api/client";
 import { LoadingBar } from "../../../components/LoadingBar";
-import { ChoiceMenu } from "../../../ui/ChoiceMenu";
+import { LibraryMenu } from "../LibraryMenu";
 import { EmptyState } from "../../../ui/EmptyState";
 import { SectionHeader, StatusDot, Toolbar } from "../../../ui/primitives";
 import { IconButton, Switch } from "../../../ui/workspace";
@@ -98,7 +98,8 @@ export default function MemoryStarMap({ client }: { client: ApiClient }) {
     <div className="library-browser star-map">
       <LibraryToolbar
         selector={
-          <ChoiceMenu
+          <LibraryMenu
+            kind="memory"
             label={t("browse.store")}
             value={profile}
             options={(profiles.data?.length

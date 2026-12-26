@@ -1291,7 +1291,7 @@ def create_app(
                 text = reply.text.strip()
                 if (
                     not reply.calls and 0 < len(text) <= 60 and text.isprintable()
-                    and not text.startswith(("```", "{", "[", "<", "/", "用户：", "User:"))
+                    and not text.startswith(("```", "{", "[", "<", "/", "用户：", "User:"))  # i18n: ok
                     and text.casefold() not in STOP_MESSAGES
                     and await current_turn() == turn
                 ):

@@ -184,6 +184,7 @@ export function ActionDialog({
   open,
   onOpenChange,
   trigger,
+  onCloseAutoFocus,
   children,
 }: {
   title: string;
@@ -191,6 +192,7 @@ export function ActionDialog({
   open: boolean;
   onOpenChange: (next: boolean) => void;
   trigger?: ReactNode;
+  onCloseAutoFocus?: (event: Event) => void;
   children: ReactNode;
 }) {
   const submittedFrom = useRef<HTMLElement | null>(null);
@@ -200,6 +202,7 @@ export function ActionDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="work-overlay" />
         <Dialog.Content
+          onCloseAutoFocus={onCloseAutoFocus}
           className="work-dialog"
           aria-describedby={undefined}
           onClickCapture={(event) => {
