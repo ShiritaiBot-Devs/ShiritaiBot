@@ -131,7 +131,7 @@
         "USD": "US dollar (USD)",
         "CNY": "Chinese yuan (CNY)"
       },
-      "help": "Used to estimate spending on the overview. Fetch prices from the provider below, or enter them from the provider's website."
+      "help": "Fetch prices from the provider or enter them manually."
     },
     "price_input": {
       "label": "Input price (per million tokens)",

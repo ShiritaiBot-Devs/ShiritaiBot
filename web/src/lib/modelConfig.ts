@@ -1,6 +1,7 @@
 import type {
   DiscoveredModel,
   ModelConfig,
+  ModelPricing,
   ProviderConfig,
   Protocol,
   Settings,
@@ -159,6 +160,15 @@ export function mapRouteModels(
   };
 }
 
+export const emptyPricing: ModelPricing = {
+  currency: "USD",
+  price_input: 0,
+  price_cached: 0,
+  price_output: 0,
+  price_offpeak: null,
+  price_auto: undefined,
+};
+
 export function newModel(
   config: Settings,
   provider: ProviderConfig,
@@ -179,10 +189,8 @@ export function newModel(
     extra_body: {},
     kind: category === "embedding" ? "embedding" : "text",
     dims: 0,
-    currency: "USD",
-    price_input: 0,
-    price_cached: 0,
-    price_output: 0,
+    ...emptyPricing,
+    price_auto: row?.pricing ? false : undefined,
     ...(row?.pricing ?? {}),
   };
   const routes = { ...config.routes };

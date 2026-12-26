@@ -320,6 +320,7 @@ function TierSettings(props: ConfigPageProps) {
                     period: t(`quotaPeriods.${quota.limit_period}`),
                   },
                 )}{" "}
+            {quota.limit_kind === "cost" && <>{t("quotaCostHelp")} </>}
             {t("limitsHelp")}
           </p>
           <div className="dm-tier-limits" key={tier}>

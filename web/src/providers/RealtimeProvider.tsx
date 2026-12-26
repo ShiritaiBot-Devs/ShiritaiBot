@@ -12,6 +12,12 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         void queryClient.invalidateQueries({ queryKey: ["stt-status"] });
         return;
       }
+      if (event.kind === "pricing_changed") {
+        for (const key of ["provider-pricing", "stats", "config"]) {
+          void queryClient.invalidateQueries({ queryKey: [key] });
+        }
+        return;
+      }
       if (event.kind === "onebot_group_enabled") {
         void queryClient.invalidateQueries({ queryKey: ["config"] });
         void queryClient.invalidateQueries({ queryKey: ["onebot-groups"] });

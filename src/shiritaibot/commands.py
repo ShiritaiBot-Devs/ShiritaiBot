@@ -136,6 +136,15 @@ def command_help(runtime, ctx, argument: str) -> str:
     return t("commands.help.unavailable")
 
 
+def _quota_value(value: float, kind: str) -> str:
+    if kind != "cost":
+        return f"{value:,}"
+    if 0 < value < 0.000001:
+        return "<0.000001"
+    whole, _, fraction = f"{value:,.6f}".partition(".")
+    return f"{whole}.{fraction.rstrip('0').ljust(2, '0')}"
+
+
 def format_context_usage(usage: dict | None) -> str:
     if usage and "modes" in usage:
         return "\n\n".join(
@@ -236,8 +245,8 @@ async def command(runtime, ctx, text):
                     unit = t("commands.usage.units." + report["kind"])
                     answer = t(
                         "commands.usage.value",
-                        used=f"{report['used']:,.2f}" if report["kind"] == "cost" else f"{report['used']:,}",
-                        limit=f"{report['limit']:,.2f}" if report["kind"] == "cost" else f"{report['limit']:,}",
+                        used=_quota_value(report["used"], report["kind"]),
+                        limit=_quota_value(report["limit"], report["kind"]),
                         unit=unit,
                         period=t("commands.usage.periods." + report["period"]),
                         reset=datetime.fromisoformat(report["reset_at"]).strftime("%Y-%m-%d %H:%M %Z"),

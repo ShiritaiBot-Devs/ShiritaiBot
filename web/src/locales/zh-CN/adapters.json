@@ -121,11 +121,12 @@
     "tokens": "今日 {today} tokens · 本月 {month} tokens",
     "quotaTitle": "配额与资源",
     "quotaHelp": "每名用户单独计数，同一用户的多个私聊会话共用配额。",
-    "quotaTierHelp": "费用按模型价格计算。按日统计 Token 时，额度为 0 会使用下方备用日限额。",
+    "quotaTierHelp": "费用额度只计算手填价格。按日统计 Token 时，额度为 0 会使用下方备用日限额。",
     "quotaMetric": "周期用量",
     "noUsageLimit": "周期用量不限。",
     "effectiveQuota": "当前额度为{period} {limit}（{kind}）。",
     "usingFallback": "当前使用备用日限额，每天 {limit} Token。",
+    "quotaCostHelp": "仅手填单价计入费用额度，请统一币种。自动价和未定价模型不占额度。",
     "limitsHelp": "以下各项单独生效，填 0 关闭对应限制。",
     "limits": {
       "max_sessions": "会话数",

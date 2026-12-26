@@ -66,3 +66,33 @@
   padding-block: 12px;
   justify-content: flex-end;
 }
+.model-period-prices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  width: min(100%, 408px);
+  margin-inline-start: auto;
+}
+.model-period-prices > label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  text-align: start;
+  font-size: 13px;
+  color: var(--muted);
+}
+.model-period-prices input {
+  width: 100%;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width: 540px) {
+  .setting-row:has(.model-period-prices) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .model-period-prices {
+    width: 100%;
+    gap: 8px;
+  }
+}

@@ -37,6 +37,7 @@ from shiritaibot.llm.subscription import (
     SubscriptionAccounts,
     SubscriptionError,
 )
+from shiritaibot.pricing import BUILTIN, PriceBook, lookup
 from shiritaibot.store.statistics import cache_reported, tokens
 from shiritaibot.tokens import (
     IMAGE_TOKENS as IMAGE_TOKENS,
@@ -96,7 +97,7 @@ def model_request_parameters(provider, model) -> dict:
 def listed_pricing(pricing) -> dict | None:
     """Per-million USD prices from an OpenRouter-style `pricing` object (USD per token).
 
-    Official OpenAI, Anthropic and Gemini model lists carry no prices; None means unknown.
+    Return None for unpriced entries so an official endpoint can use its published tariff.
     """
     if not isinstance(pricing, dict):
         return None
@@ -637,6 +638,8 @@ class ProviderManager:
                 try:
                     started = time.monotonic()
                     async with self.slots.slot(model_usage_user.get()):
+                        # Record the successful attempt's start, even if the stream spans a price change.
+                        requested_at = time.time()
                         async with client.stream(
                             method, url, timeout=provider.timeout, **kwargs
                         ) as response:
@@ -655,11 +658,12 @@ class ProviderManager:
                                     response.status_code,
                                     json=data,
                                     request=response.request,
-                                    extensions={"model_timing": timing},
+                                    extensions={"model_timing": {**timing, "requested_at": requested_at}},
                                 )
                             if stream_protocol == PROTOCOL and response.is_success:
                                 raise ResponseStreamError(None)
                             await response.aread()
+                            response.extensions["model_timing"] = {"requested_at": requested_at}
                 except httpx.TimeoutException:
                     if attempt == provider.max_retries:
                         raise
@@ -767,7 +771,7 @@ class ProviderManager:
             model_usage_session.get() if scope is None else scope,
         )
 
-    async def discover(self, provider) -> list[dict]:
+    async def discover(self, provider, book: PriceBook = BUILTIN) -> list[dict]:
         if provider.protocol == PROTOCOL:
             token = await self.subscriptions.access_token(provider)
             try:
@@ -838,11 +842,12 @@ class ProviderManager:
                         key = row["id"]
                     if not isinstance(key, str) or not key:
                         raise PublicError("llm.modelNameInvalid")
+                    tariff = lookup(provider, key, book)
                     found[key] = {
                         "id": key,
                         "name": row.get("displayName", row.get("display_name", key)),
                         "max_output": row.get("outputTokenLimit", 16384),
-                        "pricing": listed_pricing(row.get("pricing")),
+                        "pricing": tariff.fields() if tariff else listed_pricing(row.get("pricing")),
                     }
                 cursor = (
                     body.get("nextPageToken")
@@ -967,13 +972,15 @@ class ProviderManager:
                     headers["x-goog-api-key"] = token
                 elif token:
                     headers["Authorization"] = f"Bearer {token}"
-                async def generate(payload):
+                stream = model.extra_body.get("stream") is not False
+
+                async def generate(payload) -> httpx.Response:
                     return await self._generate(
                         provider,
                         path,
                         payload,
                         headers,
-                        model.extra_body.get("stream") is not False,
+                        stream,
                         **({"on_text": on_text} if on_text else {}),
                         **({"on_phase": on_phase} if on_phase else {}),
                     )
@@ -1160,7 +1167,10 @@ class ProviderManager:
             await self.store.activity("provider.failed", failure(provider.id, exc))
             self.record_failure(provider.id)
             raise PublicError("llm.embeddingFailed") from None
-        await self._record_call(model, "embedding", "ok", data.get("usage"), route=route)
+        await self._record_call(
+            model, "embedding", "ok", data.get("usage") or data.get("usageMetadata"),
+            response.extensions.get("model_timing"), route=route,
+        )
         return self.embedding_key(model), vectors
 
     async def decide(

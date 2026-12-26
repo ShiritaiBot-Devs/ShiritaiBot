@@ -3,6 +3,7 @@ import type { Settings } from "../api/types";
 const owners: Partial<Record<keyof Settings, string>> = {
   providers: "models",
   models: "models",
+  pricing_updates: "models",
   routes: "models",
   session_routes: "models",
   vision: "models",

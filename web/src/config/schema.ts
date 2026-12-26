@@ -97,7 +97,7 @@ export const PROVIDER_FIELDS: FieldSpec[] = [
   },
 ];
 
-const PRICE_FIELDS: FieldSpec[] = [
+export const PRICE_FIELDS: FieldSpec[] = [
   {
     key: "currency",
     label: "fields:price.currency.label",
@@ -203,7 +203,6 @@ export const MODEL_FIELDS: FieldSpec[] = [
     placeholder: '{"temperature": 0.7}',
     help: "fields:model.extra_body.help",
   },
-  ...PRICE_FIELDS,
 ];
 
 export const EMBEDDING_MODEL_FIELDS: FieldSpec[] = [
@@ -236,7 +235,6 @@ export const EMBEDDING_MODEL_FIELDS: FieldSpec[] = [
     placeholder: '{"encoding_format": "float"}',
     help: "fields:embeddingModel.extra_body.help",
   },
-  ...PRICE_FIELDS,
 ];
 
 const ADAPTER_COMMON_FIELDS: FieldSpec[] = [
@@ -1434,6 +1432,7 @@ export function createProvider(
 ): ProviderConfig {
   return {
     id: uniqueId(preset.id, rows),
+    preset: preset.base_url ? preset.id : "",
     enabled: true,
     protocol: preset.protocol,
     base_url: preset.base_url,

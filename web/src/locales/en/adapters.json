@@ -121,11 +121,12 @@
     "tokens": "{today} tokens today · {month} tokens this month",
     "quotaTitle": "Quotas and resources",
     "quotaHelp": "Each user has a separate quota across all their private conversations.",
-    "quotaTierHelp": "Costs use configured model prices. A daily token limit of 0 uses the fallback below.",
+    "quotaTierHelp": "Cost quotas use only manual prices. A daily token limit of 0 uses the fallback below.",
     "quotaMetric": "Usage quota",
     "noUsageLimit": "There is no usage quota.",
     "effectiveQuota": "Current quota is {limit} per {period} ({kind}).",
     "usingFallback": "The fallback of {limit} tokens per day applies.",
+    "quotaCostHelp": "Only manual prices count toward the cost quota. Use the same currency for all of them. Automatic and unpriced models are excluded.",
     "limitsHelp": "The limits below apply separately. Set a limit to 0 to turn it off.",
     "limits": {
       "max_sessions": "Conversations",

@@ -206,6 +206,7 @@ class Application:
         await self.adapters.sync_dm_directory()
         await self.adapters.start()
         self.tasks += [
+            asyncio.create_task(self.config.pricing.watch(self._prices_changed)),
             asyncio.create_task(self.runtime.goals.watch()),
             asyncio.create_task(self.routine.run()),
             asyncio.create_task(self.watch.run()),
@@ -249,6 +250,10 @@ class Application:
         else:
             return
         await extractor.enqueue_event(row)
+
+    def _prices_changed(self) -> None:
+        self.config.apply_prices()
+        self.bus.emit({"kind": "pricing_changed"})
 
     async def ensure_user_memory(self, ctx: Context) -> None:
         profile = ctx.memory_profile

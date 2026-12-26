@@ -1,5 +1,6 @@
 {
   "log": {
+    "pricingUnavailable": "Could not update model prices. Using the local price list ({error}).",
     "permissionsUpgraded": "Migrated {count} legacy full access policies to Autonomous. Select No approval to skip reviews for authorized tools.",
     "stopped": "Shut down",
     "stopping": "Shutting down…",

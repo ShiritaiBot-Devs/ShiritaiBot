@@ -39,6 +39,7 @@ import type {
   ModelTestResult,
   McpServerStatus,
   PluginInfo,
+  PricePreset,
   ProviderConfig,
   RecordKind,
   RecordMap,
@@ -388,6 +389,9 @@ export interface ApiClient {
   mcpServers(): Promise<McpServerStatus[]>;
   reconnectMcp(id: string): Promise<McpServerStatus[]>;
   discoverModels(provider: ProviderConfig): Promise<DiscoveredModel[]>;
+  providerPricing(
+    provider: ProviderConfig,
+  ): Promise<Record<string, PricePreset>>;
   subscriptionStatus(id: string): Promise<SubscriptionStatus>;
   startSubscription(
     id: string,
@@ -962,6 +966,13 @@ export function createClient(getToken: () => string): ApiClient {
       ),
     discoverModels: (provider) =>
       request<DiscoveredModel[]>("/providers/discover", "POST", provider),
+    providerPricing: ({ id, preset, base_url, protocol }) =>
+      request<Record<string, PricePreset>>("/providers/pricing", "POST", {
+        id,
+        preset,
+        base_url,
+        protocol,
+      }),
     subscriptionStatus: (id) =>
       request<SubscriptionStatus>(
         "/providers/subscriptions/" + encodeURIComponent(id),

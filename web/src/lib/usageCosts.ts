@@ -1,4 +1,5 @@
 import type { Currency, Statistics } from "../api/types";
+import { formatNumber } from "./utils";
 
 const CURRENCY_SYMBOL: Record<Currency, string> = { USD: "$", CNY: "¥" };
 export const CURRENCY_STORAGE_KEY = "shiritaibot.cost-currency";
@@ -11,9 +12,16 @@ export function savedCurrency(): Currency {
   }
 }
 
-function formatCost(value: number, currency: Currency): string {
-  const digits = value > 0 && value < 0.01 ? 4 : 2;
-  return CURRENCY_SYMBOL[currency] + value.toFixed(digits);
+export function formatCost(value: number, currency?: Currency): string {
+  const symbol = currency ? CURRENCY_SYMBOL[currency] : "";
+  if (value > 0 && value < 0.000001) return `<${symbol}0.000001`;
+  return (
+    symbol +
+    formatNumber(value, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 6,
+    })
+  );
 }
 
 export function formatRate(value: number | null): string {
