@@ -3,6 +3,7 @@
     "source": "Models",
     "contextTooLong": "{display_name}'s estimated context exceeds its limit of {max_context}; skipped",
     "decisionFailed": "Decision model {display_name} failed ({failure})",
+    "retryDisconnect": "Connection lost before response headers ({error}); retry {retry}/{retries} in {delay}s",
     "candidateFailed": "{display_name} failed ({failure}); trying the next candidate model",
     "embeddingFailed": "Embedding model {display_name} failed ({failure})",
     "mediaSource": "Models"
