@@ -161,7 +161,7 @@ def _describe_one(exc: BaseException, endpoint: bool = True) -> str:
     return f"{name}: {_clip(message, DETAIL_LIMIT)}"
 
 
-def _causes(exc: BaseException):
+def exception_causes(exc: BaseException):
     seen = {id(exc)}
     current = exc.__cause__ or exc.__context__
     while current is not None and id(current) not in seen:
@@ -182,7 +182,7 @@ def describe_error(exc: BaseException, limit: int = 600, *, endpoint: bool = Tru
     """
     head = _describe_one(exc, endpoint)
     causes: list[str] = []
-    for cause in _causes(exc):
+    for cause in exception_causes(exc):
         if len(causes) == MAX_CAUSES:
             break
         text = _describe_one(cause, endpoint)
