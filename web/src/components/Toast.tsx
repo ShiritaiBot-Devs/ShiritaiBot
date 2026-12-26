@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type RefObject,
   type TouchEvent,
 } from "react";
 import { createPortal } from "react-dom";
@@ -16,10 +17,12 @@ export type NoticeTone = "success" | "error" | "warning";
 type PauseReason = "pointer" | "touch" | "focus" | "hidden";
 type ToastState = "open" | "paused" | "fading" | "closed";
 
+const LONG_READING_TIME = 4500;
+
 function readingTime(text: HTMLElement, tone: NoticeTone) {
   // Use the rendered lines so narrow screens and translated text get more time.
   const lineHeight = parseFloat(getComputedStyle(text).lineHeight);
-  if (Math.round(text.scrollHeight / lineHeight) > 2) return 4500;
+  if (Math.round(text.scrollHeight / lineHeight) > 2) return LONG_READING_TIME;
   return tone === "success" ? 2000 : 3000;
 }
 
@@ -27,10 +30,12 @@ export function Toast({
   message,
   tone = "success",
   onDismiss,
+  submittedFrom,
 }: {
   message: string;
   tone?: NoticeTone;
   onDismiss: () => void;
+  submittedFrom?: RefObject<HTMLElement | null>;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLDivElement>(null);
@@ -45,6 +50,22 @@ export function Toast({
     setState((current) => (current === "closed" ? current : next));
   }, []);
 
+  useLayoutEffect(() => {
+    if (!submittedFrom) return;
+    // The top layer keeps an in-dialog notification clear of transformed, scrolling panels.
+    root.current!.showPopover?.();
+    const field = submittedFrom.current;
+    submittedFrom.current = null;
+    if (
+      field?.isConnected &&
+      (document.activeElement === field ||
+        document.activeElement === document.body)
+    ) {
+      opener.current = field;
+      text.current!.focus();
+    }
+  }, [submittedFrom]);
+
   useEffect(() => {
     const sync = () => pause("hidden", document.hidden);
     sync();
@@ -54,21 +75,34 @@ export function Toast({
 
   useLayoutEffect(() => {
     if (state !== "open") return;
-    const timer = setTimeout(
-      () => {
-        // The next notice can appear beneath a stationary mouse.
-        if (
-          matchMedia("(hover: hover)").matches &&
-          root.current?.matches(":hover")
-        ) {
-          pause("pointer", true);
-        } else if (!holds.current.size) {
-          setState("fading");
-        }
-      },
-      readingTime(text.current!, tone),
-    );
-    return () => clearTimeout(timer);
+    const content = text.current!;
+    const started = performance.now();
+    const duration = readingTime(content, tone);
+    const fade = () => {
+      // The next notice can appear beneath a stationary mouse.
+      if (
+        matchMedia("(hover: hover)").matches &&
+        root.current?.matches(":hover")
+      ) {
+        pause("pointer", true);
+      } else if (!holds.current.size) {
+        setState("fading");
+      }
+    };
+    let timer = window.setTimeout(fade, duration);
+    // Reflow may need the longer reading time, but resizing must not restart the clock.
+    const observer = new ResizeObserver(() => {
+      const next = readingTime(content, tone);
+      if (next <= duration) return;
+      observer.disconnect();
+      clearTimeout(timer);
+      timer = window.setTimeout(fade, next - (performance.now() - started));
+    });
+    if (duration < LONG_READING_TIME) observer.observe(content);
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
   }, [state, tone, pause]);
 
   useLayoutEffect(() => {
@@ -109,8 +143,9 @@ export function Toast({
       : tone === "warning"
         ? TriangleAlert
         : CheckCircle2;
-  return createPortal(
+  const toast = (
     <div
+      popover={submittedFrom ? "manual" : undefined}
       ref={root}
       role={tone === "success" ? "status" : "alert"}
       className={`toast toast--${tone}`}
@@ -118,7 +153,9 @@ export function Toast({
       inert={state === "closed"}
       data-motion-state={state}
       // A toast above a modal must not count as a click outside that modal.
-      onPointerDown={(event) => event.stopPropagation()}
+      onPointerDown={
+        submittedFrom ? undefined : (event) => event.stopPropagation()
+      }
       onPointerOver={(event) => {
         if (event.pointerType !== "touch") pause("pointer", true);
       }}
@@ -128,14 +165,23 @@ export function Toast({
       onTouchStart={syncTouches}
       onTouchEnd={syncTouches}
       onTouchCancel={syncTouches}
-      onFocus={(event) =>
-        pause("focus", event.target.matches(":focus-visible"))
-      }
+      onFocus={(event) => {
+        const from = event.relatedTarget;
+        if (
+          submittedFrom &&
+          from instanceof HTMLElement &&
+          !event.currentTarget.contains(from)
+        ) {
+          opener.current = from;
+        }
+        pause("focus", event.target.matches(":focus-visible"));
+      }}
       onBlur={() => pause("focus", false)}
     >
       <Icon size={18} aria-hidden="true" className="toast-icon" />
       <ScrollArea
         className="toast-message"
+        tabIndex={submittedFrom ? 0 : undefined}
         ref={text}
         onWheel={(event) => event.stopPropagation()}
         onTouchMove={(event) => event.stopPropagation()}
@@ -144,6 +190,7 @@ export function Toast({
       </ScrollArea>
       <button
         type="button"
+        tabIndex={0}
         aria-label={i18n.t("toast.dismiss")}
         onClick={(event) => {
           setState("closed");
@@ -157,7 +204,7 @@ export function Toast({
       >
         <X size={16} />
       </button>
-    </div>,
-    document.body,
+    </div>
   );
+  return submittedFrom ? toast : createPortal(toast, document.body);
 }

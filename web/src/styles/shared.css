@@ -1,8 +1,9 @@
 .toast {
   --toast-tone: var(--success);
   position: fixed;
-  top: max(24px, env(safe-area-inset-top));
-  left: 50%;
+  inset: max(24px, env(safe-area-inset-top)) auto auto 50%;
+  margin: 0;
+  overflow: visible;
   transform: translateX(-50%);
   z-index: 1000;
   app-region: no-drag;
@@ -21,6 +22,25 @@
   box-shadow:
     0 6px 24px rgb(0 0 0 / 12%),
     0 2px 6px rgb(0 0 0 / 5%);
+}
+
+/* The scroll hint masks the text area's own outline. Keep focus visible at the edge. */
+.toast:has(.toast-message:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.toast:has(.toast-message:focus-visible) .toast-message {
+  outline: none;
+}
+
+@supports not selector(:popover-open) {
+  .work-dialog .toast {
+    position: static;
+    transform: none;
+    max-width: 100%;
+    margin-top: 12px;
+  }
 }
 
 .toast--error {
