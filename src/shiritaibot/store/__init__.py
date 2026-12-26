@@ -345,7 +345,7 @@ class Store:
         return {"items": items, "total": total, "page": page, "page_size": page_size}
 
     async def with_status(
-        self, kind: str, statuses: tuple[str, ...], limit: int = 1000, *, scope: str | None = None
+        self, kind: str, statuses: tuple[str, ...], limit: int = 1000, *, scope: str | tuple[str, ...] | None = None
     ) -> list[dict]:
         marks = ",".join("?" for _ in statuses)
         sql = (
@@ -353,8 +353,9 @@ class Store:
         )
         args = (kind, *statuses)
         if scope is not None:
-            sql += " AND scope=?"
-            args += (scope,)
+            scopes = (scope,) if isinstance(scope, str) else scope
+            sql += f" AND scope IN ({','.join('?' for _ in scopes)})"
+            args += scopes
         rows = await self.query(sql + " ORDER BY created LIMIT ?", (*args, limit))
         return [json.loads(row["data"]) for row in rows]
 
