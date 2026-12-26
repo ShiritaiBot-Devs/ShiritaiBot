@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useId,
+  useRef,
   type ComponentPropsWithoutRef,
   type ReactNode,
 } from "react";
@@ -11,6 +12,7 @@ import * as Tooltip from "@radix-ui/react-tooltip";
 import * as Popover from "@radix-ui/react-popover";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Toggle from "@radix-ui/react-switch";
+import { DialogNotice } from "../hooks/useNotice";
 
 export const WorkspaceActionsHost = createContext<HTMLDivElement | null>(null);
 export const ModernWorkspace = createContext(false);
@@ -191,12 +193,31 @@ export function ActionDialog({
   trigger?: ReactNode;
   children: ReactNode;
 }) {
+  const submittedFrom = useRef<HTMLElement | null>(null);
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       {trigger && <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>}
       <Dialog.Portal>
         <Dialog.Overlay className="work-overlay" />
-        <Dialog.Content className="work-dialog" aria-describedby={undefined}>
+        <Dialog.Content
+          className="work-dialog"
+          aria-describedby={undefined}
+          onClickCapture={(event) => {
+            // Capture Enter submits and keyboard confirmations before the action
+            // disables its button. Opening a menu or toggling a switch isn't a submit.
+            const field = document.activeElement;
+            const button = event.target;
+            submittedFrom.current =
+              event.detail === 0 &&
+              button instanceof HTMLButtonElement &&
+              !button.matches("[role], [aria-haspopup], [aria-pressed]") &&
+              field instanceof HTMLElement &&
+              event.currentTarget.contains(field) &&
+              !field.closest(".toast")
+                ? field
+                : null;
+          }}
+        >
           <div className="work-dialog-heading">
             <Dialog.Title>{title}</Dialog.Title>
             <Dialog.Close asChild>
@@ -210,6 +231,7 @@ export function ActionDialog({
             </Dialog.Close>
           </div>
           {children}
+          {open && <DialogNotice submittedFrom={submittedFrom} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

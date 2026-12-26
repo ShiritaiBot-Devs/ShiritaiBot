@@ -1,24 +1,46 @@
 .toast {
   --toast-tone: var(--success);
   position: fixed;
-  top: max(24px, env(safe-area-inset-top));
-  left: 50%;
+  inset: max(24px, env(safe-area-inset-top)) auto auto 50%;
+  margin: 0;
+  overflow: visible;
   transform: translateX(-50%);
   z-index: 1000;
+  app-region: no-drag;
+  pointer-events: auto;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 10px;
   width: max-content;
-  max-width: min(460px, calc(100vw - 32px));
-  max-height: min(280px, 40dvh);
-  padding: 4px 8px 4px 10px;
-  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 8px 8px 8px 14px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
   backdrop-filter: blur(12px);
   color: var(--text-strong);
-  border: 1px solid var(--toast-tone);
-  border-radius: 8px;
-  box-shadow: 0 3px 12px rgb(0 0 0 / 10%);
-  animation: toast-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  border: 1px solid color-mix(in srgb, var(--toast-tone) 32%, var(--border));
+  border-radius: var(--radius);
+  box-shadow:
+    0 6px 24px rgb(0 0 0 / 12%),
+    0 2px 6px rgb(0 0 0 / 5%);
+}
+
+/* The scroll hint masks the text area's own outline. Keep focus visible at the edge. */
+.toast:has(.toast-message:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.toast:has(.toast-message:focus-visible) .toast-message {
+  outline: none;
+}
+
+@supports not selector(:popover-open) {
+  .work-dialog .toast {
+    position: static;
+    transform: none;
+    max-width: 100%;
+    margin-top: 12px;
+  }
 }
 
 .toast--error {
@@ -26,57 +48,91 @@
 }
 
 .toast--warning {
-  --toast-tone: var(--warning-solid);
+  --toast-tone: light-dark(
+    color-mix(in srgb, var(--warning-solid) 55%, var(--warning-ink)),
+    var(--warning-solid)
+  );
 }
 
 .toast-icon {
   flex-shrink: 0;
+  margin-top: 5px;
   color: var(--toast-tone);
 }
 
-.toast-message {
+.toast .toast-message {
   min-width: 0;
-  max-height: calc(min(280px, 40dvh) - 30px);
-  overflow-y: auto;
+  max-height: min(11lh, calc(40dvh - 24px));
+  max-height: min(11lh, round(down, 40dvh - 24px, 1lh));
+  margin-block: 3px;
+  line-height: 22px;
+  scrollbar-gutter: auto;
+  overscroll-behavior: contain;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+/* A scroll timeline is inactive when the entire message fits. */
+@supports (animation-timeline: scroll()) {
+  .toast-message {
+    animation: toast-scroll-hint steps(1, end) both;
+    animation-timeline: scroll(self);
+  }
+
+  @keyframes toast-scroll-hint {
+    from {
+      mask-image: linear-gradient(black calc(100% - 1.3lh), transparent);
+    }
+    to {
+      mask-image: none;
+    }
+  }
 }
 
 .toast button {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
   flex-shrink: 0;
-  padding: 3px;
+  padding: 0;
   border: 0;
+  border-radius: 50%;
   background: transparent;
-  color: inherit;
+  color: var(--muted);
 }
 
 .toast button:hover:not(:disabled) {
   background: var(--panel-strong);
+  color: var(--text-strong);
 }
 
-.toast :focus-visible {
-  outline-color: currentColor;
-}
-
-@keyframes toast-enter {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -32px);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
+@media (max-width: 540px) {
   .toast {
-    animation: none;
+    top: max(52px, env(safe-area-inset-top));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toast {
+    transition:
+      opacity var(--motion-fast) var(--ease-out),
+      translate var(--motion-layout) var(--ease-spring-soft);
+    @starting-style {
+      opacity: 0;
+      translate: 0 -6px;
+    }
+  }
+
+  .toast[data-motion-state="fading"] {
+    opacity: 0;
+    transition: opacity 320ms ease-in-out;
+  }
+
+  .toast[data-motion-state="closed"] {
+    opacity: 0;
+    transition: opacity var(--motion-fast) var(--ease-in);
   }
 }
 
