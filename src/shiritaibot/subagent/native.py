@@ -140,13 +140,13 @@ class NativeRunner:
                     else TurnState.COMPLETED
                 )
                 return reply.text
-            for call in reply.calls:
+            for call_index, call in enumerate(reply.calls):
                 fn = call["function"]
                 token = delegated_workspace.set((ctx.session, workspace))
                 try:
                     fn = bundle.resolve(fn, self.registry, ctx)
                     output = await execution.work(
-                        bundle.execute, self.registry, replace(ctx, tool_call_id=call["id"]),
+                        bundle.execute, self.registry, execution.tool_context(ctx, fn, call["id"], model_id=getattr(reply, "model_id", "")),
                         fn, self.hooks, info, history=ReviewHistory(history, start),
                     )
                 except PublicError as exc:
@@ -169,6 +169,11 @@ class NativeRunner:
                     "_tool_name": fn["name"],
                     "content": execution.observe_result(fn, output),
                 })
+                if execution.handoff:
+                    history.extend(execution.skipped_after_handoff(reply.calls[call_index + 1:]))
+                    await checkpoint()
+                    execution.state = TurnState.WAITING_INPUT
+                    return f"{NEEDS_INPUT} {execution.handoff}"
                 await checkpoint()
                 if execution.repeat_limit_reached:
                     raise TurnLimit("repeat")

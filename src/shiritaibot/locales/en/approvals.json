@@ -1,4 +1,5 @@
 {
+  "desktopWaiting": "Your task is waiting for approval. You can move the mouse and return to the ShiritaiBot conversation to review it.",
   "noPersonalChannel": "Link a reachable private chat before requesting confirmation from a group.",
   "log": {
     "source": "Approvals",

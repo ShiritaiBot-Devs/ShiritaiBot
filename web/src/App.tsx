@@ -15,6 +15,10 @@ import { useTranslation } from "react-i18next";
 const WorkspaceShell = lazy(async () => ({
   default: (await import("./shell/WorkspaceShell")).WorkspaceShell,
 }));
+const IsolatedAppearance = lazy(async () => ({
+  default: (await import("./features/settings/AppearanceSettings"))
+    .AppearanceSettings,
+}));
 
 function WorkspaceEntry() {
   const { prefs } = useWorkspaceAppearance();
@@ -35,6 +39,19 @@ function WorkspaceEntry() {
 }
 
 export function App() {
+  // Separate browser origin, static assets only. Never bootstrap a WebUI session here.
+  if (location.origin === "https://appearance.shiritai.invalid")
+    return (
+      <NoticeProvider>
+        <ThemeProvider>
+          <main style={{ maxWidth: 780, margin: "32px auto" }}>
+            <Suspense fallback={null}>
+              <IsolatedAppearance />
+            </Suspense>
+          </main>
+        </ThemeProvider>
+      </NoticeProvider>
+    );
   return (
     <NoticeProvider>
       <DesktopTitleBar />

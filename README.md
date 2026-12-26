@@ -61,6 +61,7 @@ ShiritaiBot 不只是帮你工作的 Agent，也是随时随地陪伴你的情�
 - 💬 **情感陪伴与群聊心流**：自定义人格、独立情绪系统、Chat / Work 模式分流、群聊上下文感知与可选的心流插话，以及表情包自动收集与发送（详见 [表情包系统](docs/MEMES.md)）
 - 🎯 **长程任务与上下文预算**：`/goal` 自主多轮推进（步数 / 时间 / Token 预算与独立完成判定）、任务计划与 `/context` Token 预算视图
 - 🔍 **网页搜索**：支持 Tavily、SerpAPI、DeepSeek Search 等提供商
+- 🖥️ **[电脑操作](docs/CUA.md)** 在私聊 Agent 模式下用 `computer_use` 查看公开网页或操作指定窗口。启动时加 `--extra cua`。默认仅主人可用，管理员可分别授权浏览器和真实桌面。默认通过 DOM 或无障碍树读取，不截图。Linux 桌面支持 X11，Windows 和 macOS 尚待真机验证。
 - 🤖 **子代理**：内置子代理可单独选择模型、工具和 Skill，在独立工作目录运行，完成或需要补充输入时由主动循环汇报。也支持本机 Codex / Claude Code / DeepSeek Harness / Google Antigravity CLI（`agy`）/ 通用 CLI
 - 🧩 **插件系统**：用插件添加工具、命令或事件源，支持 ZIP / GitHub 安装、隔离的依赖管理与热重载（详见 [插件指南](docs/PLUGINS.md)）
 - 📖 **知识库**：多知识库与会话绑定，支持 txt、md、pdf、doc(x)、csv、xls(x)、ppt(x)，关键词与 Embedding 混合检索（详见 [知识库](docs/KNOWLEDGE.md)）

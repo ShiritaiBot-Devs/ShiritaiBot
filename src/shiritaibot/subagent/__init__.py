@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from shiritaibot.subagent.native import NativeRunner
 
 from shiritaibot.auth import delegation
-from shiritaibot.core import NEEDS_INPUT, Context, ExternalEvent, PublicError, uid
+from shiritaibot.core import NEEDS_INPUT, Context, ExternalEvent, PublicError, canonical, uid
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import brief, get_logger
 from shiritaibot.core.process import run_process
@@ -349,6 +349,7 @@ class SubagentManager:
         self.enqueue_lock = asyncio.Lock()
         self.config, self.store, self.home, self.emit = config, store, home, emit
         self.tasks: dict[str, asyncio.Task] = {}
+        self.controllers: dict[str, Callable[[str], None]] = {}
         self.goals: Goals | None = None
         self.slots = asyncio.Condition()
         self.running = 0
@@ -395,9 +396,18 @@ class SubagentManager:
         key = row["id"]
         task = asyncio.create_task(self.run(dict(row), ctx, config, workspace, prompt, resume))
         self.tasks[key] = task
+        control = config.on_goal if config.kind == "cua" else None
+        if control:
+            self.controllers[key] = control
+        if self.goals and row.get("goal_id") and control:
+            self.goals.track_child(row["goal_id"], task, control)
+
         def cleanup(finished):
             if self.tasks.get(key) is finished:
                 self.tasks.pop(key, None)
+            if self.controllers.get(key) is control:
+                self.controllers.pop(key, None)
+
         task.add_done_callback(cleanup)
 
     def _validate_dynamic_model(self, ctx: Context, model: str) -> str:
@@ -474,16 +484,39 @@ class SubagentManager:
         if len(self.tasks) >= self.config.value.limits.subagent_capacity:
             raise PublicError("subagent.queueFull")
 
+    async def _bind_run(self, ctx: Context, row: dict) -> None:
+        row.pop("goal_id", None)
+        if not self.goals or not ctx.goal_id or row["scope"] != ctx.session:
+            return
+        # No await between successful binding and launch. A concurrent pause
+        # either sees this task or rejects it before it can acquire a slot.
+        try:
+            if not await self.goals.bind(ctx, row):
+                raise asyncio.CancelledError
+        except asyncio.CancelledError:
+            row["status"] = "cancelled"
+            await self.store.put("subagent_run", row["id"], row, row["scope"])
+            raise
+        row["goal_id"] = ctx.goal_id
+
     async def _enqueue(self, ctx, key, body, config, workspace, prompt):
         # Serialize admission through launch so concurrent starts and resumes share one cap.
         async with self.enqueue_lock:
             self._check_capacity()
-            await asyncio.to_thread(workspace.mkdir, parents=True, exist_ok=True)
+            if config.kind != "cua":
+                await asyncio.to_thread(workspace.mkdir, parents=True, exist_ok=True)
             row = await self.store.put("subagent_run", key, body, ctx.session)
-            if self.goals:
-                await self.goals.bind(ctx, row)
+            await self._bind_run(ctx, row)
             self.launch(row, ctx, config, workspace, prompt)
             return row
+
+    async def start_cua(self, ctx: Context, run) -> dict:
+        body = {
+            "instance": run.id, "kind": run.kind, "status": "queued",
+            "task": run.plan.goal, "workspace": "", "round": 0,
+            "origin": self._origin_snapshot(ctx),
+        }
+        return await self._enqueue(ctx, run.key, body, run, None, run.plan.goal)
 
     async def start(self, ctx: Context, instance: str, prompt: str) -> dict:
         config = self.instance(instance)
@@ -598,17 +631,28 @@ class SubagentManager:
         row.pop("question", None)
         row.pop("error", None)
         row = await self.store.put("subagent_run", key, row, row["scope"])
-        if self.goals and row["scope"] == ctx.session:
-            await self.goals.bind(ctx, row)
+        await self._bind_run(ctx, row)
         self.launch(row, origin, config, Path(row["workspace"]), message, row["native_session_id"])
         log.log(Text("subagent.log.resumed", id=config.id, round=row['round'], brief=brief(message, 80)), key[:8])
         return row
 
     async def run(
         self, row: dict, ctx: Context, config, workspace: Path, prompt: str, resume=None
-    ) -> None:
+    ) -> dict | None:
         key = row["id"]
+        direct = config.kind == "cua" and not row.get("goal_id")
         try:
+            if config.kind == "cua":
+                async def stage_status(value):
+                    if value == "running":
+                        self.resolve_context(ctx)
+                    if row["status"] != value:
+                        row["status"] = value
+                        await self.store.put("subagent_run", key, row, ctx.session)
+
+                result = await config.execute(slot=self._running_slot, status=stage_status)
+                row.update(status=result["status"], result=canonical(result))
+                return result
             async with self._running_slot():
                 ctx = self.resolve_context(ctx)
                 row["status"] = "running"
@@ -633,10 +677,27 @@ class SubagentManager:
                     row["question"] = question[:2000]
                 # Raw stderr reaches the result only when a CLI run fails (run_cli).
         except asyncio.CancelledError:
+            if config.kind == "cua":
+                config.stop()
             row["status"] = "cancelled"
             log.log(Text("subagent.log.cancelled", id=config.id), key[:8])
             raise
         except Exception as exc:
+            if config.kind == "cua":
+                if isinstance(exc, TimeoutError):
+                    reason = "timeout"
+                elif isinstance(exc, PublicError):
+                    reason = "permission"
+                else:
+                    # Never expose the exception text (may contain window
+                    # contents), or turn a read failure into an input denial.
+                    reason = "input" if config.phase == "perform" else "observation"
+                    config.stop_cause = config.stop_cause or f"{config.phase}:{type(exc).__name__}"
+                result = config.result(reason)
+                row.update(status="failed", result=canonical(result))
+                if direct and isinstance(exc, PublicError):
+                    raise
+                return result
             row.update(status="failed", error=describe_error(exc))
             if isinstance(exc, PublicError):
                 row["result"] = describe_error(exc)
@@ -657,7 +718,7 @@ class SubagentManager:
             await self.store.put("subagent_run", key, row, ctx.session)
             if self.tasks.get(key) is asyncio.current_task():
                 self.tasks.pop(key, None)
-            linked = self.goals and await self.goals.subagent_result(ctx.session, row)
+            linked = direct or (self.goals and await self.goals.subagent_result(ctx.session, row))
             # Owner-requested work: PE delivers it as a high-priority turn instead of Main polling.
             waiting = status == "needs_input"
             if not linked:
@@ -744,9 +805,12 @@ class SubagentManager:
     async def cancel(self, key: str) -> None:
         task = self.tasks.get(key)
         if task:
+            if control := self.controllers.get(key):
+                control("stop")
             # A just-scheduled run must enter its finally block to persist cancellation.
             await asyncio.sleep(0)
-            task.cancel()
+            if not task.cancelling():
+                task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 
     async def close(self) -> None:

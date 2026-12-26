@@ -25,7 +25,7 @@
   "embeddingOnly": "Embedding models can only be used, alone, in the embedding route; other routes can't refer to them",
   "subagentModelDisabled": "The model or provider chosen for subagent {id} isn't enabled",
   "subagentModel": "Subagent {id} needs a configured text model",
-  "decisionRoutes": "Decision models (systemone, such as jev) can only be used in the router, light, memory, approval, and meme routes",
+  "decisionRoutes": "Decision models (systemone, such as jev) can only be used in the router, light, memory, approval, cua, and meme routes",
   "routeModelMissing": "Routes refer to models that don't exist: {models}",
   "modelProviderMissing": "Models {models} refer to providers that don't exist",
   "duplicateIds": "Some instance IDs are duplicated. Check providers, models, connections, plugins, personas, and MCP servers.",

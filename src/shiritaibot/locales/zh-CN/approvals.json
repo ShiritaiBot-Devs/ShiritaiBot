@@ -1,4 +1,5 @@
 {
+  "desktopWaiting": "任务正在等待你的审批。可以移动鼠标，回到 ShiritaiBot 对话查看。",
   "noPersonalChannel": "请先绑定一个能收到消息的私聊账号，再从群聊发起确认请求。",
   "log": {
     "source": "审批",

@@ -23,7 +23,7 @@ dependencies = [
   "tiktoken>=0.8,<1",
   "jsonschema>=4.23,<5",
   "numpy>=2,<3",
-  "pillow>=11,<13",
+  "pillow>=11.2.1,<13",
   "pyyaml>=6,<7",
   "pypdf>=5,<7",
   "python-docx>=1.1,<2",
@@ -41,6 +41,15 @@ dependencies = [
 
 [project.optional-dependencies]
 learn = ["requests>=2.32.3,<3", "beautifulsoup4>=4.12,<5", "gmssl==3.2.2"]
+cua-ocr = ["rapidocr-onnxruntime>=1.4.4,<2"]
+cua = [
+  "playwright>=1.51,<2",
+  "python-xlib>=0.33,<1 ; sys_platform == 'linux'",
+  "pywin32>=306 ; sys_platform == 'win32'",
+  "comtypes>=1.4,<2 ; sys_platform == 'win32'",
+  "pyobjc-framework-quartz>=11 ; sys_platform == 'darwin'",
+  "pyobjc-framework-ApplicationServices>=11 ; sys_platform == 'darwin'",
+]
 
 [dependency-groups]
 dev = ["ruff>=0.11", "pyright>=1.1", "pytest>=8.4,<10"]

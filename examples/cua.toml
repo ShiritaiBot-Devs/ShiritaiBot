@@ -1,0 +1,51 @@
+# Optional profile for a new data directory. Replace the example endpoints and
+# model names with your provider's values. Set the keys outside the repository.
+# For an existing installation, use the session routes in Settings.
+# To keep all decisions on the active agent, omit the optional decisions and
+# vision providers and models, and set cua = [] under [routes].
+[[providers]]
+id = "decisions"
+protocol = "systemone"
+base_url = "https://decision.example.com/v1"
+api_key = "env:SHIRITAI_DECISION_KEY"
+
+[[providers]]
+id = "qwen"
+protocol = "chat_completions"
+base_url = "https://vision.example.com/v1"
+api_key = "env:SHIRITAI_VISION_KEY"
+
+[[providers]]
+id = "deepseek"
+protocol = "chat_completions"
+base_url = "https://agent.example.com/v1"
+api_key = "env:SHIRITAI_AGENT_KEY"
+
+[[models]]
+id = "screen-choice"
+model = "pplx-decider-flash-v1.3"  # replace if your provider uses a different model ID
+provider = "decisions"
+modalities = ["text"]
+
+[[models]]
+id = "screen-qwen"
+model = "qwen-your-vision-model"
+provider = "qwen"
+modalities = ["text", "image"]
+
+[[models]]
+id = "agent-flash"
+model = "deepseek-your-chat-model"
+provider = "deepseek"
+modalities = ["text"]
+
+[routes]
+agent = ["agent-flash"]
+chat = ["agent-flash"]
+light = ["agent-flash"]
+# This route delegates short choices. The main agent still plans and verifies.
+cua = ["screen-choice"]
+vision = ["screen-qwen"]
+
+[policy.owner_default]
+mode = "agent"

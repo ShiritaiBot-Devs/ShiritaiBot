@@ -64,6 +64,10 @@ class Goals:
         self.runtime = runtime
         self.store = runtime.store
         self.locks: dict[str, asyncio.Lock] = {}
+        # A resumed subagent can reuse a run ID. Only stop the exact tasks bound
+        # to this goal, never a later round or independent work in the same chat.
+        self.children: dict[str, set[asyncio.Task]] = {}
+        self.controls: dict[asyncio.Task, Callable[[str], None]] = {}
         self.stopping = False
 
     def lock(self, session):
@@ -73,6 +77,9 @@ class Goals:
         return await self.store.get("session_goals", session)
 
     async def save(self, session, goal):
+        # Close the input gate before yielding for the database write.
+        if goal["status"] in {"paused", "budget_limited", "cancelled", "completed"}:
+            self.signal(goal["goal_id"], "stop" if goal["status"] in TERMINAL else "pause")
         goal["updated_at"] = now().isoformat()
         await self.store.put("session_goals", session, goal, session)
 
@@ -119,8 +126,12 @@ class Goals:
                     goal["status"] = "continuing"
                     goal["manual"] = True
                     goal["feedback"] = ""
+                    guarded = self.signal(goal["goal_id"], "resume")
+                    if guarded and goal["pending_subagents"] and not self.ready(goal):
+                        goal["status"] = "waiting_subagent"
                     await self.save(session, goal)
-                    self.wake(goal, session)
+                    if goal["status"] != "waiting_subagent":
+                        self.wake(goal, session)
                     return t("commands.goal.resumed")
                 if extra.strip():
                     raise PublicError("commands.goal.usage")
@@ -149,20 +160,49 @@ class Goals:
                 self.wake(goal, session)
                 return t("commands.goal.created", objective=argument)
         assert goal is not None
-        await self.stop_actor(session, goal["goal_id"])
+        await self.stop_actor(session, goal["goal_id"], pause=action == "pause")
         if action == "clear":
             await self.archive(session, goal)
         return t("commands.goal.paused" if action == "pause" else "commands.goal.cleared")
 
-    async def stop_actor(self, session, goal_id):
+    def signal(self, goal_id: str, action: str) -> bool:
+        found = False
+        for task in self.children.get(goal_id, ()):
+            if control := self.controls.get(task):
+                control(action)
+                found = True
+        return found
+
+    def track_child(self, goal_id: str, task: asyncio.Task, control: Callable[[str], None]) -> None:
+        children = self.children.setdefault(goal_id, set())
+        children.add(task)
+        self.controls[task] = control
+
+        def finished(done):
+            self.controls.pop(done, None)
+            children.discard(done)
+            if not children and self.children.get(goal_id) is children:
+                self.children.pop(goal_id, None)
+
+        task.add_done_callback(finished)
+
+    async def stop_actor(self, session, goal_id, *, pause=False):
+        # Ordinary workers keep their existing independent lifecycle. Only
+        # interruptible GUI stages opt in to this goal's pause and stop signals.
+        tasks = [] if pause else list(self.children.get(goal_id, ()))
         actor = self.runtime.actors.get(session)
-        if actor is None:
-            return
-        if actor.goal_wake and actor.goal_wake[0].goal_id == goal_id:
+        if actor and actor.goal_wake and actor.goal_wake[0].goal_id == goal_id:
             actor.goal_wake = None
-        if actor.context and actor.context.goal_id == goal_id and actor.current:
-            actor.current.cancel()
-            await asyncio.gather(actor.current, return_exceptions=True)
+        if actor and actor.context and actor.context.goal_id == goal_id and actor.current:
+            tasks.append(actor.current)
+        if tasks:
+            # Give just-created workers a chance to enter their try/finally.
+            # Never wait for their finalizers while holding the goal lock.
+            await asyncio.sleep(0)
+            for task in tasks:
+                if not task.cancelling():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def cancel(self, ctx, *, owner=False):
         async with self.lock(ctx.session):
@@ -398,18 +438,25 @@ class Goals:
 
     async def bind(self, ctx, row):
         if not ctx.goal_id:
-            return
+            return True
         async with self.lock(ctx.session):
             goal = await self.get(ctx.session)
             if goal and goal["goal_id"] == ctx.goal_id and goal["status"] == "active":
                 goal["pending_subagents"][row["id"]] = row.get("round", 0)
                 goal["subagent_inbox"].pop(row["id"], None)
                 await self.save(ctx.session, goal)
+                return True
+            return False
 
     async def subagent_result(self, session, row):
         async with self.lock(session):
             goal = await self.get(session)
             key = row["id"]
+            if row.get("goal_id") and (
+                not goal or goal["goal_id"] != row["goal_id"] or goal["status"] in TERMINAL
+            ):
+                # A cancelled goal's worker must not turn into a proactive message.
+                return True
             if not goal or goal["status"] in TERMINAL:
                 return False
             round_number = row.get("round", 0)
@@ -420,9 +467,13 @@ class Goals:
             if self.stopping or row["status"] not in SUBAGENT_RESULTS:
                 return True
             goal["pending_subagents"].pop(key)
+            # CUA returns a bounded JSON receipt. Slicing it can drop the verification
+            # flag or turn quoted, untrusted screen contents into bare instructions.
+            receipt = row.get("result", "")
             goal["subagent_inbox"][key] = {
                 "run_id": key, "status": row["status"], "round": round_number,
-                "result": row.get("result", "")[-1600:], "question": row.get("question", ""),
+                "result": receipt if row.get("kind") == "cua" else receipt[-1600:],
+                "question": row.get("question", ""),
                 "fresh": True,
             }
             wake = goal["status"] == "waiting_subagent" and self.ready(goal)

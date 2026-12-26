@@ -50,6 +50,19 @@ from shiritaibot.tokens import (
 log = get_logger("llm.log.source")
 
 
+class DecisionUnavailable(Exception):
+    """A transient transport or upstream failure, distinct from a model answer."""
+
+
+def decision_endpoint(base_url: str) -> tuple[str, str]:
+    """Accept a version root or an explicit System One compatible endpoint."""
+    url = base_url.rstrip("/")
+    root, _, suffix = url.rpartition("/")
+    if suffix in {"systemone", "decisions"} and httpx.URL(url).path.endswith("/" + suffix):
+        return root, suffix
+    return url, "systemone"
+
+
 def plain(message: dict) -> dict:
     return {k: v for k, v in message.items() if not k.startswith("_")}
 
@@ -634,12 +647,14 @@ class ProviderManager:
         async def send(client):
             for attempt in range(provider.max_retries + 1):
                 delay = min(20, 2**attempt)
+                received_headers = False
                 try:
                     started = time.monotonic()
                     async with self.slots.slot(model_usage_user.get()):
                         async with client.stream(
                             method, url, timeout=provider.timeout, **kwargs
                         ) as response:
+                            received_headers = True
                             content_type = response.headers.get("content-type", "").strip().lower()
                             # Subscription requests always use SSE, including when the header is absent.
                             if (
@@ -660,7 +675,14 @@ class ProviderManager:
                             if stream_protocol == PROTOCOL and response.is_success:
                                 raise ResponseStreamError(None)
                             await response.aread()
-                except httpx.TimeoutException:
+                except (httpx.RemoteProtocolError, httpx.ReadError):
+                    # Some gateways drop a pooled connection before returning
+                    # any headers. Retry only the model request, once, within
+                    # the configured budget. Never restart a partial stream.
+                    if received_headers or attempt or not provider.max_retries:
+                        raise
+                    delay = 0.2
+                except (httpx.TimeoutException, httpx.ConnectError):
                     if attempt == provider.max_retries:
                         raise
                     if on_text:
@@ -803,17 +825,22 @@ class ProviderManager:
             headers = {"x-goog-api-key": token}
         elif token:
             headers = {"Authorization": f"Bearer {token}"}
-        if provider.protocol == "systemone":
-            # TypeSafe publishes model routes instead of a listing endpoint, and OpenRouter's
-            # /models omits decision models, so offer each host's own names.
-            host = httpx.URL(provider.base_url).host
-            keys = (
-                ("~typesafe/jev-latest",)
-                if host == "openrouter.ai" or host.endswith(".openrouter.ai")
-                else ("jev-latest", "jev-preview")
-            )
-            return [{"id": key, "name": key, "max_output": 16384} for key in keys]
         base = provider.base_url.rstrip("/")
+        endpoint_type = ""
+        if provider.protocol == "systemone":
+            base, endpoint = decision_endpoint(base)
+            host = httpx.URL(base).host
+            if endpoint == "systemone" and (
+                host in {"openrouter.ai", "typesafe.ai"}
+                or host.endswith((".openrouter.ai", ".typesafe.ai"))
+            ):
+                keys = (
+                    ("~typesafe/jev-latest",)
+                    if host == "openrouter.ai" or host.endswith(".openrouter.ai")
+                    else ("jev-latest", "jev-preview")
+                )
+                return [{"id": key, "name": key, "max_output": 16384} for key in keys]
+            endpoint_type = "openai-decisions" if endpoint == "decisions" else "typesafe-systemone"
         params, found, cursors = {}, {}, set()
         try:
             for _ in range(100):
@@ -829,6 +856,9 @@ class ProviderManager:
                 for row in rows:
                     if not isinstance(row, dict):
                         raise PublicError("llm.modelEntryInvalid")
+                    supported = row.get("supported_endpoint_types")
+                    if endpoint_type and isinstance(supported, list) and endpoint_type not in supported:
+                        continue
                     if provider.protocol == "gemini":
                         methods = row.get("supportedGenerationMethods", [])
                         if methods and "generateContent" not in methods:
@@ -1029,6 +1059,7 @@ class ProviderManager:
                     + (t("llm.toolCalls", count=len(reply.calls)) if reply.calls else ""),
                     route,
                 )
+                reply.model_id = model.id
                 return reply
             except SubscriptionError as exc:
                 subscription_error = str(exc)
@@ -1164,9 +1195,10 @@ class ProviderManager:
         return self.embedding_key(model), vectors
 
     async def decide(
-        self, route: str, state: str | dict, questions: dict, settings=None
+        self, route: str, state: str | dict, questions: dict, settings=None,
+        *, usage_out: dict | None = None, raise_on_unavailable: bool = False,
     ) -> dict | None:
-        """Ask the route's System One decision models; None lets callers fall back to text."""
+        """Ask System One compatible decision models. Return None if none answered."""
         cfg = settings or self.config.value
         for model_id in cfg.routes.get(route, []):
             model = next((m for m in cfg.models if m.id == model_id and m.enabled), None)
@@ -1186,10 +1218,11 @@ class ProviderManager:
             if token:
                 headers["Authorization"] = f"Bearer {token}"
             try:
+                base, endpoint = decision_endpoint(provider.base_url)
                 response = await self._request(
                     provider,
                     "POST",
-                    provider.base_url.rstrip("/") + "/systemone",
+                    base + "/" + endpoint,
                     json={"model": model.model, "state": state, "questions": questions},
                     headers=headers,
                 )
@@ -1198,6 +1231,8 @@ class ProviderManager:
                 if not isinstance(answers, dict) or answers.keys() != questions.keys():
                     raise ValueError("incomplete answers")
                 await self._record_call(model, "systemone", "ok", data.get("usage"), route=route)
+                if usage_out is not None and isinstance(data.get("usage"), dict):
+                    usage_out.update(data["usage"])
                 return answers
             except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
                 await self._record_call(model, "systemone", "failed", route=route)
@@ -1206,4 +1241,10 @@ class ProviderManager:
                 )
                 await self.store.activity("provider.failed", failure(provider.id, exc))
                 self.record_failure(provider.id)
+                if raise_on_unavailable and (
+                    isinstance(exc, (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError))
+                    or isinstance(exc, httpx.HTTPStatusError)
+                    and exc.response.status_code in {500, 502, 503, 504}
+                ):
+                    raise DecisionUnavailable from None
         return None

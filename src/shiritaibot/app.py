@@ -21,6 +21,7 @@ from shiritaibot.config import (
 from shiritaibot.config.transfer import export_settings, parse_settings, restore_secrets
 from shiritaibot.core import Context, EventBus, PublicError
 from shiritaibot.core.logs import describe_session, get_logger
+from shiritaibot.cua import ComputerUse
 from shiritaibot.emotion import EmotionManager
 from shiritaibot.heartflow import Heartflow
 from shiritaibot.i18n import Text, t
@@ -59,6 +60,7 @@ ROUTE_LABELS = {
     "approval": "app.routes.approval",
     "embedding": "app.routes.embedding",
     "vision": "app.routes.vision",
+    "cua": "app.routes.cua",
     "meme": "app.routes.meme",
 }
 
@@ -158,6 +160,7 @@ class Application:
             self.config, self.store, self.home, self.proactive.emit,
             NativeRunner(self.config, self.store, self.llm, self.registry, self.skills, self.plugins.hooks),
         )
+        self.cua = ComputerUse(self)
         self.watch = WatchManager(self)
         self.plugins.watch = self.watch
         self.proactive.watch_observer = self.watch.enqueue
@@ -187,6 +190,7 @@ class Application:
         self.runtime.ensure_user_memory = self.ensure_user_memory
         self.runtime.history_index = self.history
         self.subagents.goals = self.runtime.goals
+        self.runtime.stop_computer_use = self.cua.stop_session
         await self.runtime.goals.recover()
         self.adapters.runtime, self.adapters.permissions = self.runtime, self.permissions
         self.adapters.heartflow = Heartflow(self.runtime, self.adapters.enqueue)
@@ -443,6 +447,9 @@ class Application:
         )
         for route, refs, prefix in routes:
             if route == "test":
+                continue
+            if route == "cua" and not refs:
+                # Optional. Computer use falls back to the light and agent routes.
                 continue
             label = prefix + t(ROUTE_LABELS.get(route, route))
             if route == "embedding" and not any(m.kind == "embedding" for m in models.values()):

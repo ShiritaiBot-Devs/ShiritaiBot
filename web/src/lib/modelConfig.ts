@@ -50,6 +50,11 @@ export const ROUTES: { key: string; label: string; help: string }[] = [
     help: "models:routes.vision.help",
   },
   {
+    key: "cua",
+    label: "models:routes.cua.label",
+    help: "models:routes.cua.help",
+  },
+  {
     key: "meme",
     label: "models:routes.meme.label",
     help: "models:routes.meme.help",
@@ -62,7 +67,14 @@ export const ROUTES: { key: string; label: string; help: string }[] = [
 ];
 
 // Decision models (systemone) classify only, so they fit just these routes.
-const DECISION_ROUTES = ["router", "light", "memory", "approval", "meme"];
+const DECISION_ROUTES = [
+  "router",
+  "light",
+  "memory",
+  "approval",
+  "meme",
+  "cua",
+];
 export const GLOBAL_ONLY_ROUTES = ["embedding", "meme"];
 const EMBEDDING_PROTOCOLS: Protocol[] = [
   "chat_completions",
@@ -94,6 +106,7 @@ export const CATEGORIES: {
       "memory",
       "approval",
       "vision",
+      "cua",
       "meme",
     ],
     protocols: TEXT_PROTOCOLS,

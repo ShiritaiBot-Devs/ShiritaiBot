@@ -83,7 +83,9 @@ async def manage_access(runtime, ctx: Context, argument: str) -> str:
         raise PublicError("commands.help.syntax.access")
     user, key, action = parts
     tools = runtime.registry.tools
-    virtual = {*OPERATION_GRANTS, "memory_forget:personal", "memory_forget:team"}
+    from shiritaibot.config import COMPUTER_SCOPES
+
+    virtual = {*OPERATION_GRANTS, *COMPUTER_SCOPES, "memory_forget:personal", "memory_forget:team"}
     if key not in tools and key not in virtual and key not in {tool.category for tool in tools.values()}:
         raise PublicError("commands.help.syntax.access")
     await runtime.store.dm.set_user_grant(ctx, user, key, action)

@@ -40,7 +40,7 @@ export function SubagentRuns({ client, act }: PageProps) {
           status={row.status}
           detail={row.result || row.error || row.task || row.workspace}
           actions={
-            ["running", "queued"].includes(row.status) && (
+            ["running", "queued", "paused"].includes(row.status) && (
               <IconButton
                 label={t("runs.stop")}
                 disabled={stopping !== null}

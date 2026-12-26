@@ -98,6 +98,7 @@ export function AppearanceSettings() {
               <button
                 type="button"
                 key={value}
+                data-cua-theme={value}
                 aria-pressed={value === prefs?.theme}
                 onClick={() => void change("theme", value)}
               >

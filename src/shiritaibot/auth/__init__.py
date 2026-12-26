@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Literal
 from cryptography.fernet import Fernet
 from pydantic import Field, StrictBool
 
+from shiritaibot.auth.desktop_notice import approval_notice
 from shiritaibot.auth.guards import command_touches_sensitive
 from shiritaibot.auth.menu import QUICK_SECONDS, ApprovalMenu, deterministic_summary
 from shiritaibot.auth.review import review_message as _review_message
@@ -685,6 +686,9 @@ class Permissions:
         ctx = self._context_for(ctx, profile, active_tool=tool.name)
         if gate := self._gate(ctx, tool, profile, args):
             return _Evaluation(ctx, gate)
+        if args is not None and tool.service and tool.service.manual_approval:
+            if tool.service.manual_approval(ctx, args):
+                ctx = replace(ctx, require_manual_approval=True)
 
         # L2：参数级评估（仅运行时传入 args 时执行）
         assessment = self.assess_call(ctx, tool, args) if args is not None else None
@@ -1067,6 +1071,8 @@ class Permissions:
             log.log(Text("approvals.log.waiting", key=key, name=tool.name, brief=brief(args, 80)), where)
             await self.menu.submit(ctx, tool, args, key, assessment=assessment, target=target,
                                    title=thread.get("title", ""), boundary=boundary)
+            if not future.done():
+                await approval_notice(ctx, tool.name)
             async with asyncio.timeout(self.config.value.policy.approval_timeout):
                 outcome = await future
             approved, feedback = outcome if isinstance(outcome, tuple) else (bool(outcome), "")

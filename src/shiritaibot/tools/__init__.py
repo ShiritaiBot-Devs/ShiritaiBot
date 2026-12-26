@@ -78,6 +78,9 @@ class ToolRegistry:
             catalog(deferred), names,
         )
 
+    def deferred_catalog(self, names: frozenset[str]) -> str:
+        return catalog([self.tools[name] for name in sorted(names)])
+
     def search_tools(self, ctx, args, names=None) -> dict:
         return search(
             (tool for tool in self.tools.values()
@@ -141,6 +144,8 @@ class ToolRegistry:
             payload = {"error": describe_error(exc)}
             if exc.feedback:
                 payload["owner_feedback"] = redact_secrets(exc.feedback, self.secrets)
+            if name == "computer_use":
+                return canonical({**payload, "end_turn": True, "detail": payload["error"]})
             return canonical(payload)
         except PublicError as exc:
             return canonical({"error": describe_error(exc)})

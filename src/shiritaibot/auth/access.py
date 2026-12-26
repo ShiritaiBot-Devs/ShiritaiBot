@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Callable
 
 from shiritaibot.auth.guards import FileAccess
 from shiritaibot.config import (
+    COMPUTER_SCOPES,
     DEFAULT_CATEGORY_AUDIENCES,
     DEFAULT_TOOL_AUDIENCES,
     MANAGERS,
@@ -41,6 +42,8 @@ class SessionAccess:
         if self.ctx.user_tier == "blocked":
             return None
         keys = (name, category, category.partition(":")[0])
+        if name in COMPUTER_SCOPES:
+            keys = (name, "computer_use", "computer")
         if name == "memory_forget":
             # Preserve legacy tool-wide grants below the two resource-specific keys.
             scope_key = "personal" if self.ctx.personal_memory and not self.collaborative else "team"
@@ -89,6 +92,9 @@ class SessionAccess:
         return kind == "shiritaibot" or self.granted("subagent_cli")
 
     def tool_granted(self, tool: Tool) -> bool:
+        if tool.name == "computer_use":
+            # The catalog has no target yet. Dispatch checks the actual scope.
+            return any(self.granted(key) for key in COMPUTER_SCOPES)
         if self.grant_rule(tool.name, tool.category):
             return self.granted(tool.name, tool.category)
         return self.tool_builtin_granted(tool)
@@ -210,6 +216,8 @@ class Service:
     watchable: bool = True
     unavailable_reason: str | Callable[[], str] = "unavailable"
     default_access: Callable[[Context], bool] | None = None
+    # A service can demand a fresh owner decision without relaxing any configured policy.
+    manual_approval: Callable[[Context, dict], bool] | None = None
 
 
 def _skill(ctx: Context, args: dict) -> str | None:

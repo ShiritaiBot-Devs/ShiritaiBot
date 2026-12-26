@@ -19,6 +19,7 @@ from shiritaibot.agent.context import (
     ReviewHistory,
     context_tokens,
     dialogue_message,
+    previous_screens,
 )
 from shiritaibot.agent.execution import TurnExecution, TurnLimit, TurnState
 from shiritaibot.agent.goals import GOAL_USAGE, Goals, remaining
@@ -64,6 +65,8 @@ OBVIOUS_WORK_CHARS = 1500
 _OBVIOUS_WORK = re.compile(
     r"```"  # code block
     r"|https?://\S"  # URL
+    r"|(?:操作|查看|看看|切换到|切到|点击|双击|拖动|滚动|输入).{0,12}(?:桌面|屏幕|窗口|按钮|应用|浏览器)"  # i18n: ok
+    r"|(?i:\b(?:click|double.click|scroll|drag|switch to|read my screen|use the computer)\b)"
     # POSIX path with two segments; CJK text may touch it, ASCII words, dates or URLs not.
     r"|(?<![A-Za-z0-9_.:/])(?:~|\.{1,2})?/[\w.@-]+/[\w.@/-]+"
     r"|(?<![A-Za-z0-9_])[A-Za-z]:\\[\w.\\ -]+"  # Windows path
@@ -97,7 +100,7 @@ def tool_outcome(output: str) -> tuple[bool, str]:
         return False, brief(value["error"], 160)
     if isinstance(value, dict) and isinstance(value.get("ok"), bool):
         if not value["ok"]:
-            reason = value.get("message") or value.get("error") or value.get("status") or t("agent.businessFailure")
+            reason = value.get("message") or value.get("error") or value.get("detail") or value.get("status") or t("agent.businessFailure")
             return False, brief(reason, 160)
     if isinstance(value, dict) and value.get("truncated") and value.get("artifact"):
         return (
@@ -211,7 +214,7 @@ def _report(arguments: str | dict) -> tuple[LoopResult | None, str]:
         return None, canonical({"error": t("agent.reportArgsInvalid")})
 
 
-STOP_MESSAGES = {"/stop", "/cancel", "停", "取消", "stop", "cancel"}  # i18n: ok
+STOP_MESSAGES = {"/stop", "/cancel", "停", "停止", "停一下", "取消", "stop", "cancel"}  # i18n: ok
 
 
 class SessionActor:
@@ -446,6 +449,7 @@ class AgentRuntime:
         self.dm_turns: dict[str, int] = {}
         self.ensure_user_memory: Callable[[Context], Awaitable[None]] | None = None
         self.goals = Goals(self)
+        self.stop_computer_use: Callable[[Context], Awaitable[None]] | None = None
         self.deliver_group_reply: Callable[[str, str, str], Awaitable[None]] | None = None
         self.link_account: Callable[[Context, str], Awaitable[str | None]] | None = None
         self.channel_hints: HintProvider | None = None
@@ -529,6 +533,8 @@ class AgentRuntime:
             except PublicError as exc:
                 await self.deliver(ctx.session, str(exc))
                 return "ignored"
+        if text.strip().casefold() in STOP_MESSAGES and self.stop_computer_use:
+            await self.stop_computer_use(ctx)
         return await self.actor_for(actor_session).submit(ctx, text)
 
     def actor_for(self, actor_session: str) -> SessionActor:
@@ -1328,6 +1334,11 @@ class AgentRuntime:
                     system += session_hints
                     if not ctx.interject:
                         bundle = group_bundle or ToolBundle.for_turn(self.registry, ctx, cfg.context)
+                        if (
+                            route == "agent" and ctx.owner and actor is not None
+                            and not (proactive or attempt or ctx.group or ctx.background or ctx.routine_event)
+                        ):
+                            bundle = bundle.for_desktop(self.registry, text)
                     tools = bundle.specs
                     # Proactive turns report their conclusion through an internal tool.
                     if proactive:
@@ -1367,9 +1378,18 @@ class AgentRuntime:
                             if exc.args == ("agent.context.limit",):
                                 raise TurnLimit("context") from None
                             raise
-                        history = repair_history(previous, None)
+                        history = previous_screens(
+                            repair_history(previous, None), fresh=bundle.desktop_only
+                        )
                     current_start = len(history)
                     history.extend([user, *steering])
+                    if bundle.desktop_only and not steering and isinstance(user.get("content"), str):
+                        from shiritaibot.cua.preview import preview as desktop_preview
+
+                        note = await execution.work(desktop_preview, self.registry, ctx, text)
+                        if note:
+                            execution.desktop_observed = True
+                            history[-1] = {**user, "content": user["content"] + "\n\n" + note}
                 nudged = False
                 last_plan = None
                 last_plan_step = 0
@@ -1508,7 +1528,7 @@ class AgentRuntime:
                         log.log(Text("agent.log.reply", value=brief(reply.text, 1000)))
                         await self.deliver(ctx.session, reply.text)
                     report = None
-                    for call in reply.calls:
+                    for call_index, call in enumerate(reply.calls):
                         function = call["function"]
                         called = time.monotonic()
                         try:
@@ -1533,7 +1553,7 @@ class AgentRuntime:
                             try:
                                 output = await execution.work(
                                     bundle.execute, self.registry,
-                                    replace(ctx, tool_call_id=call["id"]), function, hooks, info,
+                                    execution.tool_context(ctx, function, call["id"], model_id=getattr(reply, "model_id", "")), function, hooks, info,
                                     history=ReviewHistory(history, current_start, actor.steering if actor else ()),
                                 )
                             except InteractionRequired as interaction:
@@ -1578,6 +1598,29 @@ class AgentRuntime:
                         if stream:
                             self.store.bus.emit({"kind": "chat_history", "session": ctx.session})
                         history.append(result)
+                        if execution.handoff:
+                            for skipped in execution.skipped_after_handoff(reply.calls[call_index + 1:]):
+                                await append(skipped)
+                            final = execution.handoff
+                            body["status"] = TurnState.WAITING_INPUT
+                            await append({"role": "assistant", "content": final})
+                            await self.deliver(execution_session, final)
+                            return
+                        if (
+                            bundle.desktop_only and ctx.owner and not proactive and not attempt
+                            and not ctx.group and not ctx.background and not ctx.interject
+                            and len(reply.calls) == 1 and not steering and not actor.steering
+                        ):
+                            from shiritaibot.cua.receipt import confirmed_reply
+
+                            receipt = confirmed_reply(function, result["content"], text)
+                            if receipt:
+                                final = receipt
+                                body["steps"] = step + 1
+                                body["status"] = TurnState.COMPLETED
+                                await append({"role": "assistant", "content": final})
+                                await self.deliver(execution_session, final)
+                                return
                         if execution.repeat_limit_reached:
                             raise TurnLimit("repeat")
                     if report is not None:
@@ -1648,6 +1691,8 @@ class AgentRuntime:
             await finalize_reply_stream()
             await repair_checkpoint()
             body["model_steps"] = execution.steps
+            body["model_elapsed_ms"] = round(execution.model_seconds * 1000)
+            body["elapsed_ms"] = round((time.monotonic() - started) * 1000)
             if hooks is not None and hooks.has("agent_done"):
                 result = AgentResult(body["status"], body["steps"], final)
                 # Shielded so a cancelled turn still reports its end to plugins.

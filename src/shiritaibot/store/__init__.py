@@ -254,9 +254,10 @@ class Store:
         if not recover:
             return
         for kind in ["turn", "subagent_run", "approval"]:
-            while rows := await self.with_status(
-                kind, ("running", "waiting_approval", "pending", "queued")
-            ):
+            live = ("running", "waiting_approval", "pending", "queued")
+            if kind == "subagent_run":
+                live += ("paused",)
+            while rows := await self.with_status(kind, live):
                 for row in rows:
                     row["status"] = "interrupted"
                     log.debug(Text("chats.log.interrupted", kind=kind, value=row['id'][:8]))

@@ -1026,7 +1026,9 @@ ROLE_ALIASES = {"trusted": "maintainer", "standard": "member"}
 
 # Each tuple is a set of alternative audiences. Explicit grants take precedence.
 MANAGERS = ("owner", "admin", "maintainer")
+COMPUTER_SCOPES = ("computer_use:browser", "computer_use:desktop")
 DEFAULT_TOOL_AUDIENCES = {
+    **{key: ("owner",) for key in ("computer_use", *COMPUTER_SCOPES)},
     "job": ("private", "team_manager"),
     "subagent": ("private", "team_manager"),
     "subagent_cli": ("private",),
@@ -1227,11 +1229,12 @@ ROUTE_KEYS = (
     "approval",
     "embedding",
     "vision",
+    "cua",
     "meme",
 )
 SESSION_ROUTE_KEYS = frozenset(ROUTE_KEYS) - {"embedding", "meme"}
 # Routes whose callers can use a decision model; other candidates still serve text calls.
-DECISION_ROUTES = ("router", "light", "memory", "approval", "meme")
+DECISION_ROUTES = ("router", "light", "memory", "approval", "meme", "cua")
 # Protocols with an embeddings endpoint (OpenAI-compatible /embeddings or Gemini).
 EMBEDDING_PROTOCOLS = ("chat_completions", "responses", "gemini")
 
