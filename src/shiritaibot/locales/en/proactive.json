@@ -49,10 +49,16 @@
     "highest": "highest importance",
     "reminder": "a reminder the session set"
   },
+  "fallback": {
+    "watchRetrying": "Watch “{title}” keeps failing; the target state is unknown for now and it is still retrying.",
+    "watchStopped": "Watch “{title}” failed repeatedly and has stopped watching.",
+    "watchError": "Latest error: {error}",
+    "reminder": "Reminder: {title}"
+  },
   "report": {
     "notify": "Whether to send a notification",
     "reason": "One sentence on why you are or aren't notifying",
-    "message": "For notify=true, write the full notification in the persona's voice. It must contain non-whitespace text. For notify=false, use an empty string or an internal summary.",
+    "message": "For notify=true, write the full notification in the persona's voice. It must contain non-whitespace text. For notify=false, use an empty string or an internal summary; even when the event must notify, a notify=false summary stays internal and is never sent.",
     "description": "Submit the conclusion for this proactive event. Call it exactly once when you're done; the task ends after the call."
   },
   "taskSessionGone": "The task's session is no longer valid",

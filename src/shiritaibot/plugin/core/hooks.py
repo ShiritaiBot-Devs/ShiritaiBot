@@ -647,11 +647,9 @@ class HookBus:
                 log.warning(Text("plugins.log.verdictInvalid", plugin=handler.plugin))
                 outcome.notify, outcome.message, outcome.reason = before
             if outcome.forced and not outcome.notify:
+                # Forced notices never take a plugin's silent verdict (or its internal note) as the body.
                 log.warning(Text("plugins.log.notifyKept", plugin=handler.plugin))
-                if outcome.message.strip():
-                    outcome.notify = True
-                else:
-                    outcome.notify, outcome.message, outcome.reason = before
+                outcome.notify, outcome.message, outcome.reason = before
         return outcome
 
     async def close(self) -> None:

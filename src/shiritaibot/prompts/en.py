@@ -282,6 +282,17 @@ TASK_MUST_NOTIFY = (
     "This is of the highest importance;"
     " after handling it you must notify {recipient}."
 )
+TASK_NOTIFY_BODY = (
+    " A mandatory notice uses the message you submit with notify=true as its body;"
+    " write the full body and submit notify=true."
+    " A message with notify=false is kept internal and never delivered."
+)
+TASK_WATCH_FAILED = (
+    " The watch failed and {recipient} must be told: explain that the watch “{title}” keeps failing,"
+    " and whether the probe is still retrying (the target state is unknown) or watching has stopped."
+    " Write the full body in message and submit notify=true."
+    " A message with notify=false is kept internal and never delivered."
+)
 TASK_WATCH_ALWAYS = (
     " The watch triggered. Follow the owner's instructions and notify {recipient} without"
     " reassessing importance. If those instructions call for silence after checking, report notify=false. "

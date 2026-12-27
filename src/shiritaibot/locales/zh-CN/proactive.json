@@ -48,10 +48,16 @@
     "highest": "重要性最高",
     "reminder": "会话设定的提醒"
   },
+  "fallback": {
+    "watchRetrying": "监听「{title}」连续检查出错，暂时无法确认目标状态，仍在重试。",
+    "watchStopped": "监听「{title}」连续检查出错，已停止监听。",
+    "watchError": "最近错误：{error}",
+    "reminder": "提醒：{title}"
+  },
   "report": {
     "notify": "是否发送通知",
     "reason": "一句话说明为什么通知或不通知",
-    "message": "notify=true 时用人设口吻撰写完整通知正文，不能留空或只写空白字符。notify=false 时可填空字符串或内部摘要。",
+    "message": "notify=true 时用人设口吻撰写完整通知正文，不能留空或只写空白字符。notify=false 时可填空字符串或内部摘要；即使本次事件必须通知，notify=false 的摘要也只在内部记录，不会发送。",
     "description": "提交本次主动事件的处理结论。处理完毕后必须调用一次，调用后本任务结束。"
   },
   "taskSessionGone": "任务会话已失效",
