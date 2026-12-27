@@ -514,7 +514,11 @@ def context_rejected(exc: Exception) -> bool:
 
 
 def retryable_disconnect(exc: httpx.TransportError) -> bool:
-    if not isinstance(exc, (httpx.ConnectError, httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError)):
+    if isinstance(exc, httpx.RemoteProtocolError):
+        # httpcore also raises RemoteProtocolError for malformed HTTP/1.1 responses.
+        if str(exc) != "Server disconnected without sending a response.":
+            return False
+    elif not isinstance(exc, (httpx.ConnectError, httpx.ReadError, httpx.WriteError)):
         return False
     # HTTPX wraps both a dropped TLS handshake and certificate errors in ConnectError.
     for cause in exception_causes(exc):
