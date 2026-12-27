@@ -1055,6 +1055,7 @@ ROLE_ALIASES = {"trusted": "maintainer", "standard": "member"}
 # Each tuple is a set of alternative audiences. Explicit grants take precedence.
 MANAGERS = ("owner", "admin", "maintainer")
 DEFAULT_TOOL_AUDIENCES = {
+    "computer_use": ("owner",),
     "job": ("private", "team_manager"),
     "subagent": ("private", "team_manager"),
     "subagent_cli": ("private",),

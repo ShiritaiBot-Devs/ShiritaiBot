@@ -26,6 +26,7 @@ from shiritaibot.routine import FINISHED, RoutineItem
 from shiritaibot.skill.tools import skill_tools
 from shiritaibot.store import MEMORY_PROFILE_FILTER
 from shiritaibot.tools import TEXT, schema
+from shiritaibot.tools.computer import Computer
 from shiritaibot.tools.feishu import feishu_file_tool
 from shiritaibot.tools.file_read import file_read_tool
 from shiritaibot.tools.qq import qq_tools
@@ -39,6 +40,9 @@ async def register_builtin(app) -> None:
     limits = app.config.value.limits
     services = Services(app)
     registry.remove_plugin("builtin")
+    if not hasattr(app, "computer"):
+        app.computer = Computer(registry)
+    registry.add(app.computer.tool)
 
     async def user_identity_lookup(ctx, args):
         return await app.store.dm.lookup_ids(
