@@ -28,6 +28,7 @@ from shiritaibot.api.event import (
     Triage,
 )
 from shiritaibot.api.hook import FILTERS, HANDLERS, MessageType, Names, Permission, Platform
+from shiritaibot.api.proactive import MESSAGE_LIMIT
 from shiritaibot.config import is_feishu_session, is_qq_official_session
 from shiritaibot.core import Context, PublicError, uid
 from shiritaibot.core.errors import describe_error
@@ -638,15 +639,17 @@ class HookBus:
             if (
                 not isinstance(outcome.notify, bool)
                 or not isinstance(outcome.message, str)
-                or not 1 <= len(outcome.message.strip()) <= 4000
+                or len(outcome.message) > MESSAGE_LIMIT
+                or (outcome.notify and not outcome.message.strip())
                 or not isinstance(outcome.reason, str)
                 or not 1 <= len(outcome.reason.strip()) <= 2000
             ):
                 log.warning(Text("plugins.log.verdictInvalid", plugin=handler.plugin))
                 outcome.notify, outcome.message, outcome.reason = before
             if outcome.forced and not outcome.notify:
+                # Forced notices never take a plugin's silent verdict (or its internal note) as the body.
                 log.warning(Text("plugins.log.notifyKept", plugin=handler.plugin))
-                outcome.notify = True
+                outcome.notify, outcome.message, outcome.reason = before
         return outcome
 
     async def close(self) -> None:

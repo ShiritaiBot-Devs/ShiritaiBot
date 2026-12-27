@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 
 from shiritaibot.agent.goals import GOAL_USAGE
+from shiritaibot.api.proactive import REPORT_TOOL
 from shiritaibot.core import (
     PublicError,
     Reply,
@@ -418,6 +419,10 @@ def request_payload(
                     declaration["parameters"]["properties"]["arguments"] = {
                         "type": "string", "description": t("tools.deferred.jsonArguments"),
                     }
+                elif declaration["name"] == REPORT_TOOL:
+                    # Gemini's parameters dialect has no if/then. LoopResult enforces the rule.
+                    declaration["parameters"].pop("if", None)
+                    declaration["parameters"].pop("then", None)
             body["tools"] = [{"functionDeclarations": declarations}]
         return f"/models/{model}:generateContent", body
     raise PublicError("llm.protocolUnsupported")

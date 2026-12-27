@@ -21,7 +21,7 @@
     "verdictInvalid": "The verdict a plugin changed is invalid; ignored",
     "jevIncomplete": "The decision model returned an incomplete triage; using the text model instead",
     "toAgent": "Passing it to the Proactive Agent to check and handle",
-    "noConclusion": "The Proactive Agent gave no valid conclusion; following the triage suggestion",
+    "noConclusion": "The Proactive Agent gave no valid conclusion",
     "memoryFailed": "Couldn't submit memory extraction ({name})",
     "triageInvalid": "Triage model output invalid ({name}), ",
     "loopError": "Proactive engine loop failed ({name})",
@@ -49,10 +49,16 @@
     "highest": "highest importance",
     "reminder": "a reminder the session set"
   },
+  "fallback": {
+    "watchRetrying": "Watch “{title}” keeps failing; the target state is unknown for now and it is still retrying.",
+    "watchStopped": "Watch “{title}” failed repeatedly and has stopped watching.",
+    "watchError": "Latest error: {error}",
+    "reminder": "Reminder: {title}"
+  },
   "report": {
     "notify": "Whether to send a notification",
     "reason": "One sentence on why you are or aren't notifying",
-    "message": "The full message for the recipient, written in the persona's voice; if not notifying, a summary of what was done",
+    "message": "For notify=true, write the full notification in the persona's voice. It must contain non-whitespace text. For notify=false, use an empty string or an internal summary; even when the event must notify, a notify=false summary stays internal and is never sent.",
     "description": "Submit the conclusion for this proactive event. Call it exactly once when you're done; the task ends after the call."
   },
   "taskSessionGone": "The task's session is no longer valid",
@@ -60,6 +66,7 @@
   "routineSessionGone": "The schedule item's original session isn't available",
   "routineNote": " (a schedule item the session set)",
   "ownerTimeout": "Waited too long for the owner",
+  "interrupted": "The service restarted before the proactive event finished.",
   "routineDeliveryMissing": "Delivery for the schedule session isn't configured",
   "ownerHandled": "The owner handled it; running again",
   "routineOnlyScheduler": "Schedule events are created by the scheduler",

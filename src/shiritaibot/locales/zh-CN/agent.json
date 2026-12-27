@@ -62,7 +62,7 @@
   "repeatLimit": "重复调用同一工具已达上限",
   "noDisplayable": "模型没有返回可显示的内容。",
   "contextLimit": "本轮上下文达到限制，请开启新会话或减少输入",
-  "reportArgsInvalid": "参数无效：需要 notify、message、reason",
+  "reportArgsInvalid": "请提供 notify、message 和 reason。notify=true 时 message 必须包含非空白字符，notify=false 时可填空字符串。",
   "chatToolCall": "Agent Chat 返回了工具调用，请检查模型配置后重试",
   "turnFailed": "本轮执行失败 ({name})",
   "stepLimit": "已达到本轮步数限制（{steps} 步）：已完成前面的步骤，但任务还需要更多操作。可以让我接着做、把范围缩小后重试，或在设置 → 策略里提高 max_steps。",
