@@ -48,6 +48,7 @@
     "grant_role": "角色预设已关闭该工具。可修改预设或单独向此人开放。",
     "grant_default": "默认未授权。可在用户的工具权限或角色预设中开放。",
     "isolation": "需要开启工作区隔离才能运行命令。",
+    "desktop_isolation": "当前工作区隔离，不能访问本机桌面。",
     "chat_mode": "当前为 Chat 模式，该工具需要 Agent 模式。",
     "background_interactive": "后台任务无法使用需要交互的工具。",
     "not_in_allowed_tools": "当前任务的工具清单未包含此工具。",

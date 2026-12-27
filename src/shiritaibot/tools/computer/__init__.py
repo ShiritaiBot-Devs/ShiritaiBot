@@ -7,11 +7,12 @@ import json
 import os
 import sys
 import time
-from collections import deque
+from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path
 
 from shiritaibot.auth.access import Service
-from shiritaibot.core import ActionAssessment, Context, PublicError, Tool
+from shiritaibot.core import ActionAssessment, Context, PublicError, Tool, fingerprint
 from shiritaibot.core.text import redact_secrets
 from shiritaibot.i18n import t
 from shiritaibot.tools import schema
@@ -34,6 +35,35 @@ FIELDS = {
 }
 HELPER = Path(__file__).with_name("atspi.py")
 SYSTEM_PYTHON = "/usr/bin/python3"
+
+
+def view_digest(view: dict) -> str:
+    # Labels, field values and other controls can change the meaning of the same button.
+    return fingerprint([view["window"], view["rows"], view["truncated"]])
+
+
+@dataclass(frozen=True, slots=True)
+class Observation:
+    scope: tuple
+    created: float
+    digest: str
+    actions: frozenset[str]
+
+    @classmethod
+    def capture(cls, scope: tuple, view: dict) -> Observation:
+        actions = frozenset(
+            fingerprint([row["action"], row["name"]])
+            for row in view["rows"]
+            if row.get("action") and not view["truncated"]
+        )
+        return cls(scope, time.monotonic(), view_digest(view), actions)
+
+
+# Permissions.authorize and the handler run in the same call context. A parallel
+# observe during approval must never transfer a pending write to another view.
+prepared: ContextVar[tuple[Observation, str] | None] = ContextVar(
+    "computer_observation", default=None
+)
 
 
 def assess(_ctx, args: dict) -> ActionAssessment:
@@ -71,8 +101,10 @@ class Computer:
     def __init__(self, registry):
         self.permissions = registry.permissions
         self.lock = asyncio.Lock()
-        self.last: tuple[tuple, float, dict] | None = None
-        self.halted: deque[str] = deque(maxlen=64)
+        self.last: Observation | None = None
+        # Keep the original input clock across reads, failed calls and other sessions.
+        # None marks a stopped turn.
+        self.inputs: dict[str, int | None] = {}
         self.tool = Tool(
             "computer_use",
             "tools.computer.description",
@@ -82,16 +114,23 @@ class Computer:
             tier="deferred",
             category="computer_use:desktop",
             assess=assess,
+            available=available,
             interactive=True,
             timeout=None,
             service=Service(
-                available=available, limit=self.limit, preflight=self.preflight, watchable=False
+                available=lambda ctx: (
+                    not getattr(
+                        self.permissions.tool_policy(ctx), "shell_workspace_isolation", False
+                    )
+                ),
+                unavailable_reason="desktop_isolation",
+                limit=self.limit,
+                preflight=self.preflight,
+                watchable=False,
             ),
         )
 
     def limit(self, ctx, args) -> str | None:
-        if getattr(self.permissions.tool_policy(ctx), "shell_workspace_isolation", False):
-            return "tools.computer.isolation"
         action = args.get("action")
         fields = set(args)
         if action == "fill":
@@ -116,30 +155,52 @@ class Computer:
             return "tools.computer.unsupported"
         return None
 
-    async def preflight(self, ctx: Context, args: dict) -> None:
-        """Reject unusable targets before asking for approval. No desktop access here."""
+    def check(self, ctx: Context, args: dict) -> None:
         if self.lock.locked():
             raise PublicError("tools.computer.busy")
+        if self.inputs.get(ctx.turn, 0) is None:
+            raise PublicError("tools.computer.halted")
         if args["action"] != "observe":
-            if ctx.turn in self.halted:
-                raise PublicError("tools.computer.halted")
             scope = (ctx.session, ctx.actor, ctx.user_id, ctx.turn, args["window"])
             if (
                 not ctx.turn
                 or not self.last
-                or self.last[0] != scope
-                or time.monotonic() - self.last[1] > 60
-                or not target(self.last[2], args["action"], args.get("name", ""))
+                or self.last.scope != scope
+                or time.monotonic() - self.last.created > 60
+                or fingerprint([args["action"], args.get("name", "")]) not in self.last.actions
             ):
                 raise PublicError("tools.computer.stale")
 
+    async def preflight(self, ctx: Context, args: dict) -> None:
+        """Bind the request to the view used before approval, without locking the desktop."""
+        prepared.set(None)
+        self.check(ctx, args)
+        if args["action"] != "observe" and self.last is not None:
+            prepared.set((self.last, fingerprint(args)))
+
+    async def reserve_turn(self, turn: str) -> None:
+        # An active turn may still be waiting for a decision. Never evict its stop flag.
+        if turn in self.inputs or len(self.inputs) < 64:
+            return
+        for previous in self.inputs:
+            record = await self.permissions.store.get("turn", previous)
+            if not record or record.get("finished"):
+                del self.inputs[previous]
+                return
+        raise PublicError("tools.computer.busy")
+
     async def invoke(self, ctx: Context, args: dict) -> dict:
-        # Another caller may have replaced the view while approval was pending.
-        await self.preflight(ctx, args)
+        pending = prepared.get()
+        prepared.set(None)
+        self.check(ctx, args)
+        writing = args["action"] != "observe"
+        expected = self.last
+        if writing and (
+            not pending or pending[0] is not expected or pending[1] != fingerprint(args)
+        ):
+            raise PublicError("tools.computer.stale")
         async with self.lock:
-            previous, self.last = self.last, None
             scope = (ctx.session, ctx.actor, ctx.user_id, ctx.turn, args["window"])
-            writing = args["action"] != "observe"
             if args["action"] == "fill":
                 # An omitted name identifies only an unnamed field, never a wildcard.
                 args = {"name": "", **args}
@@ -150,6 +211,8 @@ class Computer:
             dispatched = False
             try:
                 async with asyncio.timeout(6):
+                    await self.reserve_turn(ctx.turn)
+                    self.last = None
                     proc = await asyncio.create_subprocess_exec(
                         SYSTEM_PYTHON,
                         "-I",
@@ -164,16 +227,13 @@ class Computer:
                     assert proc.stdin and proc.stdout
                     proc.stdin.write(json.dumps(args, ensure_ascii=False).encode() + b"\n")
                     before = await read_view(proc.stdout)
+                    baseline = self.inputs.setdefault(ctx.turn, before["input"])
+                    if baseline is None or abs(baseline - before["input"]) > 35:
+                        raise PublicError("tools.computer.takeover")
                     if writing:
-                        assert previous
-                        old = previous[2]
-                        if abs(old["input"] - before["input"]) > 35:
-                            raise PublicError("tools.computer.takeover")
-                        selected = target(before, args["action"], args["name"])
-                        if (
-                            old["window"] != before["window"]
-                            or selected is None
-                            or selected != target(old, args["action"], args["name"])
+                        assert expected
+                        if expected.digest != view_digest(before) or not target(
+                            before, args["action"], args["name"]
                         ):
                             raise PublicError("tools.computer.stale")
                     # Only the parent may release the one pending native action.
@@ -199,12 +259,7 @@ class Computer:
                         after, status = before, "observed"
                     if status == "outcome_unknown":
                         return {"status": status, "retry": False}
-                    # Keep only actionable control identities, never a field's contents.
-                    self.last = (
-                        scope,
-                        time.monotonic(),
-                        {**after, "rows": [r for r in after["rows"] if r.get("action")]},
-                    )
+                    self.last = Observation.capture(scope, after)
                     return {
                         "status": status,
                         "window": args["window"],
@@ -219,7 +274,7 @@ class Computer:
                     ("tools.computer.takeover",),
                     ("tools.computer.focus",),
                 ):
-                    self.halted.append(ctx.turn)
+                    self.inputs[ctx.turn] = None
                 if dispatched:
                     return {"status": "outcome_unknown", "retry": False}
                 if isinstance(exc, PublicError):
@@ -228,7 +283,7 @@ class Computer:
             finally:
                 # Interrupts and missing receipts must not lead to repeated input in this turn.
                 if dispatched and self.last is None:
-                    self.halted.append(ctx.turn)
+                    self.inputs[ctx.turn] = None
                 if proc is not None:
                     if proc.returncode is None:
                         try:

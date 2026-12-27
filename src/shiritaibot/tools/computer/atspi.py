@@ -38,6 +38,8 @@ class Desktop:
     def __init__(self, title):
         import_module("gi").require_version("Atspi", "2.0")
         self.api = import_module("gi.repository.Atspi")
+        # Older AT-SPI calls the same role PUSH_BUTTON. Compare enum values, not nicknames.
+        self.button = getattr(self.api.Role, "BUTTON", None) or self.api.Role.PUSH_BUTTON
         self.api.set_timeout(400, 600)
         self.glib_error = import_module("gi.repository.GLib").Error
         self.coord = self.api.CoordType.WINDOW
@@ -116,7 +118,8 @@ class Desktop:
 
     def inspect(self, node):
         node.clear_cache()
-        role = node.get_role().value_nick
+        native_role = node.get_role()
+        role = "push-button" if native_role == self.button else native_role.value_nick
         states = {state.value_nick for state in node.get_state_set().get_states()}
         if role == "password-text" or "protected" in states:
             return None, False
@@ -136,13 +139,19 @@ class Desktop:
                 return None, False
         name = node.get_name() or ""
         if len(name) > 160:
-            return None, False
+            return {
+                "key": [node.path, *bounds],
+                "role": role,
+                "name": name[:160],
+                "clipped": True,
+            }, False
         item = {"key": [node.path, *bounds], "role": role, "name": name}
         enabled = "sensitive" in states and ("enabled" in states or self.gtk4)
         if role in EDIT_ROLES:
             if "Text" not in node.get_interfaces():
                 return None, False
-            value = node.get_text(0, 257)
+            # Accessible.get_text() can also be the deprecated interface getter.
+            value = self.api.Text.get_text(node, 0, 257)
             item["value"] = value[:256]
             if len(value) > 256:
                 item["clipped"] = True
@@ -196,14 +205,15 @@ class Desktop:
             for row in rows
             if row["role"] in CLICK_ROLES | EDIT_ROLES
         )
+        truncated = bool(stack) or any(row.get("clipped") for row in rows)
         for row in rows:
-            if names[row["role"] in EDIT_ROLES, row["name"]] > 1:
+            if truncated or names[row["role"] in EDIT_ROLES, row["name"]] > 1:
                 row.pop("action", None)
         return {
             "window": [*self.window, self.frame.app.bus_name, self.frame.path],
             "input": self.input_time,
             "rows": rows,
-            "truncated": bool(stack),
+            "truncated": truncated,
         }, refs
 
     def hit(self, node, bounds):
@@ -264,7 +274,9 @@ class Desktop:
             accepted = node.do_action(actions.index("click"))
         else:
             self.check()
-            accepted = node.insert_text(0, args["text"], len(args["text"].encode()))
+            accepted = self.api.EditableText.insert_text(
+                node, 0, args["text"], len(args["text"].encode())
+            )
         if not accepted:
             raise Stop("unknown")
 
@@ -272,10 +284,14 @@ class Desktop:
 def main():
     args = json.loads(input())
     desktop = Desktop(args["window"])
-    before, refs = desktop.snapshot()
+    before, _ = desktop.snapshot()
     send(before)
     if args["action"] != "observe" and input() == "go":
         try:
+            # The application can still change while the parent rechecks permissions.
+            current, refs = desktop.snapshot()
+            if current != before:
+                raise Stop("stale")
             desktop.perform(args, before, refs)
         except Stop as exc:
             if str(exc) != "unknown":
