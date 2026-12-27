@@ -13,6 +13,7 @@ from pydantic import Field, model_validator
 
 from shiritaibot.api.event import ProactiveOutcome
 from shiritaibot.api.proactive import (
+    MESSAGE_LIMIT,
     PREPARE_SESSION,
     LoopResult,
     first_object,
@@ -65,10 +66,14 @@ def is_owned(event: ExternalEvent | dict) -> bool:
     return kind in OWNED_KINDS and kind.partition(".")[0] == source
 
 
+def is_watch_trigger(event: dict) -> bool:
+    return event["source"] == "watch" and event["kind"] == "watch.triggered"
+
+
 class Decision(Model):
     importance: int = Field(default=2, ge=0, le=4, strict=True)
     decision: Literal["notify", "digest", "log", "ignore"] = "log"
-    message: str = Field(default="", max_length=4000)
+    message: str = Field(default="", max_length=MESSAGE_LIMIT)
     reason: str = Field(min_length=1, max_length=2000)
     urgency: Literal["low", "normal", "high", "critical"] = "normal"
     prepare: str = Field(default="", max_length=2000)
@@ -382,7 +387,7 @@ class ProactiveEngine:
         )
         scheduled = is_owned(event)
         watch = scheduled and event.source == "watch"
-        always = watch and event.kind == "watch.triggered" and event.payload.get("notify") == "always"
+        always = is_watch_trigger(row["event"]) and event.payload.get("notify") == "always"
         reminder = scheduled and event.kind == "routine.reminder"
         # Memory's own questions for the owner are never discarded, but never urgent either.
         internal = event.source == "memory"
@@ -505,11 +510,11 @@ class ProactiveEngine:
             if ctx.routine_event
             else "proactive.recipient.owner"
         )
-        must = (
-            prompt_text("TASK_MUST_NOTIFY", recipient=recipient)
-            if decision.importance == 4
-            else prompt_text("TASK_MAY_SKIP")
-        )
+        if decision.importance == 4:
+            rule = "TASK_WATCH_ALWAYS" if is_watch_trigger(event) else "TASK_MUST_NOTIFY"
+            notification_rule = prompt_text(rule, recipient=recipient)
+        else:
+            notification_rule = prompt_text("TASK_MAY_SKIP")
         if event["source"] == "watch":
             payload = event["payload"]
             description = prompt_text(
@@ -521,7 +526,7 @@ class ProactiveEngine:
             description = describe_event(event, ZoneInfo(self.config.value.proactive.timezone))
         prompt = (
             prompt_text("TASK_INTRO", recipient=recipient, recipient2=recipient)
-            + must
+            + notification_rule
             + prompt_text("TASK_RULES")
             + prompt_text("TASK_EVENT_HEAD")
             + description
@@ -680,29 +685,30 @@ class ProactiveEngine:
 
     async def finish(self, row: dict, text: str, failed: bool = False) -> None:
         decision = Decision.model_validate(row["decision"])
+        event = row["event"]
+        scheduled = is_owned(event)
+        watch = scheduled and event["source"] == "watch"
+        # "always" prioritizes a watch hit without overriding the Agent's final verdict.
+        watch_trigger = is_watch_trigger(event)
+        must_notify = decision.importance == 4 and not watch_trigger
+        explicit_reminder = scheduled and event["kind"] in {"routine.reminder", "watch.failed"}
+        forced = must_notify or explicit_reminder
         try:
             result = parse_loop_result(text)
         except (ValueError, TypeError):
             failed = True
             event_log(row["id"]).warning("proactive.log.noConclusion")
+            suffix = t("proactive.unfinished")
+            summary = decision.message or event["title"]
             result = LoopResult(
-                notify=decision.decision in {"notify", "digest"},
-                message=(decision.message or row["event"]["title"])
-                + t("proactive.unfinished"),
+                notify=not watch_trigger and decision.decision in {"notify", "digest"},
+                message=summary[: MESSAGE_LIMIT - len(suffix)] + suffix,
                 reason=t("proactive.loopFailed"),
             )
-        must_notify = decision.importance == 4
-        explicit_reminder = (
-            row["event"]["source"] == "routine" and row["event"]["kind"] == "routine.reminder"
-        )
-        scheduled = is_owned(row["event"])
-        watch = scheduled and row["event"]["source"] == "watch"
-        explicit_reminder |= watch and row["event"]["kind"] == "watch.failed"
         session, _ = await self.routine_origin(row) if scheduled else ("", "")
         if not session:
-            session = await self.subagent_target(row["event"])
+            session = await self.subagent_target(event)
         if not watch and self.hooks is not None and self.hooks.has("proactive_done"):
-            event = row["event"]
             protected = delegated(event) or scheduled
             outcome = await self.hooks.proactive_done(
                 self.hooks.view(row["id"], event, protected),
@@ -712,7 +718,7 @@ class ProactiveEngine:
                     reason=result.reason,
                     importance=decision.importance,
                     failed=failed,
-                    forced=must_notify or explicit_reminder,
+                    forced=forced,
                 ),
             )
             try:
@@ -721,17 +727,17 @@ class ProactiveEngine:
                 )
             except ValueError:
                 event_log(row["id"]).warning("proactive.log.verdictInvalid")
-        should_notify = (must_notify or explicit_reminder or result.notify) and (
-            not scheduled or bool(session)
-        )
+        should_notify = (forced or result.notify) and (not scheduled or bool(session))
         if must_notify:
             decision = decision.model_copy(update={"decision": "notify", "urgency": decision.urgency if watch else "critical"})
         elif result.notify and decision.decision not in {"notify", "digest"}:
             decision = decision.model_copy(update={"decision": "notify"})
+        message = result.message
         if should_notify:
-            await self.queue(
-                row["id"], row["event"]["source"], decision, result.message, session=session
-            )
+            # Mandatory deliveries still need a body when the Agent submitted a silent report.
+            if not message.strip():
+                message = decision.message.strip() or event["title"]
+            await self.queue(row["id"], event["source"], decision, message, session=session)
         row.update(
             status="processed",
             processed_at=now().isoformat(),
@@ -744,7 +750,7 @@ class ProactiveEngine:
             reason = t("proactive.reason.highest") if must_notify else t("proactive.reason.reminder") if explicit_reminder else ""
             recipient = t("proactive.recipient.session") if session and session != "owner" else t("proactive.recipient.owner")
             event_log(row["id"]).log(
-                Text("proactive.log.willNotify", recipient=recipient, value=Text("common.detail", detail=reason) if reason else "", brief=brief(result.message, 100))
+                Text("proactive.log.willNotify", recipient=recipient, value=Text("common.detail", detail=reason) if reason else "", brief=brief(message, 100))
             )
         else:
             event_log(row["id"]).log(Text("proactive.log.noNotify", brief=brief(result.reason, 120)))

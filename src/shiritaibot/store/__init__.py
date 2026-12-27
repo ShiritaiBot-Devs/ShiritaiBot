@@ -9,6 +9,7 @@ from typing import Any
 
 import aiosqlite
 
+from shiritaibot.api.proactive import PREPARE_SESSION
 from shiritaibot.config import RuntimeLimits
 from shiritaibot.core import Context, EventBus, PublicError, canonical, now, session_dir, uid
 from shiritaibot.core.logs import get_logger
@@ -98,6 +99,14 @@ async def visible_turns(
 
 def owner_memory_scope(profile: str) -> str:
     return "owner" if profile == "default" else f"memory:{profile}"
+
+
+def proactive_trace_step(trace: dict | None, stamp: str, stage: str, detail: str, **fields) -> dict:
+    row = trace or {"created": stamp}
+    row.update(fields, stage=stage, updated=stamp)
+    step = {"at": stamp, "stage": stage, "detail": detail[:1000]}
+    row["steps"] = [*row.get("steps", []), step]
+    return row
 
 
 def web_input_text(payload: dict, *, locale: Locale | None = None) -> str:
@@ -261,6 +270,42 @@ class Store:
                     row["status"] = "interrupted"
                     log.debug(Text("chats.log.interrupted", kind=kind, value=row['id'][:8]))
                     await self.put(kind, row["id"], row, row.get("scope", ""))
+        await self._recover_proactive_events()
+
+    async def _recover_proactive_events(self) -> None:
+        # A turn may have been cancelled on shutdown, interrupted above, or never started.
+        # These events can no longer receive prepared() and must not time out into a notification.
+        for row in await self.with_status("event", ("running", "preparing"), limit=-1):
+            key = row["id"]
+            turns = await self.list("turn", scope=PREPARE_SESSION + key, limit=1)
+            if turns and turns[0].get("status") not in {
+                "cancelled", "interrupted", "preparing", "pruning", "compacting", "wrapping_up",
+            }:
+                continue
+            stamp = now()
+            timestamp = stamp.timestamp()
+            reason = t("proactive.interrupted")
+            # The engine persists a notification before it marks the event processed.
+            queued = await self.get("notification", key) is not None
+            row.update(
+                status="interrupted",
+                processed_at=stamp.isoformat(),
+                reason=reason,
+                loop_failed=True,
+                notification_queued=queued,
+            )
+            trace = proactive_trace_step(
+                await self.get("proactive_trace", key),
+                row["processed_at"], "interrupted", reason, id=key, scope="owner",
+            )
+            # A second restart must not leave the trace running after its event has ended.
+            async with self.transaction() as db:
+                for kind, data in (("event", row), ("proactive_trace", trace)):
+                    await db.execute(
+                        PUT_RECORD,
+                        (kind, key, data.get("scope", ""), canonical(data), timestamp, timestamp),
+                    )
+            log.debug(Text("chats.log.interrupted", kind="event", value=key[:8]))
 
     async def close(self) -> None:
         await self.db.close()

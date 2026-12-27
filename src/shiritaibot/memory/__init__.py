@@ -14,7 +14,7 @@ from shiritaibot.i18n import Text, t
 from shiritaibot.memory.longterm import MemoryManager
 from shiritaibot.memory.recall import MemoryRecall
 from shiritaibot.prompts import prompt as prompt_text
-from shiritaibot.store import MEMORY_PROFILE_FILTER, owner_memory_scope
+from shiritaibot.store import MEMORY_PROFILE_FILTER, owner_memory_scope, proactive_trace_step
 
 __all__ = ["MemoryManager", "MemoryRecall", "ShortTermMemory"]
 log = get_logger("memory.log.source")
@@ -60,10 +60,9 @@ class ShortTermMemory:
         return self._days if self._days is not None else self.limits.short_term_days
 
     async def record(self, key: str, stage: str, detail: str, **fields) -> dict:
-        stamp = now().isoformat()
-        row = await self.store.get("proactive_trace", key) or {"steps": [], "created": stamp}
-        row.update(fields, stage=stage, updated=stamp)
-        row["steps"] = [*row["steps"], {"at": stamp, "stage": stage, "detail": detail[:1000]}]
+        row = proactive_trace_step(
+            await self.store.get("proactive_trace", key), now().isoformat(), stage, detail, **fields
+        )
         return await self.store.put("proactive_trace", key, row, "owner")
 
     async def enqueue(self, ctx: Context, status: str) -> None:
