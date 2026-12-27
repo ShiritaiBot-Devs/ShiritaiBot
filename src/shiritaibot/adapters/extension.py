@@ -90,12 +90,7 @@ def extension_driver(hub: AdapterHub, adapter: Adapter) -> AdapterDriver:
         except Exception as exc:
             get_logger(adapter.name).warning(Text("adapters.log.unconfirmed", reason=describe_error(exc)))
         else:
-            row.update(status="sent", receipt={"message_id": receipt})
-            if row.get("identity_notice"):
-                row["text"] = "[identity]"
-            row.pop("image", None)
-            row.pop("file", None)
-            await hub.store.put("outbox", row["id"], row, row["scope"])
+            await hub.mark_sent(row, {"message_id": receipt})
             await hub.record_sent_group(adapter.name, row, kind, enabled=hub.config.value.group_context.enabled)
         if row.get("heartflow") and hub.heartflow:
             hub.heartflow.settled(row["scope"], row)

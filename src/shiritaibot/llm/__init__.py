@@ -663,7 +663,7 @@ class ProviderManager:
                                     response.status_code,
                                     json=data,
                                     request=response.request,
-                                    extensions={"model_timing": {**timing, "requested_at": requested_at}},
+                                    extensions={"streamed": True, "model_timing": {**timing, "requested_at": requested_at}},
                                 )
                             if stream_protocol == PROTOCOL and response.is_success:
                                 raise ResponseStreamError(None)
@@ -1003,6 +1003,7 @@ class ProviderManager:
                     body.pop("prompt_cache_key")
                     response = await generate(body)
                 reply = parse_reply(protocol, model.model, response.json(), opaque_key=opaque_key)
+                reply.streamed = response.extensions.get("streamed", False)
                 if subscription:
                     self.subscriptions.clear_limit(provider.id, started)
                 await self._record_call(

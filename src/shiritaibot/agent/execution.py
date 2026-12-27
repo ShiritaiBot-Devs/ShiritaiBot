@@ -51,6 +51,7 @@ class TurnExecution:
         self.cfg, self.llm, self.session = cfg, llm, session
         self.context_session = context_session
         self.skill_prompt = ""
+        self.wrap_streamed = False
         self.tool_bundle = ToolBundle([])
         self.state = TurnState.PREPARING
         self.steps = 0
@@ -279,6 +280,7 @@ class TurnExecution:
         if reply.calls or not reply.text.strip():
             raise PublicError("agent.execution.wrapFailed")
         self.state = TurnState.BUDGET_STOPPED
+        self.wrap_streamed = getattr(reply, "streamed", False)
         return reply.text
 
 

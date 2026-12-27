@@ -870,6 +870,11 @@ export interface Settings {
   private_require_keyword: boolean;
   onebot_forward_long_messages: boolean;
   onebot_forward_threshold: number;
+  segmented_replies: boolean;
+  reply_segment_threshold: number;
+  reply_separators: string;
+  reply_delay_mode: "fixed" | "standard_delay";
+  reply_delay_seconds: number;
   help_menu_style: "text" | "light" | "dark";
   help_menu_sections: HelpMenuSectionSetting[];
   context: ContextConfig;

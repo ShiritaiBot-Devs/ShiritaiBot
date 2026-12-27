@@ -1387,6 +1387,11 @@ class Settings(Model):
     private_require_keyword: bool = False
     onebot_forward_long_messages: bool = False
     onebot_forward_threshold: int = Field(default=1000, ge=1)
+    segmented_replies: bool = False
+    reply_segment_threshold: int = Field(default=5, ge=3)
+    reply_separators: str = Field(default=r"，,。.\n", min_length=1)
+    reply_delay_mode: Literal["fixed", "standard_delay"] = "fixed"
+    reply_delay_seconds: float = Field(default=1, ge=0, allow_inf_nan=False)
     help_menu_style: Literal["text", "light", "dark"] = "text"
     help_menu_sections: list[HelpMenuSection] = Field(default_factory=list)
     context: ContextConfig = Field(default_factory=ContextConfig)

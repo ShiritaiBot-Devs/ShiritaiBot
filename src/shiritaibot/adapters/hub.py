@@ -57,6 +57,7 @@ from shiritaibot.core import (
     ReplyAnchor,
     RuntimePort,
     current_reply,
+    current_reply_timing,
     fingerprint,
     handoff_message,
     now,
@@ -75,6 +76,39 @@ if TYPE_CHECKING:
 
 
 from shiritaibot.adapters.voice import VoiceTranscriber, download_qq_audio, onebot_audio
+
+
+def split_reply(text: str, separators: str) -> list[str]:
+    """Keep punctuation with its clause, leaving repeated marks and numeric separators intact."""
+    marks = set(separators.replace(r"\n", "\n"))
+    parts = []
+    start = 0
+    for index, char in enumerate(text):
+        if char not in marks:
+            continue
+        before, after = text[max(0, index - 1):index], text[index + 1:index + 2]
+        if char != "\n" and char in (before, after):
+            continue
+        if char == "." and before.isascii() and before.isalnum() and after.isascii() and after.isalnum():
+            continue
+        if char == "," and before.isdigit() and after.isdigit():
+            continue
+        if part := text[start:index + 1].strip():
+            parts.append(part)
+        start = index + 1
+    if tail := text[start:].strip():
+        parts.append(tail)
+    return parts
+
+
+def reply_delay(cfg, output: str) -> float:
+    timing = current_reply_timing.get()
+    if timing.streaming:
+        return 0
+    if cfg.reply_delay_mode == "fixed":
+        return cfg.reply_delay_seconds
+    reading = timing.input_chars * 0.2 if timing.input_chars >= 10 else 0
+    return reading + len(output) * 0.3
 
 
 class AdapterHub:
@@ -1008,6 +1042,7 @@ class AdapterHub:
                 observation.rows.add(key)
             try:
                 await self.store.put("outbox", key, {**piece, **delivery}, session)
+                return key
             except Exception:
                 if observation:
                     observation.rows.discard(key)
@@ -1045,8 +1080,21 @@ class AdapterHub:
             and sum(len(piece) for piece in pieces if isinstance(piece, str))
             > cfg.onebot_forward_threshold
         )
-        rows = []
         chunk = driver.text_limit
+        if cfg.segmented_replies and not (fold or approval_batch or qq_id_reply) and decorate_origin:
+            segments: list[str | dict] = []
+            for piece in pieces:
+                if isinstance(piece, str):
+                    segments.extend(split_reply(piece, cfg.reply_separators))
+                else:
+                    segments.append(piece)
+            count = sum(
+                (len(part) + chunk - 1) // chunk if isinstance(part, str) else 1 for part in segments
+            )
+            if len(pieces) < len(segments) and count < cfg.reply_segment_threshold:
+                pieces = segments
+                delivery["segmented"] = True
+        rows: list[dict] = []
         for piece in pieces:
             if not isinstance(piece, str):
                 rows.append({"text": MemeInjector.label(piece), "meme": piece["id"]})
@@ -1057,8 +1105,12 @@ class AdapterHub:
         if fold:
             await put({"text": "".join(row["text"] for row in rows), "forward": rows})
         else:
+            previous = None
             for row in rows:
-                await put(row)
+                if previous and delivery.get("segmented"):
+                    row["previous_segment"] = previous
+                    row["segment_delay"] = reply_delay(cfg, row["text"])
+                previous = await put(row)
 
     async def outgoing(self, row: dict) -> list[dict] | None:
         """OneBot message segments for an outbox row; None when its sticker is gone."""
@@ -1130,12 +1182,28 @@ class AdapterHub:
                 row["scope"],
             )
 
+    async def mark_sent(self, row: dict, receipt: dict) -> None:
+        row.update(status="sent", receipt=receipt)
+        if row.get("segmented"):
+            row["segment_sent_at"] = now().timestamp()
+        if row.get("identity_notice"):
+            row["text"] = "[identity]"
+        row.pop("image", None)
+        row.pop("file", None)
+        await self.store.put("outbox", row["id"], row, row["scope"])
+
     async def flush(self) -> None:
         while True:
-            for row in await self.store.with_status("outbox", ("pending",)):
+            sleep_for = 1.0
+            waiting_channels = set()
+            pending = await self.store.with_status("outbox", ("pending",))
+            segments = {row["id"]: row for row in pending if row.get("segmented")}
+            for row in pending:
                 if row["status"] != "pending":
                     continue
                 channel = row.get("channel_ref") or row["scope"]
+                if channel in waiting_channels and row.get("segmented"):
+                    continue
                 kind, adapter_id, target = channel.split(":", 2)
                 identity = await self.store.dm.for_channel(channel) if self.dm is not None and kind == "private" else {}
                 user_id = row.get("user_id")
@@ -1174,12 +1242,27 @@ class AdapterHub:
                 elif row.get("retry_at", 0) > now().timestamp():
                     continue
                 else:
-                    await driver.deliver(bot, row, kind, target)
-                    continue
+                    # Base each interval on the actual receipt, including after reconnects.
+                    # Other conversations can keep sending while this segment waits.
+                    if previous := row.get("previous_segment"):
+                        prior = segments.get(previous) or await self.store.get("outbox", previous)
+                        if prior and prior["status"] == "pending":
+                            continue
+                        if prior and prior["status"] == "sent":
+                            remaining = prior["segment_sent_at"] + row["segment_delay"] - now().timestamp()
+                            if remaining > 0:
+                                waiting_channels.add(channel)
+                                sleep_for = min(sleep_for, remaining)
+                                continue
+                        else:
+                            row["status"] = "failed"
+                    if row["status"] == "pending":
+                        await driver.deliver(bot, row, kind, target)
+                        continue
                 await self.store.put("outbox", row["id"], row, row["scope"])
                 if row.get("heartflow") and self.heartflow:
                     self.heartflow.settled(row["scope"], row)
-            await asyncio.sleep(1)
+            await asyncio.sleep(sleep_for)
 
     async def deliver_onebot(self, bot: OneBot, row: dict, kind: str, target: str) -> None:
         if row.get("file"):
@@ -1252,12 +1335,7 @@ class AdapterHub:
             reason = describe_error(exc)
             bot.log.warning(Text("adapters.log.unconfirmed", reason=reason), where)
         else:
-            row.update(status="sent", receipt=receipt)
-            if row.get("identity_notice"):
-                row["text"] = "[identity]"
-            row.pop("image", None)
-            row.pop("file", None)
-            await self.store.put("outbox", row["id"], row, row["scope"])
+            await self.mark_sent(row, receipt)
             await self.record_heartflow_delivery(bot, row, where)
             bot.log.debug(Text("adapters.log.sent", brief=brief(row['text'], 80)), where)
             await self.record_sent_group(
@@ -1265,7 +1343,8 @@ class AdapterHub:
             )
         if row.get("heartflow") and self.heartflow and row["status"] != "pending":
             self.heartflow.settled(row["scope"], row)
-        await asyncio.sleep(0.7)
+        if not row.get("segmented"):
+            await asyncio.sleep(0.7)
 
     async def record_heartflow_delivery(self, bot: OneBot | QQOfficial, row: dict, where: str) -> None:
         if row.get("group_wake") and self.heartflow:
@@ -1414,12 +1493,7 @@ class AdapterHub:
         except Exception as exc:
             bot.log.warning(Text("adapters.log.officialUnconfirmed", name=describe_error(exc)), row["scope"])
         else:
-            row.update(status="sent", receipt=receipt)
-            if row.get("identity_notice"):
-                row["text"] = "[identity]"
-            row.pop("image", None)
-            row.pop("file", None)
-            await self.store.put("outbox", row["id"], row, row["scope"])
+            await self.mark_sent(row, receipt)
             if not row.get("qq_id_reply"):
                 await self.record_qq_receipt(row["scope"], receipt)
                 await self.record_heartflow_delivery(bot, row, row["scope"])
@@ -1428,7 +1502,8 @@ class AdapterHub:
                 )
         if row.get("heartflow") and self.heartflow and row["status"] != "pending":
             self.heartflow.settled(row["scope"], row)
-        await asyncio.sleep(0.7)
+        if not row.get("segmented"):
+            await asyncio.sleep(0.7)
 
     async def record_sent_group(self, sender: str, row: dict, kind: str, *, enabled: bool) -> None:
         if kind != "group" or not enabled:
@@ -1491,13 +1566,9 @@ class AdapterHub:
         except Exception as exc:
             bot.log.warning(Text("adapters.log.feishuUnconfirmed", name=describe_error(exc)))
         else:
-            row.update(status="sent", receipt=receipt)
-            if row.get("identity_notice"):
-                row["text"] = "[identity]"
-            row.pop("image", None)
-            row.pop("file", None)
-            await self.store.put("outbox", row["id"], row, row["scope"])
+            await self.mark_sent(row, receipt)
             await self.record_sent_group(
                 bot.self_id, row, kind, enabled=bot.config.feishu_group_context
             )
-        await asyncio.sleep(0.7)
+        if not row.get("segmented"):
+            await asyncio.sleep(0.7)
