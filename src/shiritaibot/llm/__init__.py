@@ -596,6 +596,7 @@ class ProviderManager:
         self.client = httpx.AsyncClient(follow_redirects=False, timeout=120)
         self.image_prefetches: dict[str, asyncio.Task] = {}
         self._image_slots = asyncio.Semaphore(3)
+        self._closing = False
         self.slots = RequestSlots(config)
         self.subscriptions = SubscriptionAccounts(vault, store)
         self.calibrator = TokenCalibrator()
@@ -633,22 +634,40 @@ class ProviderManager:
                 result[provider_id] = len(stamps)
         return result
 
-    def prefetch_image(self, scope: str, ref: str) -> None:
+    def prefetch_image(self, scope: str, ref: str, mode: str = "chat") -> None:
         """Warm passive group images without blocking the OneBot event consumer."""
-        if ref in self.image_prefetches or len(self.image_prefetches) >= 16:
+        if self._closing or ref in self.image_prefetches or len(self.image_prefetches) >= 16:
             return  # A burst can still use the normal on-demand path.
-        cfg = self.config.value.with_session_routes(scope)
+        settings = self.config.value
+        cfg = settings.with_session_routes(scope)
         enabled = set(cfg.text_generation_models())
         image_models = {m.id for m in cfg.models if m.id in enabled and "image" in m.modalities}
-        native = cfg.vision.max_images and any(
-            image_models.intersection(cfg.routes[route]) for route in ("chat", "agent", "agent_chat")
-        )
-        if not (native or (cfg.vision.caption and image_models.intersection(cfg.routes["vision"]))):
+        caption = cfg.vision.caption and not image_models.isdisjoint(cfg.routes.get("vision", ()))
+        if not image_models or not (cfg.vision.max_images or caption):
             return
 
         async def fetch():
             try:
+                # AgentRuntime.route can split Agent turns. Interjections always use Chat.
+                routes = {"agent"} if mode == "agent" else {"chat"}
+                if mode == "agent" and cfg.agent_split and cfg.routes.get("router"):
+                    routes.add("agent_chat")
+                group = cfg.group_context
+                if group.interject_mode == "heartflow" or (
+                    group.interject_mode == "simple" and group.interject_probability > 0
+                ):
+                    routes.add("chat")
+                candidates = {m for route in routes for m in cfg.routes.get(route, ())}
+                # /model only applies to eligible speakers. A later turn may use either.
+                usable = enabled if caption else image_models
+                if candidates.isdisjoint(usable):
+                    selected = await self.store.get("session_model", scope)
+                    if not selected or selected.get("model") not in usable:
+                        return
                 async with asyncio.timeout(30), self._image_slots:
+                    # Reloads can revoke group access while a download is still queued.
+                    if self.config.value is not settings:
+                        return
                     await ImageResolver(self, scope, cfg).load_bytes(ref, prefetch=True)
             except Exception as exc:
                 log.debug("llm.media.log.cacheFailed", exc=exc)
@@ -658,6 +677,7 @@ class ProviderManager:
         task.add_done_callback(lambda _: self.image_prefetches.pop(ref, None))
 
     async def close(self) -> None:
+        self._closing = True
         for task in self.image_prefetches.values():
             task.cancel()
         await asyncio.gather(*self.image_prefetches.values(), return_exceptions=True)

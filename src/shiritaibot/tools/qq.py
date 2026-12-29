@@ -9,6 +9,7 @@ import re
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import TypeGuard
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -28,10 +29,11 @@ from shiritaibot.auth.guards import SENSITIVE_DIRS as SENSITIVE_DIRS
 from shiritaibot.auth.guards import is_sensitive as is_sensitive
 from shiritaibot.auth.qq import QQSession
 from shiritaibot.config import is_qq_official_session
-from shiritaibot.core import ActionAssessment, Context, PublicError, Tool, now
+from shiritaibot.core import ActionAssessment, Context, PublicError, Tool, fingerprint, now
 from shiritaibot.core import session_dir as session_dir
 from shiritaibot.core.logs import brief
 from shiritaibot.i18n import t
+from shiritaibot.llm.media import locked_qq_file, read_qq_original, record_qq_expiry
 from shiritaibot.tools import TEXT, schema
 
 ADAPTER = {
@@ -84,18 +86,25 @@ def _decode_file(encoded: str, limit: int | None = None) -> bytes:
 
 
 async def qq_file_source(
-    bot: OneBot, group_id: str, data: dict, limit: int | None = None
+    bot: OneBot, group_id: str, data: dict, limit: int | None = None, *, expired_url_hash: str = ""
 ) -> str | bytes:
     """Resolve an allowlisted CDN link or fetch bytes from the configured OneBot.
 
     ``limit`` (default 50 MiB) caps what ``get_file`` may return; callers still cap a
     CDN download."""
     limit = MAX_DOWNLOAD if limit is None else limit
-    if qq_download_url(str(data.get("url") or "")):
+
+    def usable(url: object) -> TypeGuard[str]:
+        return (
+            isinstance(url, str) and qq_download_url(url)
+            and (not expired_url_hash or fingerprint(url) != expired_url_hash)
+        )
+
+    if usable(data.get("url")):
         return data["url"]
     file_id = data.get("file_id") or data.get("id")
     if not file_id:
-        raise PublicError("tools.qq.fileNoSource")
+        raise PublicError("tools.qq.fileExpired" if expired_url_hash else "tools.qq.fileNoSource")
     try:
         declared_size = int(data.get("file_size") or 0)
     except (ValueError, TypeError):
@@ -110,14 +119,14 @@ async def qq_file_source(
     try:
         result = await bot.call(action, params)
         url = result.get("url") if isinstance(result, dict) else None
-        if isinstance(url, str) and qq_download_url(url):
+        if usable(url):
             return url
     except (PublicError, TimeoutError):
         pass
 
     result = await bot.get_file(str(file_id), limit)
     url = result.get("url")
-    if isinstance(url, str) and qq_download_url(url):
+    if usable(url):
         return url
     # NapCat can return the bytes even when its URL is empty and "file" is a local path.
     encoded = result.get("base64")
@@ -150,12 +159,16 @@ async def download_qq_file(app, session: str, ref: str, *, friend: bool = False,
         friend = source_ctx.dm_friend
     thread = await app.store.dm.session(session) if session.startswith("sess:") else {}
     channel = thread.get("channel_ref", session)
-    bot = app.adapters.instances.get(row["adapter"])
-    data = row["data"]
     cached = app.home / "media" / ref
-    source = None
-    if await asyncio.to_thread(cached.is_file):
-        source = await asyncio.to_thread(cached.read_bytes)
+    async with locked_qq_file(app.store, cached, row) as current:
+        if not current:
+            raise PublicError("tools.qq.fileRefOtherSession")
+        row = current
+        source = await asyncio.to_thread(read_qq_original, cached, row)
+    # Feishu also stores local image refs as qq_file, without a OneBot adapter.
+    bot = app.adapters.instances.get(row.get("adapter", "")) if source is None else None
+    data = row["data"]
+    expired = row.get("expired_image_url_hash", "")
     if source is not None:
         if len(source) > MAX_DOWNLOAD:
             raise PublicError("tools.qq.fileTooLarge50")
@@ -165,8 +178,10 @@ async def download_qq_file(app, session: str, ref: str, *, friend: bool = False,
         source = cdn_url(data.get("url"))
         if not source:
             raise PublicError("tools.qq.fileNoSource")
+        if expired and fingerprint(source) == expired:
+            raise PublicError("tools.qq.fileExpired")
     elif isinstance(bot, OneBot) and not is_qq_official_session(channel):
-        source = await qq_file_source(bot, row["group_id"], data)
+        source = await qq_file_source(bot, row["group_id"], data, expired_url_hash=expired)
     else:
         raise PublicError("tools.qq.adapterUnavailable")
     # Land downloads inside the session workspace so sandboxed main-loop
@@ -181,22 +196,34 @@ async def download_qq_file(app, session: str, ref: str, *, friend: bool = False,
     )
     temp = Path(stream.name)
     digest, size = hashlib.sha256(), 0
+
+    async def download(url: str) -> bool:
+        nonlocal size
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False) as client:
+            async with client.stream("GET", url) as response:
+                if await record_qq_expiry(response, app.store, ref, session, url):
+                    return False  # No bytes written, safe to try a fresh source once.
+                response.raise_for_status()
+                async for chunk in response.aiter_bytes(65536):
+                    size += len(chunk)
+                    if size > MAX_DOWNLOAD:
+                        raise PublicError("tools.qq.fileTooLarge50")
+                    digest.update(chunk)
+                    await asyncio.to_thread(stream.write, chunk)
+        return True
+
     try:
         try:
+            if isinstance(source, str) and not await download(source):
+                if not isinstance(bot, OneBot) or source != data.get("url"):
+                    raise PublicError("tools.qq.fileExpired")
+                source = await qq_file_source(bot, row["group_id"], data, expired_url_hash=fingerprint(source))
+                if isinstance(source, str) and not await download(source):
+                    raise PublicError("tools.qq.fileExpired")
             if isinstance(source, bytes):
                 size = len(source)
                 digest.update(source)
                 await asyncio.to_thread(stream.write, source)
-            else:
-                async with httpx.AsyncClient(timeout=60, follow_redirects=False) as client:
-                    async with client.stream("GET", source) as response:
-                        response.raise_for_status()
-                        async for chunk in response.aiter_bytes(65536):
-                            size += len(chunk)
-                            if size > MAX_DOWNLOAD:
-                                raise PublicError("tools.qq.fileTooLarge50")
-                            digest.update(chunk)
-                            await asyncio.to_thread(stream.write, chunk)
         finally:
             await asyncio.to_thread(stream.close)
         name = str(data.get("name") or data.get("file") or "file")

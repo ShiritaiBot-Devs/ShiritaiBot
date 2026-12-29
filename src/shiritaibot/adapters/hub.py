@@ -116,7 +116,7 @@ class AdapterHub:
         self.config, self.vault, self.store = config, vault, store
         self.dm = getattr(store, "dm", None)
         self.voice: VoiceTranscriber | None = None
-        self.prefetch_image: Callable[[str, str], None] | None = None
+        self.prefetch_image: Callable[[str, str, str], None] | None = None
         self.team: Any = None
         self.instances: dict[str, Any] = {}
         self.drivers: dict[str, AdapterDriver] = {}
@@ -626,6 +626,11 @@ class AdapterHub:
         if group and self.memes is not None:
             self.memes.hooker.observe(session, parts)
         references: dict[int, str] = {}
+        passive_group = group and not (mentioned or keyword)
+        direct_command = (
+            passive_group and not settings.group_command_require_wake and text.startswith("/")
+        )
+        images: dict[int, str] = {}
 
         async def image_reference(index: int, data: dict) -> str:
             if index not in references:
@@ -636,12 +641,7 @@ class AdapterHub:
                     team=bool(self.permissions and self.permissions.context(resolved).collaborative),
                 )
                 references[index] = t("markers.imageRef", ref=ref)
-                if (
-                    group and settings.group_context.enabled and not (mentioned or keyword)
-                    and (settings.group_context.inject_messages or settings.group_context.query_tool)
-                    and self.prefetch_image
-                ):
-                    self.prefetch_image(session, ref)
+                images[index] = ref
             return references[index]
 
         group_seq = 0
@@ -650,15 +650,28 @@ class AdapterHub:
             for index, part in enumerate(parts):
                 if part.get("type") == "image":
                     await image_reference(index, part.get("data", {}))
+            summary = describe(parts, references)
             group_seq = await self.store.record_group(
                 session,
                 message_id,
                 user,
                 str(sender.get("card") or sender.get("nickname") or user),
-                describe(parts, references),
+                summary,
                 mentioned or keyword,
                 memory_profile=settings.context_memory(resolved),
+                new_only=passive_group,
             )
+            if (
+                group_seq and images and passive_group and not direct_command
+                and settings is self.config.value
+                and (settings.group_context.inject_messages or settings.group_context.query_tool)
+                and self.prefetch_image
+            ):
+                mode = self.permissions.context(resolved).mode
+                # Only warm real image segments retained in the stored, possibly clipped text.
+                for index, ref in images.items():
+                    if references[index] in summary:
+                        self.prefetch_image(session, ref, mode)
 
         def message(wake: bool) -> MessageEvent:
             return MessageEvent(
@@ -690,10 +703,6 @@ class AdapterHub:
             if not (text.startswith("/") or text.lower() in STOP_WORDS or owner_reply):
                 bot.log.debug("adapters.log.noWakeWord", speaker)
                 return
-        passive_group = group and not (mentioned or keyword)
-        direct_command = (
-            passive_group and not settings.group_command_require_wake and text.startswith("/")
-        )
         if not seen and (not passive_group or direct_command) and not await self.store.execute(
             "INSERT OR IGNORE INTO seen_messages VALUES(?,?)", (message_id, now().timestamp())
         ):

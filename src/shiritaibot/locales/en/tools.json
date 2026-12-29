@@ -133,6 +133,7 @@
     "friendDelete": "Remove a friend from the bot QQ account",
     "essenceSet": "Set a group message as essence (needs admin rights)",
     "fileNoSource": "The file has no platform ID or usable download URL",
+    "fileExpired": "The download link expired. Please resend the original file.",
     "noticeSend": "Post a group announcement (needs admin rights), optionally with one image",
     "noAdapter": "No compatible QQ instance is connected",
     "requestHandled": "The request was already handled ({status})",
