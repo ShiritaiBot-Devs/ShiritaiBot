@@ -914,7 +914,9 @@ class Store:
         triggered: bool,
         *,
         memory_profile: str = "default",
+        new_only: bool = False,
     ) -> int:
+        """Return the group sequence, or zero for a replay when only new rows matter."""
         session = memory_context_key(session, memory_profile)
         async with self.lock:
             try:
@@ -923,7 +925,9 @@ class Store:
                     "(session,message_id,sender,name,text,triggered,created) VALUES(?,?,?,?,?,?,?)",
                     (session, message_id, sender, name, text, int(triggered), now().timestamp()),
                 )
-                if not cur.rowcount:
+                if not cur.rowcount and new_only:
+                    seq = 0
+                elif not cur.rowcount:
                     async with self.db.execute(
                         "SELECT seq FROM group_messages WHERE session=? AND message_id=?",
                         (session, message_id),

@@ -12,6 +12,7 @@ import hashlib
 import json
 import random
 import re
+from collections.abc import Awaitable, Callable
 
 import httpx
 
@@ -44,13 +45,18 @@ def meme_id(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:16]
 
 
-async def download(client: httpx.AsyncClient, url: str) -> bytes | None:
+async def download(
+    client: httpx.AsyncClient, url: str, *,
+    on_error: Callable[[httpx.Response], Awaitable[bool]] | None = None,
+) -> bytes | None:
     """Sticker bytes from QQ's own CDN, or None when foreign, too large or not an image."""
     if not qq_download_url(url):
         return None
     chunks, size = [], 0
     try:
         async with client.stream("GET", url, timeout=30) as response:
+            if on_error and response.is_error and await on_error(response):
+                return None
             response.raise_for_status()
             async for chunk in response.aiter_bytes(65536):
                 size += len(chunk)

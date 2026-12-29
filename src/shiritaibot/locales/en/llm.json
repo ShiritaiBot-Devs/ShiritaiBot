@@ -51,6 +51,7 @@
     "noImage": "No image attached",
     "log": {
       "cacheFailed": "Couldn't write the QQ image cache",
+      "expired": "QQ image URL expired (-5503007). Further requests to this URL will be skipped.",
       "tooLarge": "The QQ image exceeds the download limit",
       "captionFailed": "Image description failed: {exc}",
       "unsupported": "The QQ image couldn't be converted to a supported format",
