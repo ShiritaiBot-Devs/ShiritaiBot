@@ -594,6 +594,8 @@ class ProviderManager:
     def __init__(self, config, vault, store):
         self.config, self.vault, self.store = config, vault, store
         self.client = httpx.AsyncClient(follow_redirects=False, timeout=120)
+        self.image_prefetches: dict[str, asyncio.Task] = {}
+        self._image_slots = asyncio.Semaphore(3)
         self.slots = RequestSlots(config)
         self.subscriptions = SubscriptionAccounts(vault, store)
         self.calibrator = TokenCalibrator()
@@ -631,7 +633,34 @@ class ProviderManager:
                 result[provider_id] = len(stamps)
         return result
 
+    def prefetch_image(self, scope: str, ref: str) -> None:
+        """Warm passive group images without blocking the OneBot event consumer."""
+        if ref in self.image_prefetches or len(self.image_prefetches) >= 16:
+            return  # A burst can still use the normal on-demand path.
+        cfg = self.config.value.with_session_routes(scope)
+        enabled = set(cfg.text_generation_models())
+        image_models = {m.id for m in cfg.models if m.id in enabled and "image" in m.modalities}
+        native = cfg.vision.max_images and any(
+            image_models.intersection(cfg.routes[route]) for route in ("chat", "agent", "agent_chat")
+        )
+        if not (native or (cfg.vision.caption and image_models.intersection(cfg.routes["vision"]))):
+            return
+
+        async def fetch():
+            try:
+                async with asyncio.timeout(30), self._image_slots:
+                    await ImageResolver(self, scope, cfg).load_bytes(ref, prefetch=True)
+            except Exception as exc:
+                log.debug("llm.media.log.cacheFailed", exc=exc)
+
+        task = asyncio.create_task(fetch())
+        self.image_prefetches[ref] = task
+        task.add_done_callback(lambda _: self.image_prefetches.pop(ref, None))
+
     async def close(self) -> None:
+        for task in self.image_prefetches.values():
+            task.cancel()
+        await asyncio.gather(*self.image_prefetches.values(), return_exceptions=True)
         await self.client.aclose()
 
     async def _request(

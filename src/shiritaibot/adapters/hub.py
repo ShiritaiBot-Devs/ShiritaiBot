@@ -116,6 +116,7 @@ class AdapterHub:
         self.config, self.vault, self.store = config, vault, store
         self.dm = getattr(store, "dm", None)
         self.voice: VoiceTranscriber | None = None
+        self.prefetch_image: Callable[[str, str], None] | None = None
         self.team: Any = None
         self.instances: dict[str, Any] = {}
         self.drivers: dict[str, AdapterDriver] = {}
@@ -635,6 +636,12 @@ class AdapterHub:
                     team=bool(self.permissions and self.permissions.context(resolved).collaborative),
                 )
                 references[index] = t("markers.imageRef", ref=ref)
+                if (
+                    group and settings.group_context.enabled and not (mentioned or keyword)
+                    and (settings.group_context.inject_messages or settings.group_context.query_tool)
+                    and self.prefetch_image
+                ):
+                    self.prefetch_image(session, ref)
             return references[index]
 
         group_seq = 0

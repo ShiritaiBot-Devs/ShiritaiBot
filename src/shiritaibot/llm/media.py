@@ -12,6 +12,7 @@ import io
 import json
 import re
 from collections import OrderedDict
+from contextlib import suppress
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import monotonic
@@ -19,7 +20,7 @@ from time import monotonic
 import httpx
 
 from shiritaibot.adapters.onebot11 import qq_download_url
-from shiritaibot.core import PublicError, canonical
+from shiritaibot.core import PublicError, canonical, fingerprint
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
 from shiritaibot.core.text import IMAGE_REF
@@ -36,7 +37,23 @@ MAX_IMAGE_BYTES = 3_750_000
 MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024
 DOWNLOAD_FAILURE_TTL = 15 * 60
 MAX_DOWNLOAD_FAILURES = 1024
-_failed_downloads: OrderedDict[str, float] = OrderedDict()
+MAX_PREFETCHED_IMAGES = 64
+_failed_downloads: OrderedDict[tuple[str, str], float] = OrderedDict()
+
+
+async def _expired_qq_url(response: httpx.Response) -> bool:
+    """QQ also returns ordinary, retryable 400s. Only trust its explicit expiry code."""
+    if response.status_code != 400:
+        return False
+    if code := response.headers.get("X-Errno"):
+        return code == "-5503007"
+    # Some CDN responses only carry the code in a small JSON body.
+    body = await anext(response.aiter_bytes(4096), b"")
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return False
+    return isinstance(payload, dict) and payload.get("retcode") == -5503007
 
 
 def sniff(data: bytes) -> str | None:
@@ -113,6 +130,26 @@ def cache_image(path: Path, data: bytes) -> None:
         temp.unlink(missing_ok=True)
 
 
+def _stage_image(path: Path, data: bytes) -> None:
+    """Bound disk use for passive chatter separately from images used in a conversation."""
+    staged = path.parent / "prefetch"
+    cache_image(staged / path.name, data)
+    files = []
+    for item in staged.glob("[0-9a-f]" * 32):
+        with suppress(FileNotFoundError):  # Another reader may have promoted the file.
+            files.append((item.stat().st_mtime_ns, item))
+    for _, item in sorted(files)[:-MAX_PREFETCHED_IMAGES]:
+        item.unlink(missing_ok=True)
+
+
+def _read_image(path: Path, *, promote: bool) -> bytes:
+    if promote and not path.exists():
+        # Concurrent readers may race to promote the same file. All read the final path.
+        with suppress(FileNotFoundError):
+            (path.parent / "prefetch" / path.name).replace(path)
+    return path.read_bytes()
+
+
 def retained(refs: list[str], limit: int) -> set[str]:
     """The images sent as pixels: the newest `limit`, evicted in batches.
 
@@ -169,45 +206,63 @@ class ImageResolver:
     async def image(self, ref: str) -> str | None:
         """A data URL, or None when the ref is foreign, expired or not an image."""
         if ref not in self.images:
-            self.images[ref] = await self._load(ref)
+            data = await self.load_bytes(ref)
+            self.images[ref] = await asyncio.to_thread(model_image, data) if data else None
         return self.images[ref]
 
-    async def _load(self, ref: str) -> str | None:
+    async def load_bytes(self, ref: str, *, prefetch: bool = False) -> bytes | None:
         # Refs stay bound to their session even after the bytes are cached.
         local = ref.startswith("file:")
         key = ref.removeprefix("file:")
         row = await self.llm.store.get("file_image" if local else "qq_file", key)
         if not row or row["scope"] != self.scope:
             return None
+        if not prefetch and (task := getattr(self.llm, "image_prefetches", {}).get(ref)):
+            await asyncio.shield(task)
         path = self.llm.store.home / "media" / key
         try:
-            data = await asyncio.to_thread(path.read_bytes)
+            return await asyncio.to_thread(_read_image, path, promote=not (local or prefetch))
         except OSError:
-            data = None
+            pass
+        if local or not (url := row["data"].get("url")):
+            return None
+        url_hash = fingerprint(url)
+        failure_key = (ref, url_hash)
+        if (
+            row.get("expired_image_url_hash") == url_hash
+            or _failed_downloads.get(failure_key, 0) > monotonic()
+        ):
+            return None
+        _failed_downloads.pop(failure_key, None)
+        data = await self._download(ref, url)
         if data is None:
-            if local or _failed_downloads.get(ref, 0) > monotonic():
-                return None
-            _failed_downloads.pop(ref, None)
-            data = await self._download(row["data"].get("url", ""))
-            if data is None:
-                _failed_downloads[ref] = monotonic() + DOWNLOAD_FAILURE_TTL
-                if len(_failed_downloads) > MAX_DOWNLOAD_FAILURES:
-                    _failed_downloads.popitem(last=False)
-                return None
+            _failed_downloads[failure_key] = monotonic() + DOWNLOAD_FAILURE_TTL
+            if len(_failed_downloads) > MAX_DOWNLOAD_FAILURES:
+                _failed_downloads.popitem(last=False)
+            return None
 
-            # QQ CDN links expire, so later turns read the local copy.
-            try:
-                await asyncio.to_thread(cache_image, path, data)
-            except OSError:
-                log.warning("llm.media.log.cacheFailed")
-        return await asyncio.to_thread(model_image, data)
+        # QQ CDN links expire, so later turns read the local copy.
+        try:
+            await asyncio.to_thread(_stage_image if prefetch else cache_image, path, data)
+        except OSError:
+            log.warning("llm.media.log.cacheFailed")
+        return data
 
-    async def _download(self, url: str) -> bytes | None:
+    async def _download(self, ref: str, url: str) -> bytes | None:
         if not qq_download_url(url):
             return None
         chunks, size = [], 0
         try:
             async with self.llm.client.stream("GET", url, timeout=30) as response:
+                if await _expired_qq_url(response):
+                    # Keep the original metadata for file tools. Never overwrite a refreshed URL.
+                    await self.llm.store.execute(
+                        "UPDATE records SET data=json_set(data, '$.expired_image_url_hash', ?) "
+                        "WHERE kind='qq_file' AND id=? AND scope=? AND json_extract(data, '$.data.url')=?",
+                        (fingerprint(url), ref, self.scope, url),
+                    )
+                    log.debug("llm.media.log.expired")
+                    return None
                 response.raise_for_status()
                 async for chunk in response.aiter_bytes(65536):
                     size += len(chunk)
@@ -222,7 +277,7 @@ class ImageResolver:
                     "llm.media.log.downloadFailed",
                     name=describe_error(exc),
                     status=f" HTTP {status}" if status else "",
-                    url=url[:200],
+                    url=url.partition("?")[0][:200],
                 )
             )
             return None

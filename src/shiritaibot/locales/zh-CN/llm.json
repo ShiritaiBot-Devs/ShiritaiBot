@@ -50,6 +50,7 @@
     "noImage": "未附带图片",
     "log": {
       "cacheFailed": "QQ 图片缓存写入失败",
+      "expired": "QQ 图片链接已过期（-5503007），后续将跳过该地址。",
       "tooLarge": "QQ 图片超过下载上限",
       "captionFailed": "图像转述失败：{exc}",
       "unsupported": "QQ 图片无法转换成受支持的图像",
