@@ -173,6 +173,11 @@ For native and manual Git installs, go to **Settings → System → Check for up
 
 Both methods rebuild the WebUI, sync Python dependencies, and check your current configuration against the new code before restarting. If the configuration isn't compatible, the restart is cancelled and ShiritaiBot tries to roll back to the previous version. The update log explains why.
 
+### Do Not Disturb and group chats
+
+Under **Settings → Persona and interaction → Initiative**, enable **Do Not Disturb** to delay non-urgent proactive notifications during quiet hours. New installations start with it off and the times set to 23:30–08:00. When loading or importing older settings without `quiet_enabled`, ShiritaiBot fills in missing times from that window. Different start and end times enable Do Not Disturb. Matching times disable it.
+
+**Upgrading?** Do Not Disturb doesn't affect Heartflow or Simple mode. The bot may still speak up in group chats at night even if Do Not Disturb was enabled in your old settings. To stop unprompted group replies, go to **Settings → Persona and interaction → Groups** and set **Joining group conversations** to **Off**.
 
 ## Message delivery and the `/help` menu
 

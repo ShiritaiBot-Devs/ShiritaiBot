@@ -9,7 +9,7 @@ import tomli_w
 from cryptography.fernet import InvalidToken
 from pydantic import ValidationError
 
-from shiritaibot.config import Settings, settings_toml_data
+from shiritaibot.config import Settings, settings_from_toml, settings_toml_data
 from shiritaibot.core import PublicError, uid
 from shiritaibot.i18n import join_list
 
@@ -77,7 +77,7 @@ def parse_settings(content: bytes) -> tuple[Settings, dict[str, str]]:
     if not Settings.model_fields.keys() & data.keys():
         raise PublicError("config.transferInvalid")
     try:
-        settings = Settings.model_validate(data)
+        settings = settings_from_toml(data)
         settings.upgrade_legacy_permissions()
         return settings, secrets
     except ValidationError as error:

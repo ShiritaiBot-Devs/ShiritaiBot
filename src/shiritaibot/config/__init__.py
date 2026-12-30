@@ -2080,6 +2080,16 @@ def _toml_safe(value: Any) -> Any:
     return value
 
 
+def settings_from_toml(data: dict) -> Settings:
+    # Before the toggle, even an omitted [proactive] used these hours. Pass the
+    # historical defaults to ProactiveConfig's migration only for existing files.
+    proactive = data.get("proactive", {})
+    if isinstance(proactive, dict) and "quiet_enabled" not in proactive:
+        proactive = {"quiet_start": "23:30", "quiet_end": "08:00", **proactive}
+        data = {**data, "proactive": proactive}
+    return Settings.model_validate(data)
+
+
 def settings_toml_data(value: Settings) -> dict:
     data = value.model_dump()
     for model in data["models"]:
@@ -2134,7 +2144,7 @@ class ConfigService:
                     for adapter in adapters:
                         if isinstance(adapter, dict) and adapter.get("type") == "qq_official":
                             adapter.setdefault("qq_transport", "webhook")
-                self.value = Settings.model_validate(data)
+                self.value = settings_from_toml(data)
                 self.apply_prices()
                 self.upgraded_access = any(
                     AccessRules.model_fields.keys() & adapter.keys() for adapter in data.get("adapters", [])

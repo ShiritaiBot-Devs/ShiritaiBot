@@ -549,7 +549,8 @@
     },
     "quiet_enabled": {
       "label": "Enable Do Not Disturb",
-      "help": "Delay non-urgent proactive notifications during this window. Group replies are not affected. The schedule can span midnight."
+      "description": "Only delays non-urgent proactive notifications. The bot can still speak up in group chats on its own.",
+      "help": "Quiet hours can span midnight. Do Not Disturb doesn't affect Heartflow or Simple mode. After upgrading, the bot may still chime in on group conversations at night even if Do Not Disturb was on in your old settings. To stop unprompted replies, go to Groups and set Joining group conversations to Off."
     },
     "quiet_start": {
       "label": "Do Not Disturb starts"
@@ -736,7 +737,7 @@
         "simple": "Simple",
         "heartflow": "Heartflow"
       },
-      "help": "Works when group chat awareness is on. Simple mode samples group messages at random; Heartflow mode lets a light model decide when to join in. For OneBot 11 group chats."
+      "help": "Works when group chat awareness is on. Simple mode samples group messages at random. Heartflow uses a light model to decide when to join in. Both modes can still chime in during quiet hours. For OneBot 11 group chats."
     }
   },
   "simpleInterject": {

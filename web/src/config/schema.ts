@@ -798,6 +798,7 @@ export const PROACTIVE_FIELDS: FieldSpec[] = [
     key: "quiet_enabled",
     label: "fields:proactive.quiet_enabled.label",
     kind: "boolean",
+    description: "fields:proactive.quiet_enabled.description",
     help: "fields:proactive.quiet_enabled.help",
   },
   {
