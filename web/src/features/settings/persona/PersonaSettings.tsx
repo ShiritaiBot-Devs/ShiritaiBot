@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ConfigPageProps } from "../../../pages/common";
+import { useWorkspaceDraft } from "../../../providers/ConfigDraftProvider";
 import {
   EMOTION_FIELDS,
   GROUP_CONTEXT_FIELDS,
@@ -18,6 +19,7 @@ import { Conversation } from "./Conversation";
 const tabs = ["identity", "context", "groups", "proactive"] as const;
 export function PersonaSettings(props: ConfigPageProps) {
   const { config, setConfig } = props;
+  const { saved } = useWorkspaceDraft();
   const { t } = useTranslation("settings");
   const [tab, setTab] = useState<(typeof tabs)[number]>(
     () =>
@@ -31,6 +33,18 @@ export function PersonaSettings(props: ConfigPageProps) {
     setConfig({ ...config, group_context });
   const updateHeartflow = (heartflow: typeof group.heartflow) =>
     updateGroup({ ...group, heartflow });
+  const updateProactive = (proactive: typeof config.proactive) => {
+    const previous = saved?.settings.proactive;
+    if (!proactive.quiet_enabled && previous) {
+      // A cleared or partially entered time can't be corrected once the field is disabled.
+      for (const key of ["quiet_start", "quiet_end"] as const) {
+        if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(proactive[key])) {
+          proactive = { ...proactive, [key]: previous[key] };
+        }
+      }
+    }
+    setConfig({ ...config, proactive });
+  };
   return (
     <div className="settings-stack">
       <SegmentedControl
@@ -91,7 +105,7 @@ export function PersonaSettings(props: ConfigPageProps) {
             <SettingsFields
               fields={PROACTIVE_FIELDS}
               value={config.proactive}
-              onChange={(proactive) => setConfig({ ...config, proactive })}
+              onChange={updateProactive}
             />
           </SettingSection>
         </>

@@ -596,6 +596,7 @@ export interface Policy {
 export interface ProactiveConfig {
   enabled: boolean;
   timezone: string;
+  quiet_enabled: boolean;
   quiet_start: string;
   quiet_end: string;
   throttle_seconds: number;

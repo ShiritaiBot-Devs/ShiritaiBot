@@ -92,10 +92,12 @@ function NumberInput({
 export function Control({
   spec: rawSpec,
   value,
+  disabled,
   onChange,
 }: {
   spec: FieldSpec;
   value: unknown;
+  disabled?: boolean;
   onChange: (value: unknown) => void;
 }) {
   const spec = localized(rawSpec);
@@ -194,6 +196,7 @@ export function Control({
       <input
         aria-label={spec.label}
         type="time"
+        disabled={disabled}
         value={String(value ?? "")}
         onChange={(event) => onChange(event.target.value)}
       />

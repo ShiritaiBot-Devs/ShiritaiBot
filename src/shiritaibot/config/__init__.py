@@ -1213,9 +1213,23 @@ class WatchConfig(Model):
 class ProactiveConfig(Model):
     enabled: bool = False
     timezone: str = Field(default_factory=_detect_local_timezone)
+    quiet_enabled: bool = False
     quiet_start: str = "23:30"
     quiet_end: str = "08:00"
     throttle_seconds: int = Field(default=600, ge=0, le=86400)
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_quiet_hours(cls, data):
+        if (
+            isinstance(data, dict)
+            and "quiet_enabled" not in data
+            and ("quiet_start" in data or "quiet_end" in data)
+        ):
+            start = data.get("quiet_start", cls.model_fields["quiet_start"].default)
+            end = data.get("quiet_end", cls.model_fields["quiet_end"].default)
+            return {**data, "quiet_enabled": start != end}
+        return data
 
     @field_validator("timezone")
     @classmethod
@@ -1229,6 +1243,12 @@ class ProactiveConfig(Model):
         if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
             raise ValueError("expected HH:MM")
         return value
+
+    @model_validator(mode="after")
+    def quiet_hours_valid(self) -> ProactiveConfig:
+        if self.quiet_enabled and self.quiet_start == self.quiet_end:
+            raise ValueError(t("config.quietHoursEqual"))
+        return self
 
 
 class EmotionConfig(Model):
@@ -2065,6 +2085,16 @@ def _toml_safe(value: Any) -> Any:
     return value
 
 
+def settings_from_toml(data: dict) -> Settings:
+    # Before the toggle, even an omitted [proactive] used these hours. Pass the
+    # historical defaults to ProactiveConfig's migration only for existing files.
+    proactive = data.get("proactive", {})
+    if isinstance(proactive, dict) and "quiet_enabled" not in proactive:
+        proactive = {"quiet_start": "23:30", "quiet_end": "08:00", **proactive}
+        data = {**data, "proactive": proactive}
+    return Settings.model_validate(data)
+
+
 def settings_toml_data(value: Settings) -> dict:
     data = value.model_dump()
     for model in data["models"]:
@@ -2119,7 +2149,7 @@ class ConfigService:
                     for adapter in adapters:
                         if isinstance(adapter, dict) and adapter.get("type") == "qq_official":
                             adapter.setdefault("qq_transport", "webhook")
-                self.value = Settings.model_validate(data)
+                self.value = settings_from_toml(data)
                 self.apply_prices()
                 self.upgraded_access = any(
                     AccessRules.model_fields.keys() & adapter.keys() for adapter in data.get("adapters", [])

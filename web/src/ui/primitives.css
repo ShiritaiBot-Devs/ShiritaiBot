@@ -272,6 +272,11 @@ button.ui-quiet:hover:not(:disabled) {
   width: 128px;
   font-variant-numeric: tabular-nums;
 }
+.setting-value > input[type="time"]:disabled {
+  --input-bg: var(--panel-strong);
+  --text: var(--muted);
+  cursor: not-allowed;
+}
 .setting-value textarea {
   width: 100%;
   min-height: 4.75em;

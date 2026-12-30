@@ -162,7 +162,14 @@ export function SettingsFields<T extends object>({
             onChange={change}
           />
         ) : (
-          <Control spec={raw} value={current} onChange={change} />
+          <Control
+            spec={raw}
+            value={current}
+            disabled={
+              spec.enabledBy !== undefined && !value[spec.enabledBy as keyof T]
+            }
+            onChange={change}
+          />
         )}
       </SettingRow>
     );

@@ -144,7 +144,7 @@
 - 主动性 < 0.8：只在回复里体现。
 - 主动性 ≥ 0.8 且值高于高门槛、且距上次主动关心超过节流时间：允许发起一条主动
   关心消息。实现上走现有 proactive 事件通道，由 Proactive Loop 按人设撰写，遵守
-  `quiet_start` / `quiet_end` 与 `throttle_seconds`。只对主人私聊发起，复用现有
+  `throttle_seconds`，并在 `quiet_enabled` 开启时遵守 `quiet_start` / `quiet_end`。只对主人私聊发起，复用现有
   owner 通知通道；不新增对普通用户的主动发送能力。
 
 ## 配置
