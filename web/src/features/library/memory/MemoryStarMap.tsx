@@ -230,7 +230,6 @@ export default function MemoryStarMap({ client }: { client: ApiClient }) {
               onChange={(value) => {
                 select("");
                 setUntil(value);
-                controls.current?.reset();
               }}
             />
             <Toolbar className="star-links">
