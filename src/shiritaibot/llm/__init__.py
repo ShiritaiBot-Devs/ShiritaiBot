@@ -4,6 +4,8 @@ import asyncio
 import hashlib
 import json
 import math
+import socket
+import ssl
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
@@ -24,7 +26,7 @@ from shiritaibot.core import (
     turn_context_usage,
     uid,
 )
-from shiritaibot.core.errors import describe_error
+from shiritaibot.core.errors import describe_error, exception_causes
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import Text, t
 from shiritaibot.llm.media import ImageResolver
@@ -517,6 +519,22 @@ def context_rejected(exc: Exception) -> bool:
     )) or ("input token count" in message and "exceeds the maximum" in message)
 
 
+def retryable_disconnect(exc: httpx.TransportError) -> bool:
+    if isinstance(exc, httpx.RemoteProtocolError):
+        # httpcore also raises RemoteProtocolError for malformed HTTP/1.1 responses.
+        if str(exc) != "Server disconnected without sending a response.":
+            return False
+    elif not isinstance(exc, (httpx.ConnectError, httpx.ReadError, httpx.WriteError)):
+        return False
+    # HTTPX wraps both a dropped TLS handshake and certificate errors in ConnectError.
+    for cause in exception_causes(exc):
+        if isinstance(cause, ssl.SSLError) and not isinstance(cause, ssl.SSLEOFError):
+            return False
+        if isinstance(cause, socket.gaierror) and cause.errno != socket.EAI_AGAIN:
+            return False
+    return True
+
+
 def response_error_code(response: httpx.Response) -> str | None:
     try:
         return response.json()["error"]["code"]
@@ -689,6 +707,7 @@ class ProviderManager:
         async def send(client):
             for attempt in range(provider.max_retries + 1):
                 delay = min(20, 2**attempt)
+                response = None
                 try:
                     started = time.monotonic()
                     async with self.slots.slot(model_usage_user.get()):
@@ -723,6 +742,17 @@ class ProviderManager:
                         raise
                     if on_text:
                         on_text("")
+                except httpx.TransportError as exc:
+                    # A response may already have emitted SSE deltas. Never replay it on disconnect.
+                    if response is not None or attempt == provider.max_retries or not retryable_disconnect(exc):
+                        raise
+                    log.info(
+                        Text(
+                            "llm.log.retryDisconnect", error=type(exc).__name__, delay=delay,
+                            retry=attempt + 1, retries=provider.max_retries,
+                        ),
+                        provider.id,
+                    )
                 else:
                     if (
                         response.status_code not in {429, 500, 502, 503, 504}
