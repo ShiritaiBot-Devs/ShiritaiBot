@@ -254,6 +254,7 @@ def test_silent_paths(tmp_path, outcome):
                 from shiritaibot.core import now
 
                 local = now().astimezone(ZoneInfo(cfg.proactive.timezone))
+                cfg.proactive.quiet_enabled = True
                 cfg.proactive.quiet_start = (local - timedelta(minutes=2)).strftime("%H:%M")
                 cfg.proactive.quiet_end = (local + timedelta(minutes=2)).strftime("%H:%M")
             elif outcome == "busy":
@@ -274,10 +275,15 @@ def test_silent_paths(tmp_path, outcome):
                 llm.complete.return_value = Reply("<pass>")
             await receive(hub, bot, "普通的群消息", 1)
             await asyncio.sleep(0.25)
+            if outcome == "quiet":
+                # 免打扰只影响主动通知，群聊心流在免打扰时段仍照常裁判并可主动插话
+                assert await pending(hub)
+                llm.decide.assert_called()
+                return
             assert not await pending(hub) and not await hub.store.history(SESSION)
             assert g.energy == 1 and (not g.sent or outcome == "quota")
             assert g.passes == (1 if outcome == "pass" else 0)
-            if outcome in ("quiet", "busy", "quota"):
+            if outcome in ("busy", "quota"):
                 llm.decide.assert_not_called()
             if outcome == "low":
                 assert g.phase == "REST"

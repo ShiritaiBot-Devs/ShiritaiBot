@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from time import monotonic
 
 from shiritaibot.config import HeartflowConfig
-from shiritaibot.core import Context, ReplyTiming, canonical, now, record_usage_for, uid
+from shiritaibot.core import Context, ReplyTiming, canonical, record_usage_for, uid
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import Text, t
