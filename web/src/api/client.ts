@@ -1,4 +1,7 @@
 import type {
+  AgentInstance,
+  AgentRound,
+  SubagentRunRecord,
   ApprovalGrantMode,
   AccessDirectory,
   AccessDraft,
@@ -374,6 +377,16 @@ export interface ApiClient {
   routines(): Promise<RoutineRecord[]>;
   createRoutine(draft: RoutineDraft): Promise<RoutineRecord>;
   setRoutineStatus(id: string, status: string): Promise<RoutineRecord>;
+  agentInstances(): Promise<AgentInstance[]>;
+  startAgent(
+    instance: string,
+    prompt: string,
+    workspace: string,
+  ): Promise<SubagentRunRecord>;
+  sendAgent(id: string, message: string): Promise<SubagentRunRecord>;
+  agentMessages(
+    id: string,
+  ): Promise<{ run: SubagentRunRecord; rounds: AgentRound[] }>;
   cancelSubagent(id: string): Promise<unknown>;
   detectSubagent(id: string): Promise<unknown>;
   plugins(): Promise<PluginInfo[]>;
@@ -925,6 +938,23 @@ export function createClient(getToken: () => string): ApiClient {
       request<RoutineRecord>(
         "/routines/" + encodeURIComponent(id) + "/" + status,
         "POST",
+      ),
+    agentInstances: () => request<AgentInstance[]>("/subagents/instances"),
+    startAgent: (instance, prompt, workspace) =>
+      request<SubagentRunRecord>("/subagents/runs", "POST", {
+        instance,
+        prompt,
+        workspace,
+      }),
+    sendAgent: (id, message) =>
+      request<SubagentRunRecord>(
+        "/subagents/" + encodeURIComponent(id) + "/send",
+        "POST",
+        { message },
+      ),
+    agentMessages: (id) =>
+      request<{ run: SubagentRunRecord; rounds: AgentRound[] }>(
+        "/subagents/" + encodeURIComponent(id) + "/messages",
       ),
     cancelSubagent: (id) =>
       request("/subagents/" + encodeURIComponent(id) + "/cancel", "POST"),

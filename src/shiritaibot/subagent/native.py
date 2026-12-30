@@ -41,7 +41,7 @@ class NativeRunner:
         self.hooks = hooks
 
     async def run(
-        self, key: str, ctx: Context, instance, workspace: Path, prompt: str, system: str
+        self, key: str, ctx: Context, instance, workspace: Path, prompt: str, system: str, *, progress=None
     ):
         cfg = self.config.value.model_copy(deep=True)
         if instance.model:
@@ -74,6 +74,12 @@ class NativeRunner:
         start = len(history) - 1
 
         async def checkpoint(messages=None, summary=None, through=0):
+            if progress and history and history[-1].get("tool_calls"):
+                message = history[-1]
+                if message.get("content"):
+                    progress("text", message["content"])
+                for call in message["tool_calls"]:
+                    progress("tool", call["function"]["name"])
             await self.store.put(
                 "subagent_history", key,
                 {"messages": history if messages is None else messages,

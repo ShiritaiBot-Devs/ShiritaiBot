@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -183,6 +184,7 @@ class OutputParser:
         self.text_size = 0
         self.calls: dict = {}
         self.final: dict | None = None
+        self.progress: Callable[[str, str], None] = lambda kind, text: None
         self.failure = ""
 
     def add_text(self, text) -> None:
@@ -208,6 +210,14 @@ class OutputParser:
         elif self.kind == "deepseek_harness":
             self.feed_deepseek(obj)
         elif self.kind == "antigravity":
+            event = obj.get("event")
+            message = obj.get("message")
+            if event in ("message", "assistant", "text"):
+                content = message.get("content") if isinstance(message, dict) else obj.get("text")
+                if isinstance(content, str):
+                    self.progress("text", content)
+            elif event in ("tool_call", "tool_result", "tool_use"):
+                self.progress("tool", str(obj.get("name") or event))
             if obj.get("event") == "init":
                 self.out["native"] = obj.get("conversation_id")
             elif obj.get("event") == "result" and isinstance(final := obj.get("result"), dict):
@@ -220,6 +230,11 @@ class OutputParser:
         item = obj.get("item")
         if isinstance(item, dict) and item.get("type") == "agent_message":
             self.add_text(item.get("text", ""))
+            self.progress("text", str(item.get("text", "")))
+        elif isinstance(item, dict) and item.get("type") in (
+            "command_execution", "mcp_tool_call", "file_change", "web_search"
+        ):
+            self.progress("tool", str(item.get("tool") or item["type"]) + " · " + str(obj.get("type")))
         if obj.get("type") in {"turn.failed", "error"}:
             out["error"] = True
             error = obj.get("error")
@@ -234,7 +249,9 @@ class OutputParser:
             out["native"] = obj.get("sessionId") or out["native"]
         elif event == "text":
             self.add_text(obj.get("text", ""))
+            self.progress("text", str(obj.get("text", "")))
         elif event == "tool_call":
+            self.progress("tool", str(obj.get("tool", "?")))
             self.calls[obj.get("callId")] = denial(obj.get("tool", "?"), obj.get("input"))
         elif event == "tool_result":
             call = self.calls.pop(obj.get("callId"), "?")
@@ -342,12 +359,33 @@ def question_in(text: str) -> str | None:
     return None
 
 
+async def checked_workspace(path: Path) -> Path:
+    if path.is_absolute() and "\x00" not in str(path):
+        try:
+            resolved = await asyncio.to_thread(path.resolve, strict=True)
+            if await asyncio.to_thread(resolved.is_dir):
+                return resolved
+        except (OSError, RuntimeError):
+            pass
+    raise PublicError("web.workspaceUnavailable")
+
+
+def round_snapshot(row: dict) -> dict:
+    return {
+        "round": row.get("round", 0),
+        "prompt": row.get("reply", row.get("task", "")),
+        **{k: row[k] for k in ("status", "result", "error", "question", "exit_code", "truncated") if k in row},
+    }
+
+
 class SubagentManager:
     def __init__(self, config, store, home: Path, emit, native: NativeRunner | None = None):
         self.native = native
         self.resolve_context: Callable[[Context], Context] = lambda ctx: ctx
         self.enqueue_lock = asyncio.Lock()
         self.config, self.store, self.home, self.emit = config, store, home, emit
+        self.live: dict[str, dict] = {}
+        self.last_progress: dict[str, float] = {}
         self.tasks: dict[str, asyncio.Task] = {}
         self.goals: Goals | None = None
         self.slots = asyncio.Condition()
@@ -478,17 +516,26 @@ class SubagentManager:
         # Serialize admission through launch so concurrent starts and resumes share one cap.
         async with self.enqueue_lock:
             self._check_capacity()
-            await asyncio.to_thread(workspace.mkdir, parents=True, exist_ok=True)
+            body.setdefault("mode", "delegated")
+            if not body.get("custom_workspace"):
+                await asyncio.to_thread(workspace.mkdir, parents=True, exist_ok=True)
             row = await self.store.put("subagent_run", key, body, ctx.session)
-            if self.goals:
+            if self.goals and body["mode"] == "delegated":
                 await self.goals.bind(ctx, row)
             self.launch(row, ctx, config, workspace, prompt)
             return row
 
-    async def start(self, ctx: Context, instance: str, prompt: str) -> dict:
+    async def start(self, ctx: Context, instance: str, prompt: str, *,
+                    direct: bool = False, workspace: Path | None = None) -> dict:
         config = self.instance(instance)
         key = uid()
-        workspace = self.home / "workspaces" / key
+        custom = workspace is not None
+        if workspace is not None:
+            if not direct or not ctx.access.private or ctx.collaborative:
+                raise PublicError("web.workspaceUnavailable")
+            workspace = await checked_workspace(workspace)
+        else:
+            workspace = self.home / "workspaces" / key
         if config.kind != "shiritaibot":
             delegation.require_cli(ctx)
         elif ctx.collaborative:
@@ -496,6 +543,8 @@ class SubagentManager:
         elif ctx.user_id and ctx.channel_ref:
             workspace = self.store.dm.workspace(ctx) / "subtasks" / key
         body = {
+            "mode": "direct" if direct else "delegated",
+            "custom_workspace": custom,
             "instance": instance,
             "kind": config.kind,
             "status": "queued",
@@ -593,24 +642,62 @@ class SubagentManager:
             )
         if config.kind == "generic":
             raise PublicError("subagent.genericNoResume")
+        if row.get("custom_workspace") and await checked_workspace(Path(row["workspace"])) != Path(row["workspace"]):
+            raise PublicError("web.workspaceUnavailable")
+        # Preserve the last available turn of runs created before round history existed.
+        previous = f"{key}:{row.get('round', 0)}"
+        if not await self.store.get("subagent_round", previous):
+            await self.store.put("subagent_round", previous, round_snapshot(row), key)
+        row.pop("exit_code", None)
+        row.pop("truncated", None)
         row.update(status="queued", round=row.get("round", 0) + 1, reply=message[:4000])
         row.pop("result", None)
         row.pop("question", None)
         row.pop("error", None)
         row = await self.store.put("subagent_run", key, row, row["scope"])
-        if self.goals and row["scope"] == ctx.session:
+        if self.goals and row.get("mode") != "direct" and row["scope"] == ctx.session:
             await self.goals.bind(ctx, row)
         self.launch(row, origin, config, Path(row["workspace"]), message, row["native_session_id"])
         log.log(Text("subagent.log.resumed", id=config.id, round=row['round'], brief=brief(message, 80)), key[:8])
         return row
 
+    async def messages(self, ctx: Context, key: str) -> dict:
+        row = delegation.require_run(ctx, await self.store.get("subagent_run", key))
+        rounds = {r["round"]: r for r in await self.store.list("subagent_round", key, limit=-1)}
+        current = row.get("round", 0)
+        if current not in rounds:
+            rounds[current] = {**round_snapshot(row), **self.live.get(key, {})}
+        return {"run": row, "rounds": [rounds[i] for i in sorted(rounds)]}
+
+    def progress(self, key: str, kind: str, text: str) -> None:
+        events = self.live[key]["events"]
+        if not text:
+            return
+        if len(events) >= 256:
+            events.pop(0)
+            self.live[key]["events_truncated"] = True
+        if len(text) > 1000:
+            self.live[key]["events_truncated"] = True
+        events.append({"kind": kind, "text": text[:1000]})
+        # Coalesce fast CLI bursts. The terminal run event always refreshes the final snapshot.
+        now = time.monotonic()
+        if now - self.last_progress.get(key, -1) >= 0.15:
+            self.last_progress[key] = now
+            self.store.bus.emit({"kind": "subagent_progress", "id": key})
+
     async def run(
         self, row: dict, ctx: Context, config, workspace: Path, prompt: str, resume=None
     ) -> None:
         key = row["id"]
+        started = time.monotonic()
+        record = self.live[key] = {"events": [], "prompt": prompt}
         try:
             async with self._running_slot():
                 ctx = self.resolve_context(ctx)
+                if row.get("custom_workspace") and (
+                    not ctx.access.private or ctx.collaborative or await checked_workspace(workspace) != workspace
+                ):
+                    raise PublicError("web.workspaceUnavailable")
                 row["status"] = "running"
                 await self.store.put("subagent_run", key, row, ctx.session)
                 log.log(Text("subagent.log.started", id=config.id), key[:8])
@@ -618,7 +705,8 @@ class SubagentManager:
                     if self.native is None:
                         raise PublicError("subagent.runnerMissing")
                     summary = await self.native.run(
-                        key, ctx, config, workspace, prompt, self.notes(ctx) + prompt_text("SUBAGENT_UNATTENDED", marker=NEEDS_INPUT)
+                        key, ctx, config, workspace, prompt, self.notes(ctx) + prompt_text("SUBAGENT_UNATTENDED", marker=NEEDS_INPUT),
+                        progress=lambda kind, text: self.progress(key, kind, text),
                     )
                     question = question_in(summary)
                     row.update(
@@ -654,13 +742,18 @@ class SubagentManager:
                     ),
                     key[:8],
                 )
+            record.update(round_snapshot(row), prompt=prompt, elapsed_ms=round((time.monotonic() - started) * 1000))
+            self.last_progress.pop(key, None)
+            self.live.pop(key, None)
+            await self.store.put("subagent_round", f"{key}:{row.get('round', 0)}", record, key)
             await self.store.put("subagent_run", key, row, ctx.session)
             if self.tasks.get(key) is asyncio.current_task():
                 self.tasks.pop(key, None)
-            linked = self.goals and await self.goals.subagent_result(ctx.session, row)
+            direct = row.get("mode") == "direct"
+            linked = not direct and self.goals and await self.goals.subagent_result(ctx.session, row)
             # Owner-requested work: PE delivers it as a high-priority turn instead of Main polling.
             waiting = status == "needs_input"
-            if not linked:
+            if not direct and not linked:
                 await self.emit(
                     ExternalEvent(
                         source="subagent",
@@ -692,6 +785,8 @@ class SubagentManager:
         if config.kind == "antigravity":
             stdin = json.dumps({"event": "user", "message": {"content": stdin}}) + "\n"
         parser = OutputParser(config.kind)
+        if config.kind in STREAMED and row.get("id") in self.live:
+            parser.progress = lambda kind, text: self.progress(row["id"], kind, text)
         limit = OUTPUT_LIMITS.get(config.kind, OUTPUT_LIMIT)
         result = await run_process(
             command_for(config, workspace, resume),
@@ -722,6 +817,8 @@ class SubagentManager:
             # A denial the agent could not work around means it is stuck, not done.
             question = question or prompt_text("SUBAGENT_DENIED_SUMMARY", denied=denied)
         stderr = result["stderr"].strip()
+        if "id" in row and row["id"] in self.live:
+            self.live[row["id"]].update(stderr=stderr[-STDERR_TAIL:], denied=parsed["denied"])
         if failed and stderr:
             # Only on failure: the root cause is often only on stderr; success stays quiet.
             summary += prompt_text("SUBAGENT_STDERR_TAIL", stderr=stderr[-STDERR_TAIL:])

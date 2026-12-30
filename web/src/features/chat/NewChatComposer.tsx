@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ChatAttachment } from "../../api/types";
 import { useChatOutbox } from "../../hooks/useChatOutbox";
 import type { PageProps } from "../../pages/common";
+import { AgentTarget } from "./SubagentChat";
 import { Composer } from "./Composer";
 
 export function NewChatComposer({
@@ -52,6 +53,7 @@ export function NewChatComposer({
       act={act}
       session={session}
       submitting={busy}
+      target={<AgentTarget client={client} act={act} session={session} />}
       onConfigure={(command) =>
         commands.current.set(command.split(" ", 1)[0], command)
       }

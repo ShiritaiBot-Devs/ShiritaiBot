@@ -18,6 +18,14 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         }
         return;
       }
+      if (event.kind === "subagent_progress" || event.kind === "subagent_run") {
+        void queryClient.invalidateQueries(
+          { queryKey: ["agent-messages", event.id] },
+          { cancelRefetch: event.kind === "subagent_run" },
+        );
+        if (event.kind === "subagent_progress") return;
+      }
+      if (event.kind === "subagent_round") return;
       if (event.kind === "onebot_group_enabled") {
         void queryClient.invalidateQueries({ queryKey: ["config"] });
         void queryClient.invalidateQueries({ queryKey: ["onebot-groups"] });

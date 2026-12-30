@@ -1,0 +1,63 @@
+.work-dialog:has(> .agent-chat) {
+  width: min(820px, calc(100vw - 24px));
+}
+.agent-chat {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.agent-chat :is(small, code, summary) {
+  color: var(--muted);
+  font-size: 13px;
+}
+.agent-chat .thread-composer {
+  margin: 0;
+  width: 100%;
+}
+.agent-chat .thread-send {
+  margin-inline-start: auto;
+}
+.agent-history {
+  max-height: 44dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.agent-turn {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 0;
+}
+.agent-turn + .agent-turn {
+  border-top: 1px solid var(--border);
+}
+.agent-turn :is(pre, .ui-details div) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.agent-chat .ui-select {
+  max-width: 100%;
+  justify-self: start;
+}
+.agent-metadata {
+  display: grid;
+  gap: 4px;
+  max-height: 12dvh;
+  overflow: auto;
+}
+.work-dialog > .agent-chat {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(85dvh - 100px);
+}
+.agent-chat > :not(.agent-history, .agent-metadata) {
+  flex-shrink: 0;
+}
+.agent-chat .thread-composer {
+  gap: 6px;
+}
+.agent-chat .thread-composer textarea {
+  min-height: 42px;
+}
