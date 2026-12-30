@@ -116,6 +116,13 @@ class Desktop:
             raise Stop("unavailable")
         return frames[0]
 
+    def read_text(self, node, item):
+        # Accessible.get_text() can also be the deprecated interface getter.
+        value = self.api.Text.get_text(node, 0, 257)
+        item["value"] = value[:256]
+        if len(value) > 256 or node.get_character_count() != len(value):
+            item["clipped"] = True
+
     def inspect(self, node):
         node.clear_cache()
         native_role = node.get_role()
@@ -148,19 +155,16 @@ class Desktop:
         item = {"key": [node.path, *bounds], "role": role, "name": name}
         enabled = "sensitive" in states and ("enabled" in states or self.gtk4)
         if role in EDIT_ROLES:
-            if "Text" not in node.get_interfaces():
+            interfaces = node.get_interfaces()
+            if "Text" not in interfaces:
                 return None, False
-            # Accessible.get_text() can also be the deprecated interface getter.
-            value = self.api.Text.get_text(node, 0, 257)
-            item["value"] = value[:256]
-            if len(value) > 256:
-                item["clipped"] = True
+            self.read_text(node, item)
             if (
                 enabled
                 and {"editable", "focused"} <= states
-                and not value
-                and "EditableText" in node.get_interfaces()
-                and node.get_character_count() == 0
+                and not item.get("clipped")
+                and not item["value"]
+                and "EditableText" in interfaces
             ):
                 item["action"] = "fill"
         elif role in CLICK_ROLES:
@@ -168,8 +172,13 @@ class Desktop:
                 actions = [node.get_action_name(i) for i in range(node.get_n_actions())]
                 if actions.count("click") == 1:
                     item["action"] = "click"
-            if role != "push-button":
+            if "indeterminate" in states:
+                item["indeterminate"] = True
+            elif role != "push-button":
                 item["checked"] = "checked" in states or "pressed" in states
+        elif "Text" in node.get_interfaces():
+            # A visible label's body may change while its accessible name stays fixed.
+            self.read_text(node, item)
         elif not name:
             return None, False
         return item, False
