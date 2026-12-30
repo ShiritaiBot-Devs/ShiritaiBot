@@ -133,6 +133,7 @@
     "friendDelete": "删除 Bot QQ 账号的一个好友",
     "essenceSet": "把一条群消息设为精华（需要管理员）",
     "fileNoSource": "文件缺少平台 ID 或可用的下载地址",
+    "fileExpired": "文件链接已过期，无法获取原文件，请重新发送。",
     "noticeSend": "发布群公告（需要管理员），可附一张图片",
     "noAdapter": "当前没有已连接的可用 QQ 实例",
     "requestHandled": "该申请已处理（{status}）",

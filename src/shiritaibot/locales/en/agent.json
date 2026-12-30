@@ -67,7 +67,7 @@
   "repeatLimit": "Called the same tool too many times",
   "noDisplayable": "The model returned nothing to show.",
   "contextLimit": "This turn hit the context limit. Start a new session or shorten the input.",
-  "reportArgsInvalid": "Invalid arguments: notify, message, and reason are required",
+  "reportArgsInvalid": "Provide notify, message and reason. Use a non-blank message for notify=true. An empty string is allowed for notify=false.",
   "chatToolCall": "Agent Chat returned a tool call. Check the model settings and try again.",
   "turnFailed": "This turn failed ({name})",
   "stepLimit": "Reached this turn's step limit ({steps} steps): the earlier steps are done, but the task needs more. You can ask me to continue, narrow it down and retry, or raise max_steps in Settings → Policy.",

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from time import monotonic
 
 from shiritaibot.config import HeartflowConfig
-from shiritaibot.core import Context, canonical, record_usage_for, uid
+from shiritaibot.core import Context, ReplyTiming, canonical, now, record_usage_for, uid
 from shiritaibot.core.errors import describe_error
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import Text, t
@@ -330,15 +330,18 @@ class Heartflow:
             if material["previous_reply"]:
                 prompt += prompt_text("HEARTFLOW_LAST") + material["previous_reply"]
             async with asyncio.timeout(max(0, obs.expires - monotonic())):
-                reply = await self.runtime.interjection_candidate(ctx, prompt)
+                candidate = await self.runtime.interjection_candidate(ctx, prompt)
             if not self.valid(session, obs.id):
                 if self.cfg.developer:
                     log.debug("adapters.heartflow.log.expired", session)
                 return
-            if reply == "<pass>":
-                self.passed(session, group)
-            elif reply:
-                await self.enqueue(session, reply, observation=obs)
+            if candidate:
+                reply, streaming = candidate
+                if reply == "<pass>":
+                    self.passed(session, group)
+                else:
+                    with ReplyTiming(sum(len(line) for _, line in batch), streaming).activate():
+                        await self.enqueue(session, reply, observation=obs)
         except Exception as exc:
             log.debug(Text("adapters.heartflow.log.skipped", name=describe_error(exc)), session)
 

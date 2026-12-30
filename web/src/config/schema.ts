@@ -928,6 +928,45 @@ export const OUTBOUND_MESSAGE_FIELDS: FieldSpec[] = [
     min: 1,
     help: "fields:outboundMessage.onebot_forward_threshold.help",
   },
+  {
+    key: "segmented_replies",
+    label: "fields:outboundMessage.segmented_replies.label",
+    kind: "boolean",
+    help: "fields:outboundMessage.segmented_replies.help",
+  },
+  {
+    key: "reply_segment_threshold",
+    label: "fields:outboundMessage.reply_segment_threshold.label",
+    kind: "number",
+    min: 3,
+    help: "fields:outboundMessage.reply_segment_threshold.help",
+  },
+  {
+    key: "reply_separators",
+    label: "fields:outboundMessage.reply_separators.label",
+    kind: "text",
+    help: "fields:outboundMessage.reply_separators.help",
+  },
+  {
+    key: "reply_delay_mode",
+    label: "fields:outboundMessage.reply_delay_mode.label",
+    kind: "select",
+    options: ["fixed", "standard_delay"],
+    optionLabels: {
+      fixed: "fields:outboundMessage.reply_delay_mode.options.fixed",
+      standard_delay:
+        "fields:outboundMessage.reply_delay_mode.options.standard_delay",
+    },
+    help: "fields:outboundMessage.reply_delay_mode.help",
+  },
+  {
+    key: "reply_delay_seconds",
+    label: "fields:outboundMessage.reply_delay_seconds.label",
+    kind: "number",
+    min: 0,
+    step: 0.1,
+    help: "fields:outboundMessage.reply_delay_seconds.help",
+  },
 ];
 
 export const PERSONA_FIELDS: FieldSpec[] = [

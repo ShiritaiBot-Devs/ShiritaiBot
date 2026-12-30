@@ -13,6 +13,7 @@ from pydantic import Field, model_validator
 
 from shiritaibot.api.event import ProactiveOutcome
 from shiritaibot.api.proactive import (
+    MESSAGE_LIMIT,
     PREPARE_SESSION,
     LoopResult,
     first_object,
@@ -65,10 +66,37 @@ def is_owned(event: ExternalEvent | dict) -> bool:
     return kind in OWNED_KINDS and kind.partition(".")[0] == source
 
 
+def is_watch_trigger(event: dict) -> bool:
+    return event["source"] == "watch" and event["kind"] == "watch.triggered"
+
+
+def is_watch_failure(event: dict) -> bool:
+    return event["source"] == "watch" and event["kind"] == "watch.failed"
+
+
+def is_scheduled_reminder(event: dict) -> bool:
+    return event["source"] == "routine" and event["kind"] == "routine.reminder"
+
+
+def watch_failure_state(event: dict) -> str:
+    payload = event.get("payload") or {}
+    state = payload.get("state")
+    if state in {"retrying", "stopped"}:
+        return state
+    return "retrying" if payload.get("instructions") else "stopped"
+
+
+def forced_notice(event: dict, decision: Decision) -> bool:
+    scheduled = is_owned(event)
+    must_notify = decision.importance == 4 and not is_watch_trigger(event)
+    explicit_reminder = scheduled and event["kind"] in {"routine.reminder", "watch.failed"}
+    return must_notify or explicit_reminder
+
+
 class Decision(Model):
     importance: int = Field(default=2, ge=0, le=4, strict=True)
     decision: Literal["notify", "digest", "log", "ignore"] = "log"
-    message: str = Field(default="", max_length=4000)
+    message: str = Field(default="", max_length=MESSAGE_LIMIT)
     reason: str = Field(min_length=1, max_length=2000)
     urgency: Literal["low", "normal", "high", "critical"] = "normal"
     prepare: str = Field(default="", max_length=2000)
@@ -386,7 +414,7 @@ class ProactiveEngine:
         )
         scheduled = is_owned(event)
         watch = scheduled and event.source == "watch"
-        always = watch and event.kind == "watch.triggered" and event.payload.get("notify") == "always"
+        always = is_watch_trigger(row["event"]) and event.payload.get("notify") == "always"
         reminder = scheduled and event.kind == "routine.reminder"
         # Memory's own questions for the owner are never discarded, but never urgent either.
         internal = event.source == "memory"
@@ -433,7 +461,11 @@ class ProactiveEngine:
         elif watch:
             reason = t("watch.triggered")
             if event.kind == "watch.failed":
-                reason = event.payload.get("instructions") or t("watch.failed")
+                reason = (
+                    t("watch.probeFailed")
+                    if watch_failure_state(row["event"]) == "retrying"
+                    else t("watch.failed")
+                )
             decision = Decision(importance=4 if always else 3, decision="notify", message=event.title,
                                 reason=reason)
         elif scheduled:
@@ -509,23 +541,39 @@ class ProactiveEngine:
             if ctx.routine_event
             else "proactive.recipient.owner"
         )
-        must = (
-            prompt_text("TASK_MUST_NOTIFY", recipient=recipient)
-            if decision.importance == 4
-            else prompt_text("TASK_MAY_SKIP")
-        )
+        if is_watch_trigger(event):
+            rule = "TASK_WATCH_ALWAYS" if decision.importance == 4 else "TASK_MAY_SKIP"
+            notification_rule = prompt_text(rule, recipient=recipient)
+        elif forced_notice(event, decision):
+            if is_watch_failure(event):
+                notification_rule = prompt_text(
+                    "TASK_WATCH_FAILED", recipient=recipient, title=event["title"]
+                )
+            else:
+                notification_rule = prompt_text("TASK_MUST_NOTIFY", recipient=recipient) + prompt_text(
+                    "TASK_NOTIFY_BODY"
+                )
+        else:
+            notification_rule = prompt_text("TASK_MAY_SKIP")
         if event["source"] == "watch":
             payload = event["payload"]
+            instructions = payload.get("instructions") or t("watch.failed")
+            if is_watch_failure(event):
+                instructions = (
+                    t("watch.probeFailed")
+                    if watch_failure_state(event) == "retrying"
+                    else t("watch.failed")
+                )
             description = prompt_text(
                 "TASK_WATCH", title=event["title"],
-                instructions=payload.get("instructions") or t("watch.failed"),
+                instructions=instructions,
                 evidence=canonical({k:payload.get(k) for k in ("evidence","data","semantic")}),
             )
         else:
             description = describe_event(event, ZoneInfo(self.config.value.proactive.timezone))
         prompt = (
             prompt_text("TASK_INTRO", recipient=recipient, recipient2=recipient)
-            + must
+            + notification_rule
             + prompt_text("TASK_RULES")
             + prompt_text("TASK_EVENT_HEAD")
             + description
@@ -675,6 +723,28 @@ class ProactiveEngine:
                 if expires != until:
                     await self.store.put("interaction", key, {**state, "notified_until": expires})
 
+    def fallback_notice(self, event: dict, decision: Decision, *, incomplete: bool) -> str:
+        """Recipient-facing body for mandatory notices when the Agent stayed silent or failed."""
+        suffix = t("proactive.unfinished") if incomplete else ""
+        if is_watch_failure(event):
+            payload = event.get("payload") or {}
+            key = (
+                "proactive.fallback.watchRetrying"
+                if watch_failure_state(event) == "retrying"
+                else "proactive.fallback.watchStopped"
+            )
+            text = t(key, title=event.get("title", ""))
+            error = brief(str(payload.get("evidence") or "").strip(), 160)
+            if error:
+                text += "\n" + t("proactive.fallback.watchError", error=error)
+        elif is_scheduled_reminder(event):
+            text = t("proactive.fallback.reminder", title=event.get("title", ""))
+        else:
+            text = decision.message.strip() or event.get("title", "")
+        if suffix:
+            return text[: MESSAGE_LIMIT - len(suffix)] + suffix
+        return text[:MESSAGE_LIMIT]
+
     async def prepared(self, session: str, text: str) -> None:
         """Accept a full Proactive Turn result (retaining the old callback name)."""
         async with self.lock:
@@ -684,29 +754,30 @@ class ProactiveEngine:
 
     async def finish(self, row: dict, text: str, failed: bool = False) -> None:
         decision = Decision.model_validate(row["decision"])
+        event = row["event"]
+        scheduled = is_owned(event)
+        watch = scheduled and event["source"] == "watch"
+        # "always" prioritizes a watch hit without overriding the Agent's final verdict.
+        watch_trigger = is_watch_trigger(event)
+        must_notify = decision.importance == 4 and not watch_trigger
+        explicit_reminder = scheduled and event["kind"] in {"routine.reminder", "watch.failed"}
+        forced = forced_notice(event, decision)
         try:
             result = parse_loop_result(text)
         except (ValueError, TypeError):
             failed = True
             event_log(row["id"]).warning("proactive.log.noConclusion")
+            suffix = t("proactive.unfinished")
+            summary = decision.message or event["title"]
             result = LoopResult(
-                notify=decision.decision in {"notify", "digest"},
-                message=(decision.message or row["event"]["title"])
-                + t("proactive.unfinished"),
+                notify=not watch_trigger and decision.decision in {"notify", "digest"},
+                message=summary[: MESSAGE_LIMIT - len(suffix)] + suffix,
                 reason=t("proactive.loopFailed"),
             )
-        must_notify = decision.importance == 4
-        explicit_reminder = (
-            row["event"]["source"] == "routine" and row["event"]["kind"] == "routine.reminder"
-        )
-        scheduled = is_owned(row["event"])
-        watch = scheduled and row["event"]["source"] == "watch"
-        explicit_reminder |= watch and row["event"]["kind"] == "watch.failed"
         session, _ = await self.routine_origin(row) if scheduled else ("", "")
         if not session:
-            session = await self.subagent_target(row["event"])
+            session = await self.subagent_target(event)
         if not watch and self.hooks is not None and self.hooks.has("proactive_done"):
-            event = row["event"]
             protected = delegated(event) or scheduled
             outcome = await self.hooks.proactive_done(
                 self.hooks.view(row["id"], event, protected),
@@ -716,7 +787,7 @@ class ProactiveEngine:
                     reason=result.reason,
                     importance=decision.importance,
                     failed=failed,
-                    forced=must_notify or explicit_reminder,
+                    forced=forced,
                 ),
             )
             try:
@@ -725,17 +796,17 @@ class ProactiveEngine:
                 )
             except ValueError:
                 event_log(row["id"]).warning("proactive.log.verdictInvalid")
-        should_notify = (must_notify or explicit_reminder or result.notify) and (
-            not scheduled or bool(session)
-        )
+        should_notify = (forced or result.notify) and (not scheduled or bool(session))
         if must_notify:
             decision = decision.model_copy(update={"decision": "notify", "urgency": decision.urgency if watch else "critical"})
         elif result.notify and decision.decision not in {"notify", "digest"}:
             decision = decision.model_copy(update={"decision": "notify"})
+        message = result.message
         if should_notify:
-            await self.queue(
-                row["id"], row["event"]["source"], decision, result.message, session=session
-            )
+            if forced and (failed or not result.notify or not message.strip()):
+                # A silent report's message is an internal note: never forward it as the notice.
+                message = self.fallback_notice(event, decision, incomplete=failed)
+            await self.queue(row["id"], event["source"], decision, message, session=session)
         row.update(
             status="processed",
             processed_at=now().isoformat(),
@@ -748,7 +819,7 @@ class ProactiveEngine:
             reason = t("proactive.reason.highest") if must_notify else t("proactive.reason.reminder") if explicit_reminder else ""
             recipient = t("proactive.recipient.session") if session and session != "owner" else t("proactive.recipient.owner")
             event_log(row["id"]).log(
-                Text("proactive.log.willNotify", recipient=recipient, value=Text("common.detail", detail=reason) if reason else "", brief=brief(result.message, 100))
+                Text("proactive.log.willNotify", recipient=recipient, value=Text("common.detail", detail=reason) if reason else "", brief=brief(message, 100))
             )
         else:
             event_log(row["id"]).log(Text("proactive.log.noNotify", brief=brief(result.reason, 120)))

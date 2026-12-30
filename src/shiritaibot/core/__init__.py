@@ -89,6 +89,21 @@ class ReplyAnchor:
     expires: float
 
 
+@dataclass(frozen=True, slots=True)
+class ReplyTiming:
+    input_chars: int = 0
+    streaming: bool = False
+
+    @contextmanager
+    def activate(self):
+        token = current_reply_timing.set(self)
+        try:
+            yield
+        finally:
+            current_reply_timing.reset(token)
+
+
+current_reply_timing: ContextVar[ReplyTiming] = ContextVar("current_reply_timing", default=ReplyTiming())
 current_reply: ContextVar[ReplyAnchor | None] = ContextVar("current_reply", default=None)
 model_usage_session: ContextVar[str] = ContextVar("model_usage_session", default="")
 model_usage_user: ContextVar[str] = ContextVar("model_usage_user", default="")
@@ -384,6 +399,7 @@ class Reply:
     calls: list[dict[str, Any]] = field(default_factory=list)
     usage: dict[str, Any] = field(default_factory=dict)
     opaque: dict[str, Any] = field(default_factory=dict)
+    streamed: bool = False
 
 
 NEEDS_INPUT = "NEEDS_INPUT:"

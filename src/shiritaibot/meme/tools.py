@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 
 from shiritaibot.auth.access import Services, scoped_record
-from shiritaibot.core import PublicError, Tool
+from shiritaibot.core import PublicError, Tool, fingerprint
 from shiritaibot.i18n import t
-from shiritaibot.llm.media import view_marker
+from shiritaibot.llm.media import locked_qq_file, read_qq_original, record_qq_expiry, view_marker
 from shiritaibot.meme.core import MEME_ID, download
 from shiritaibot.tools import schema
 
@@ -36,12 +36,19 @@ def meme_tools(app, services=None) -> list[Tool]:
         }
 
     async def meme_save(ctx, args):
-        record = await scoped_record(app.store, "qq_file", args["ref"], ctx.session, "memes.tools.refOtherSession")
-        cached = app.store.home / "media" / args["ref"]
-        try:
-            data = await asyncio.to_thread(cached.read_bytes)
-        except OSError:
-            data = await download(app.llm.client, record["data"].get("url", ""))
+        ref = args["ref"]
+        row = await scoped_record(app.store, "qq_file", ref, ctx.session, "memes.tools.refOtherSession")
+        cached = app.store.home / "media" / ref
+        async with locked_qq_file(app.store, cached, row) as record:
+            if not record:
+                raise PublicError("memes.tools.refOtherSession")
+            data = await asyncio.to_thread(read_qq_original, cached, record)
+            url = record["data"].get("url", "")
+            if data is None and isinstance(url, str) and url and record.get("expired_image_url_hash") != fingerprint(url):
+                data = await download(
+                    app.llm.client, url,
+                    on_error=lambda response: record_qq_expiry(response, app.store, ref, ctx.session, url),
+                )
         if data is None:
             raise PublicError("memes.tools.imageExpired")
         row = await core.ingest(

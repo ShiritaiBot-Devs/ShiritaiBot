@@ -3,6 +3,7 @@
     "source": "Models",
     "contextTooLong": "{display_name}'s estimated context exceeds its limit of {max_context}; skipped",
     "decisionFailed": "Decision model {display_name} failed ({failure})",
+    "retryDisconnect": "Connection lost before response headers ({error}); retry {retry}/{retries} in {delay}s",
     "candidateFailed": "{display_name} failed ({failure}); trying the next candidate model",
     "embeddingFailed": "Embedding model {display_name} failed ({failure})",
     "mediaSource": "Models"
@@ -51,6 +52,7 @@
     "noImage": "No image attached",
     "log": {
       "cacheFailed": "Couldn't write the QQ image cache",
+      "expired": "QQ image URL expired (-5503007). Further requests to this URL will be skipped.",
       "tooLarge": "The QQ image exceeds the download limit",
       "captionFailed": "Image description failed: {exc}",
       "unsupported": "The QQ image couldn't be converted to a supported format",

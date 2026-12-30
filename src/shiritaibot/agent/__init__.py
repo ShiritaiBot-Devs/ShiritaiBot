@@ -40,6 +40,7 @@ from shiritaibot.core import (
     Context,
     InteractionRequired,
     PublicError,
+    ReplyTiming,
     canonical,
     current_reply,
     delegated_workspace,
@@ -800,14 +801,15 @@ class AgentRuntime:
         finally:
             GOAL_USAGE.reset(token)
 
-    async def interjection_candidate(self, ctx: Context, text: str) -> str | None:
+    async def interjection_candidate(self, ctx: Context, text: str) -> tuple[str, bool] | None:
         """Generate without acquiring the passive actor, writing chat history or delivering."""
         assert ctx.interject and ctx.group and not ctx.owner
         locale, _ = await self.session_locale(ctx.session)
         with record_usage_for(ctx.session, ctx.user_id), use_locale(locale):
             return await self._turn(None, ctx, text)
 
-    async def _turn(self, actor: SessionActor | None, ctx: Context, text: str, *, attempt=None) -> str | None:
+    async def _turn(self, actor: SessionActor | None, ctx: Context, text: str, *, attempt=None) -> tuple[str, bool] | None:
+        input_chars = len(text)
         turn_started = now()
         settings = self.config.value
         # Resolve the collaboration boundary below, before the turn starts.
@@ -1046,6 +1048,13 @@ class AgentRuntime:
         # Response hooks can rewrite the entire output before it becomes visible.
         stream_text = stream and (hooks is None or not hooks.has("llm_response"))
         reply_stream = None
+
+        async def deliver_reply(session: str, body: str, *, grouped: bool = False) -> None:
+            with ReplyTiming(input_chars, streaming).activate():
+                if grouped and ctx.group_wake and self.deliver_group_reply:
+                    await self.deliver_group_reply(ctx.session, body, ctx.group_wake)
+                else:
+                    await self.deliver(session, body)
 
         async def finalize_reply_stream(text: str = "") -> str:
             nonlocal reply_stream
@@ -1448,6 +1457,7 @@ class AgentRuntime:
                         await hooks.call("llm_response", info, response)
                         if isinstance(response.text, str):
                             reply.text = response.text
+                    streaming = getattr(reply, "streamed", False) or stream or reply_stream is not None
                     waiting_text = ""
                     if attempt and not reply.calls and reply.text.lstrip().startswith(NEEDS_INPUT):
                         waiting_text = reply.text.lstrip().removeprefix(NEEDS_INPUT).strip()
@@ -1457,7 +1467,7 @@ class AgentRuntime:
                         body["status"] = "completed"
                         if reply.calls or not reply.text.strip():
                             return None
-                        return "<pass>" if _is_pass(reply.text) else reply.text.strip()
+                        return ("<pass>" if _is_pass(reply.text) else reply.text.strip()), streaming
                     if ctx.interject and not reply.calls and _is_pass(reply.text):
                         log.log("agent.log.noInterject")
                         body["status"] = "completed"
@@ -1492,11 +1502,11 @@ class AgentRuntime:
                         final = reply.text or t("agent.noDisplayable")
                         if not attempt or waiting_text:
                             if ctx.group_wake and self.deliver_group_reply:
-                                await self.deliver_group_reply(ctx.session, final, ctx.group_wake)
+                                await deliver_reply(ctx.session, final, grouped=True)
                             else:
                                 remaining_text = await finalize_reply_stream(final)
                                 if remaining_text:
-                                    await self.deliver(execution_session, remaining_text)
+                                    await deliver_reply(execution_session, remaining_text)
                         body["status"] = TurnState.WAITING_INPUT if waiting_text else TurnState.COMPLETED
                         return
                     if cfg.policy.max_steps == 1:
@@ -1506,7 +1516,7 @@ class AgentRuntime:
                     # deliver only their final structured notification decision.
                     if not proactive and not ctx.background and reply.text.strip():
                         log.log(Text("agent.log.reply", value=brief(reply.text, 1000)))
-                        await self.deliver(ctx.session, reply.text)
+                        await deliver_reply(ctx.session, reply.text)
                     report = None
                     for call in reply.calls:
                         function = call["function"]
@@ -1607,10 +1617,8 @@ class AgentRuntime:
                 log.warning(Text("agent.log.turnFailed", error=describe_error(exc)))
                 final = t("agent.execution.wrapFailed")
             await append({"role": "assistant", "content": final})
-            if ctx.group_wake and self.deliver_group_reply:
-                await self.deliver_group_reply(ctx.session, final, ctx.group_wake)
-            else:
-                await self.deliver(execution_session, final)
+            streaming = execution.wrap_streamed or stream
+            await deliver_reply(execution_session, final, grouped=True)
         except asyncio.CancelledError:
             body["status"] = "cancelled"
             log.log(Text("agent.log.turnCancelled", count=body['steps'], value=time.monotonic() - started))

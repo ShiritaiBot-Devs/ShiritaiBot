@@ -3,13 +3,14 @@
 import json
 import re
 
-from pydantic import Field
+from pydantic import ConfigDict, Field, model_validator
 
 from shiritaibot.core import Model
 from shiritaibot.i18n import localize, t
 
 BACKGROUND_SESSION = "background:"
 PREPARE_SESSION = BACKGROUND_SESSION + "proactive:"
+MESSAGE_LIMIT = 4000
 
 
 def is_background_session(session: str) -> bool:
@@ -17,9 +18,22 @@ def is_background_session(session: str) -> bool:
 
 
 class LoopResult(Model):
-    notify: bool
-    message: str = Field(min_length=1, max_length=4000)
-    reason: str = Field(min_length=1, max_length=2000)
+    model_config = ConfigDict(
+        json_schema_extra={
+            "if": {"properties": {"notify": {"const": True}}},
+            "then": {"properties": {"message": {"pattern": r"\S"}}},
+        }
+    )
+
+    notify: bool = Field(strict=True, description="proactive.report.notify")
+    message: str = Field(max_length=MESSAGE_LIMIT, description="proactive.report.message")
+    reason: str = Field(min_length=1, max_length=2000, description="proactive.report.reason")
+
+    @model_validator(mode="after")
+    def validate_message(self):
+        if self.notify and not self.message.strip():
+            raise ValueError("notify=true requires a non-blank message")
+        return self
 
 
 _LOOP_KEYS = ("notify", "message", "reason")
@@ -87,26 +101,7 @@ REPORT_SPEC = {
     "function": {
         "name": REPORT_TOOL,
         "description": "proactive.report.description",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "notify": {"type": "boolean", "description": "proactive.report.notify"},
-                "message": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 4000,
-                    "description": "proactive.report.message",
-                },
-                "reason": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 2000,
-                    "description": "proactive.report.reason",
-                },
-            },
-            "required": ["notify", "message", "reason"],
-            "additionalProperties": False,
-        },
+        "parameters": LoopResult.model_json_schema(),
     },
 }
 

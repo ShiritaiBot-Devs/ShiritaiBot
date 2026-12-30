@@ -122,6 +122,7 @@ class Application:
 
         self.adapters = AdapterHub(self.config, self.vault, self.store, adapters=self.adapter_types)
         self.adapters.voice = self.stt.channel_audio
+        self.adapters.prefetch_image = self.llm.prefetch_image
         self.team = TeamDirectory(self)
         self.permissions.approval_endpoint = self.team.connected
         self.adapters.team = self.team

@@ -4,6 +4,8 @@ import asyncio
 import hashlib
 import json
 import math
+import socket
+import ssl
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
@@ -13,6 +15,7 @@ from typing import Any
 import httpx
 
 from shiritaibot.agent.goals import GOAL_USAGE
+from shiritaibot.api.proactive import REPORT_TOOL
 from shiritaibot.core import (
     PublicError,
     Reply,
@@ -23,7 +26,7 @@ from shiritaibot.core import (
     turn_context_usage,
     uid,
 )
-from shiritaibot.core.errors import describe_error
+from shiritaibot.core.errors import describe_error, exception_causes
 from shiritaibot.core.logs import get_logger
 from shiritaibot.i18n import Text, t
 from shiritaibot.llm.media import ImageResolver
@@ -418,6 +421,10 @@ def request_payload(
                     declaration["parameters"]["properties"]["arguments"] = {
                         "type": "string", "description": t("tools.deferred.jsonArguments"),
                     }
+                elif declaration["name"] == REPORT_TOOL:
+                    # Gemini's parameters dialect has no if/then. LoopResult enforces the rule.
+                    declaration["parameters"].pop("if", None)
+                    declaration["parameters"].pop("then", None)
             body["tools"] = [{"functionDeclarations": declarations}]
         return f"/models/{model}:generateContent", body
     raise PublicError("llm.protocolUnsupported")
@@ -512,6 +519,22 @@ def context_rejected(exc: Exception) -> bool:
     )) or ("input token count" in message and "exceeds the maximum" in message)
 
 
+def retryable_disconnect(exc: httpx.TransportError) -> bool:
+    if isinstance(exc, httpx.RemoteProtocolError):
+        # httpcore also raises RemoteProtocolError for malformed HTTP/1.1 responses.
+        if str(exc) != "Server disconnected without sending a response.":
+            return False
+    elif not isinstance(exc, (httpx.ConnectError, httpx.ReadError, httpx.WriteError)):
+        return False
+    # HTTPX wraps both a dropped TLS handshake and certificate errors in ConnectError.
+    for cause in exception_causes(exc):
+        if isinstance(cause, ssl.SSLError) and not isinstance(cause, ssl.SSLEOFError):
+            return False
+        if isinstance(cause, socket.gaierror) and cause.errno != socket.EAI_AGAIN:
+            return False
+    return True
+
+
 def response_error_code(response: httpx.Response) -> str | None:
     try:
         return response.json()["error"]["code"]
@@ -589,6 +612,9 @@ class ProviderManager:
     def __init__(self, config, vault, store):
         self.config, self.vault, self.store = config, vault, store
         self.client = httpx.AsyncClient(follow_redirects=False, timeout=120)
+        self.image_prefetches: dict[str, asyncio.Task] = {}
+        self._image_slots = asyncio.Semaphore(3)
+        self._closing = False
         self.slots = RequestSlots(config)
         self.subscriptions = SubscriptionAccounts(vault, store)
         self.calibrator = TokenCalibrator()
@@ -626,7 +652,53 @@ class ProviderManager:
                 result[provider_id] = len(stamps)
         return result
 
+    def prefetch_image(self, scope: str, ref: str, mode: str = "chat") -> None:
+        """Warm passive group images without blocking the OneBot event consumer."""
+        if self._closing or ref in self.image_prefetches or len(self.image_prefetches) >= 16:
+            return  # A burst can still use the normal on-demand path.
+        settings = self.config.value
+        cfg = settings.with_session_routes(scope)
+        enabled = set(cfg.text_generation_models())
+        image_models = {m.id for m in cfg.models if m.id in enabled and "image" in m.modalities}
+        caption = cfg.vision.caption and not image_models.isdisjoint(cfg.routes.get("vision", ()))
+        if not image_models or not (cfg.vision.max_images or caption):
+            return
+
+        async def fetch():
+            try:
+                # AgentRuntime.route can split Agent turns. Interjections always use Chat.
+                routes = {"agent"} if mode == "agent" else {"chat"}
+                if mode == "agent" and cfg.agent_split and cfg.routes.get("router"):
+                    routes.add("agent_chat")
+                group = cfg.group_context
+                if group.interject_mode == "heartflow" or (
+                    group.interject_mode == "simple" and group.interject_probability > 0
+                ):
+                    routes.add("chat")
+                candidates = {m for route in routes for m in cfg.routes.get(route, ())}
+                # /model only applies to eligible speakers. A later turn may use either.
+                usable = enabled if caption else image_models
+                if candidates.isdisjoint(usable):
+                    selected = await self.store.get("session_model", scope)
+                    if not selected or selected.get("model") not in usable:
+                        return
+                async with asyncio.timeout(30), self._image_slots:
+                    # Reloads can revoke group access while a download is still queued.
+                    if self.config.value is not settings:
+                        return
+                    await ImageResolver(self, scope, cfg).load_bytes(ref, prefetch=True)
+            except Exception as exc:
+                log.debug("llm.media.log.cacheFailed", exc=exc)
+
+        task = asyncio.create_task(fetch())
+        self.image_prefetches[ref] = task
+        task.add_done_callback(lambda _: self.image_prefetches.pop(ref, None))
+
     async def close(self) -> None:
+        self._closing = True
+        for task in self.image_prefetches.values():
+            task.cancel()
+        await asyncio.gather(*self.image_prefetches.values(), return_exceptions=True)
         await self.client.aclose()
 
     async def _request(
@@ -635,6 +707,7 @@ class ProviderManager:
         async def send(client):
             for attempt in range(provider.max_retries + 1):
                 delay = min(20, 2**attempt)
+                response = None
                 try:
                     started = time.monotonic()
                     async with self.slots.slot(model_usage_user.get()):
@@ -658,7 +731,7 @@ class ProviderManager:
                                     response.status_code,
                                     json=data,
                                     request=response.request,
-                                    extensions={"model_timing": {**timing, "requested_at": requested_at}},
+                                    extensions={"streamed": True, "model_timing": {**timing, "requested_at": requested_at}},
                                 )
                             if stream_protocol == PROTOCOL and response.is_success:
                                 raise ResponseStreamError(None)
@@ -669,6 +742,17 @@ class ProviderManager:
                         raise
                     if on_text:
                         on_text("")
+                except httpx.TransportError as exc:
+                    # A response may already have emitted SSE deltas. Never replay it on disconnect.
+                    if response is not None or attempt == provider.max_retries or not retryable_disconnect(exc):
+                        raise
+                    log.info(
+                        Text(
+                            "llm.log.retryDisconnect", error=type(exc).__name__, delay=delay,
+                            retry=attempt + 1, retries=provider.max_retries,
+                        ),
+                        provider.id,
+                    )
                 else:
                     if (
                         response.status_code not in {429, 500, 502, 503, 504}
@@ -998,6 +1082,7 @@ class ProviderManager:
                     body.pop("prompt_cache_key")
                     response = await generate(body)
                 reply = parse_reply(protocol, model.model, response.json(), opaque_key=opaque_key)
+                reply.streamed = response.extensions.get("streamed", False)
                 if subscription:
                     self.subscriptions.clear_limit(provider.id, started)
                 await self._record_call(

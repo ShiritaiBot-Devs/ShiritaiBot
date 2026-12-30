@@ -624,6 +624,30 @@
     "onebot_forward_threshold": {
       "label": "折叠触发长度（字符）",
       "help": "开启长消息折叠后，回复正文超过这个长度时触发。"
+    },
+    "segmented_replies": {
+      "label": "分段回复",
+      "help": "未触发折叠时，按顺序发送各段。流式回复不额外等待。"
+    },
+    "reply_segment_threshold": {
+      "label": "分段行数阈值",
+      "help": "仅在拆分后的段数小于此值时分开发送。例如设为 5 时，拆成 2 至 4 段的回复会分开发送。"
+    },
+    "reply_separators": {
+      "label": "分隔符",
+      "help": "连续填写分隔字符，用 \\n 表示换行。默认按单个中英文逗号、句号和换行拆分，保留标点。"
+    },
+    "reply_delay_mode": {
+      "label": "段间等待方式",
+      "help": "模拟等待按输入每字 0.2 秒加上下一段每字 0.3 秒计算。输入不足 10 字时只计算下一段。",
+      "options": {
+        "fixed": "固定时间",
+        "standard_delay": "模拟等待时间"
+      }
+    },
+    "reply_delay_seconds": {
+      "label": "固定间隔（秒）",
+      "help": "仅固定时间模式生效。设为 0 时连续发送。"
     }
   },
   "persona": {

@@ -6,6 +6,7 @@
     "entityName": "Saving an entity needs a name, or entity to name the entity to update",
     "param": {
       "entityKind": "Required for new entities",
+      "factEventRequired": "Required when kind is fact or event",
       "participants": "Existing entity names, aliases or e IDs",
       "time": "Absolute year, month, date or datetime to the minute",
       "view": "List entities with noisy aliases or candidates unseen for 90 days.",
@@ -17,7 +18,7 @@
     "get": "Show the details of one memory: original evidence and source, what it replaced, and related conflicts; for an entity, its aliases, facts, and related events. Entity details include alias sources in alias_details, platform identities and conflict IDs.",
     "forget": "Forget a memory (archive it so it's no longer searched and won't be learned again automatically). Use only when the owner asks, or confirms it's wrong.",
     "resolve": "Resolve a conflict using the authorized user's verbatim answer this turn as owner_quote. Use keep:<ID>, both_valid, neither, same_entity or different_entity.",
-    "save": "Save an entity, a fact about an entity, or an event. Use absolute dates and quote evidence for facts and events verbatim from the owner's message or a tool result this turn."
+    "save": "Save an entity, a fact about an entity, or an event. When kind is fact or event, both content and evidence are required. Copy evidence verbatim from the current turn (the owner's message or a tool result). Use absolute dates. Do not use relative time expressions such as “yesterday” or “last week” in content and summary."
   },
   "log": {
     "source": "Memory",

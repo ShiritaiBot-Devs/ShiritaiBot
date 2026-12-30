@@ -580,7 +580,11 @@ class WatchManager:
             self.pending(
                 row,
                 "watch.failed",
-                {"instructions": t("watch.probeFailed"), "evidence": row["last_probe_error"]},
+                {
+                    "instructions": t("watch.probeFailed"),
+                    "evidence": row["last_probe_error"],
+                    "state": "retrying",
+                },
                 "pending_alert",
             )
 
@@ -593,7 +597,7 @@ class WatchManager:
             row["next_check"] = row["retry_at"]
         if row["errors"] >= self.cfg.max_errors:
             row.update(status="error", next_check=None, pending_alert=None)
-            self.pending(row, "watch.failed", {"evidence": row["last_error"]})
+            self.pending(row, "watch.failed", {"evidence": row["last_error"], "state": "stopped"})
         self.record(row, result, data, row["last_error"])
         await self.save(row)
         await self.deliver(row)

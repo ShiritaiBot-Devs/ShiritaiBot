@@ -624,6 +624,30 @@
     "onebot_forward_threshold": {
       "label": "Fold replies longer than (characters)",
       "help": "With folding on, replies longer than this are folded."
+    },
+    "segmented_replies": {
+      "label": "Split replies",
+      "help": "Send short replies in order when folding does not apply. Streamed replies skip the delay."
+    },
+    "reply_segment_threshold": {
+      "label": "Segment threshold",
+      "help": "Split only when the number of segments is below this value. A threshold of 5 allows 2 to 4 segments."
+    },
+    "reply_separators": {
+      "label": "Separators",
+      "help": "Enter characters together. Use \\n for line breaks. Single Chinese and English commas and periods are kept at the end of each segment."
+    },
+    "reply_delay_mode": {
+      "label": "Delay between segments",
+      "help": "Simulated delay adds 0.2 seconds per input character for inputs of at least 10 characters and 0.3 seconds per character in the next segment.",
+      "options": {
+        "fixed": "Fixed",
+        "standard_delay": "Simulated"
+      }
+    },
+    "reply_delay_seconds": {
+      "label": "Fixed interval (seconds)",
+      "help": "Applies to fixed delays only. Set to 0 for immediate delivery."
     }
   },
   "persona": {

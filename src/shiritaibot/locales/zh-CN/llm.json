@@ -3,6 +3,7 @@
     "source": "模型",
     "contextTooLong": "{display_name} 的估算上下文超过上限 {max_context}，跳过",
     "decisionFailed": "决策模型 {display_name} 调用失败（{failure}）",
+    "retryDisconnect": "收到响应头前连接中断（{error}），{delay} 秒后重试（{retry}/{retries}）",
     "candidateFailed": "{display_name} 调用失败（{failure}），尝试下一个候选模型",
     "embeddingFailed": "Embedding 模型 {display_name} 调用失败（{failure}）",
     "mediaSource": "模型"
@@ -50,6 +51,7 @@
     "noImage": "未附带图片",
     "log": {
       "cacheFailed": "QQ 图片缓存写入失败",
+      "expired": "QQ 图片链接已过期（-5503007），后续将跳过该地址。",
       "tooLarge": "QQ 图片超过下载上限",
       "captionFailed": "图像转述失败：{exc}",
       "unsupported": "QQ 图片无法转换成受支持的图像",
