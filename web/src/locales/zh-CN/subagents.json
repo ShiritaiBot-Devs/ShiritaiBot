@@ -15,6 +15,7 @@
     "noResume": "此实例不支持续接。",
     "restart": "重新发起",
     "details": "运行详情",
+    "outputClipped": "输出过长，部分内容已省略。",
     "clipped": "已省略部分进度",
     "queued": "排队中",
     "running": "运行中",

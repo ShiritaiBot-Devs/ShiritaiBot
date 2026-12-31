@@ -15,6 +15,7 @@
     "noResume": "This instance cannot resume.",
     "restart": "Start again",
     "details": "Run details",
+    "outputClipped": "Some output was omitted.",
     "clipped": "Some progress was omitted",
     "queued": "Queued",
     "running": "Running",

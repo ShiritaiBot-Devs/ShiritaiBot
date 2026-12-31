@@ -244,6 +244,7 @@ export interface ApiClient {
     page: number,
     pageSize: number,
     approvalFilter?: "pending" | "history",
+    filters?: { mode: string; status: string },
   ): Promise<Paginated<RecordMap[K]>>;
   stats(hours: number, session?: string): Promise<Statistics>;
   statsSessions(): Promise<string[]>;
@@ -386,6 +387,7 @@ export interface ApiClient {
   sendAgent(id: string, message: string): Promise<SubagentRunRecord>;
   agentMessages(
     id: string,
+    fromRound?: number,
   ): Promise<{ run: SubagentRunRecord; rounds: AgentRound[] }>;
   cancelSubagent(id: string): Promise<unknown>;
   detectSubagent(id: string): Promise<unknown>;
@@ -641,6 +643,7 @@ export function createClient(getToken: () => string): ApiClient {
       page: number,
       pageSize: number,
       approvalFilter = "",
+      filters = {},
     ) =>
       request<Paginated<RecordMap[K]>>(
         "/records/" +
@@ -650,6 +653,7 @@ export function createClient(getToken: () => string): ApiClient {
             page: String(page),
             page_size: String(pageSize),
             approval_filter: approvalFilter,
+            ...filters,
           }),
       ),
     stats: (hours, session) => {
@@ -952,9 +956,12 @@ export function createClient(getToken: () => string): ApiClient {
         "POST",
         { message },
       ),
-    agentMessages: (id) =>
+    agentMessages: (id, fromRound = 0) =>
       request<{ run: SubagentRunRecord; rounds: AgentRound[] }>(
-        "/subagents/" + encodeURIComponent(id) + "/messages",
+        "/subagents/" +
+          encodeURIComponent(id) +
+          "/messages?from_round=" +
+          fromRound,
       ),
     cancelSubagent: (id) =>
       request("/subagents/" + encodeURIComponent(id) + "/cancel", "POST"),

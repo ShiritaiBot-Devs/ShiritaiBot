@@ -15,13 +15,21 @@ import {
   statusKey,
   statuses,
 } from "../chat/SubagentChat";
+import { PageNavigation, PAGE_SIZE } from "../../ui/PageNavigation";
 import { MonitorRecord } from "./MonitorRecord";
 
 export function SubagentRuns({ client, act }: PageProps) {
   const { t } = useTranslation(["subagents", "common"]);
+  const [source, setSource] = useState("");
+  const [status, setStatus] = useState("");
+  const [page, setPage] = useState(1);
   const runs = useQuery({
-    queryKey: ["records", "subagent_run"],
-    queryFn: () => client.records("subagent_run"),
+    queryKey: ["records", "subagent_run", source, status, page],
+    queryFn: () =>
+      client.recordsPage("subagent_run", page, PAGE_SIZE, undefined, {
+        mode: source,
+        status,
+      }),
     refetchInterval: 4000,
   });
   const [stopping, setStopping] = useState<string | null>(null);
@@ -33,15 +41,9 @@ export function SubagentRuns({ client, act }: PageProps) {
       setStopping(null);
     }
   }
-  const [source, setSource] = useState("");
-  const [status, setStatus] = useState("");
   const [expanded, expand] = useState("");
   const [dialog, openDialog] = useState<string | null>(null);
-  const visible = runs.data?.filter(
-    (r) =>
-      (!source || (r.mode || "delegated") === source) &&
-      (!status || r.status === status),
-  );
+  const visible = runs.data?.items;
   const choices = (
     keys: (
       "source" | "status" | "direct" | "delegated" | (typeof statuses)[number]
@@ -69,13 +71,19 @@ export function SubagentRuns({ client, act }: PageProps) {
         <ChoiceMenu
           label={t("chat.source")}
           value={source}
-          onChange={setSource}
+          onChange={(value) => {
+            setSource(value);
+            setPage(1);
+          }}
           options={choices(["source", "direct", "delegated"])}
         />
         <ChoiceMenu
           label={t("chat.status")}
           value={status}
-          onChange={setStatus}
+          onChange={(value) => {
+            setStatus(value);
+            setPage(1);
+          }}
           options={choices(["status", ...statuses])}
         />
       </div>
@@ -145,6 +153,15 @@ export function SubagentRuns({ client, act }: PageProps) {
       ))}
       {visible?.length === 0 && (
         <EmptyState icon={Bot} text={t("runs.empty")} />
+      )}
+      {runs.data && (
+        <PageNavigation
+          label={t("runs.title")}
+          page={runs.data.page}
+          total={runs.data.total}
+          loading={runs.isFetching}
+          onChange={setPage}
+        />
       )}
     </section>
   );

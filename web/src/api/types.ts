@@ -1073,6 +1073,7 @@ export interface AgentInstance {
   permissions: Record<string, unknown>;
   resumable: boolean;
   streaming: boolean;
+  tool_progress: boolean;
 }
 export interface AgentRound {
   round: number;
@@ -1087,6 +1088,7 @@ export interface AgentRound {
   elapsed_ms?: number;
   exit_code?: number;
   events_truncated?: boolean;
+  truncated?: boolean;
 }
 export interface SubagentRunRecord {
   custom_workspace?: boolean;

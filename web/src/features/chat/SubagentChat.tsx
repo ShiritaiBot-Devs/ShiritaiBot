@@ -137,6 +137,7 @@ function Turn({
           {turn.stderr && <pre>stderr · {turn.stderr}</pre>}
         </details>
       )}
+      {turn.truncated && <small>{t("chat.outputClipped")}</small>}
       {output && (
         <MessageTimeline
           client={client}
@@ -165,9 +166,29 @@ export function AgentChat({
   const [path, setPath] = useState(initialPath?.custom ? initialPath.path : "");
   const [text, edit] = useState("");
   const [busy, setBusy] = useState(false);
+  const cache = useQueryClient();
   const history = useQuery({
     queryKey: ["agent-messages", runId],
-    queryFn: () => client.agentMessages(runId),
+    queryFn: async ({ queryKey }) => {
+      // Completed rounds are immutable. Refresh the active round and any later turns.
+      const previous =
+        cache.getQueryData<Awaited<ReturnType<typeof client.agentMessages>>>(
+          queryKey,
+        );
+      const last = previous?.rounds.at(-1);
+      const start = last
+        ? last.round + (["queued", "running"].includes(last.status) ? 0 : 1)
+        : 0;
+      const next = await client.agentMessages(runId, start);
+      if (!previous || !start) return next;
+      return {
+        ...next,
+        rounds: [
+          ...previous.rounds.filter((turn) => turn.round < start),
+          ...next.rounds,
+        ],
+      };
+    },
     enabled: !!runId,
     refetchInterval: (query) =>
       ["running", "queued"].includes(query.state.data?.run.status ?? "")

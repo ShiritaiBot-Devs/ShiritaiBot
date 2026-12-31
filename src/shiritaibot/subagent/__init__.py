@@ -182,6 +182,7 @@ class OutputParser:
         self.complete = kind not in {*STREAMED, "claude_code"}
         self.texts: deque[str] = deque()
         self.text_size = 0
+        self.text_clipped = False
         self.calls: dict = {}
         self.final: dict | None = None
         self.progress: Callable[[str, str], None] = lambda kind, text: None
@@ -194,6 +195,7 @@ class OutputParser:
         self.text_size += len(text)
         # Long runs narrate a lot; only the latest text can reach the stored result.
         while self.text_size > TEXT_LIMIT and len(self.texts) > 1:
+            self.text_clipped = True
             self.text_size -= len(self.texts.popleft())
 
     def feed(self, line: bytes | str) -> None:
@@ -386,6 +388,7 @@ class SubagentManager:
         self.config, self.store, self.home, self.emit = config, store, home, emit
         self.live: dict[str, dict] = {}
         self.last_progress: dict[str, float] = {}
+        self.finishing: set[str] = set()
         self.tasks: dict[str, asyncio.Task] = {}
         self.goals: Goals | None = None
         self.slots = asyncio.Condition()
@@ -661,13 +664,20 @@ class SubagentManager:
         log.log(Text("subagent.log.resumed", id=config.id, round=row['round'], brief=brief(message, 80)), key[:8])
         return row
 
-    async def messages(self, ctx: Context, key: str) -> dict:
+    async def messages(self, ctx: Context, key: str, from_round: int = 0) -> dict:
         row = delegation.require_run(ctx, await self.store.get("subagent_run", key))
-        rounds = {r["round"]: r for r in await self.store.list("subagent_round", key, limit=-1)}
         current = row.get("round", 0)
-        if current not in rounds:
-            rounds[current] = {**round_snapshot(row), **self.live.get(key, {})}
-        return {"run": row, "rounds": [rounds[i] for i in sorted(rounds)]}
+        # During live updates use the indexed record key instead of scanning older turns.
+        if from_round > current:
+            return {"run": row, "rounds": []}
+        if from_round == current:
+            saved = await self.store.get("subagent_round", f"{key}:{current}")
+            rounds = [saved] if saved else []
+        else:
+            rounds = await self.store.subagent_rounds(key, from_round)
+        if current >= from_round and (not rounds or rounds[-1]["round"] < current):
+            rounds.append({**round_snapshot(row), **self.live.get(key, {})})
+        return {"run": row, "rounds": rounds}
 
     def progress(self, key: str, kind: str, text: str) -> None:
         events = self.live[key]["events"]
@@ -708,6 +718,7 @@ class SubagentManager:
                         key, ctx, config, workspace, prompt, self.notes(ctx) + prompt_text("SUBAGENT_UNATTENDED", marker=NEEDS_INPUT),
                         progress=lambda kind, text: self.progress(key, kind, text),
                     )
+                    record.update(result=clip(summary, TEXT_LIMIT), truncated=len(summary) > TEXT_LIMIT)
                     question = question_in(summary)
                     row.update(
                         status="needs_input" if question else "completed", result=clip(summary)
@@ -742,11 +753,16 @@ class SubagentManager:
                     ),
                     key[:8],
                 )
-            record.update(round_snapshot(row), prompt=prompt, elapsed_ms=round((time.monotonic() - started) * 1000))
-            self.last_progress.pop(key, None)
-            self.live.pop(key, None)
-            await self.store.put("subagent_round", f"{key}:{row.get('round', 0)}", record, key)
-            await self.store.put("subagent_run", key, row, ctx.session)
+            # Cancellation may stop execution, but must not interrupt the final commit.
+            self.finishing.add(key)
+            try:
+                snapshot = {**round_snapshot(row), **record, "prompt": prompt}
+                snapshot["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+                await self.store.finish_subagent(row, snapshot)
+            finally:
+                self.finishing.discard(key)
+                self.last_progress.pop(key, None)
+                self.live.pop(key, None)
             if self.tasks.get(key) is asyncio.current_task():
                 self.tasks.pop(key, None)
             direct = row.get("mode") == "direct"
@@ -817,11 +833,16 @@ class SubagentManager:
             # A denial the agent could not work around means it is stuck, not done.
             question = question or prompt_text("SUBAGENT_DENIED_SUMMARY", denied=denied)
         stderr = result["stderr"].strip()
-        if "id" in row and row["id"] in self.live:
-            self.live[row["id"]].update(stderr=stderr[-STDERR_TAIL:], denied=parsed["denied"])
         if failed and stderr:
             # Only on failure: the root cause is often only on stderr; success stays quiet.
             summary += prompt_text("SUBAGENT_STDERR_TAIL", stderr=stderr[-STDERR_TAIL:])
+        if "id" in row and row["id"] in self.live:
+            # The owner timeline retains more than the bounded summary sent to Main.
+            self.live[row["id"]].update(
+                stderr=stderr[-STDERR_TAIL:], denied=parsed["denied"],
+                result=clip(summary, TEXT_LIMIT - len(notice)) + notice,
+                truncated=result["truncated"] or parser.text_clipped or len(summary) + len(notice) > TEXT_LIMIT,
+            )
         row.update(
             status="needs_input"
             if question
@@ -843,8 +864,9 @@ class SubagentManager:
         if task:
             # A just-scheduled run must enter its finally block to persist cancellation.
             await asyncio.sleep(0)
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+            if self.tasks.get(key) is task and key not in self.finishing and not task.cancelling():
+                task.cancel()
+            await asyncio.gather(asyncio.shield(task), return_exceptions=True)
 
     async def close(self) -> None:
         await asyncio.gather(*(self.cancel(key) for key in list(self.tasks)))

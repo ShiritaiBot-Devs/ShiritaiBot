@@ -779,6 +779,8 @@ def create_app(
         kind: str,
         page: int | None = Query(default=None, ge=1),
         page_size: int = Query(default=20, ge=1, le=100),
+        mode: Literal["", "direct", "delegated"] = "",
+        status: str = Query(default="", max_length=32),
         approval_filter: str = Query(default="", pattern=r"^(pending|history)?$"),
     ):
         if kind not in {
@@ -801,7 +803,7 @@ def create_app(
         }:
             raise HTTPException(404)
         if page is not None:
-            return await runtime.store.page(kind, page, page_size, approval_filter)
+            return await runtime.store.page(kind, page, page_size, approval_filter, mode=mode, status=status)
         return await runtime.store.list(kind)
 
     @api.get("/api/logs/raw", dependencies=protected)
@@ -1817,7 +1819,8 @@ def create_app(
 
         return [
             {"id": item["id"], "kind": item["kind"], "permissions": item["permissions"],
-             "resumable": item["kind"] != "generic", "streaming": item["kind"] in STREAMED}
+             "resumable": item["kind"] != "generic", "streaming": item["kind"] in STREAMED,
+             "tool_progress": item["kind"] in STREAMED or item["kind"] == "shiritaibot"}
             for item in runtime.subagents.instances()
         ]
 
@@ -1835,8 +1838,8 @@ def create_app(
         return await runtime.subagents.send(runtime.permissions.context(web_owner_context()), key, body.message)
 
     @api.get("/api/subagents/{key}/messages", dependencies=protected)
-    async def subagent_messages(key: str):
-        return await runtime.subagents.messages(runtime.permissions.context(web_owner_context()), key)
+    async def subagent_messages(key: str, from_round: int = Query(default=0, ge=0, le=2147483647)):
+        return await runtime.subagents.messages(runtime.permissions.context(web_owner_context()), key, from_round)
 
     @api.post("/api/subagents/{key}/cancel", dependencies=protected)
     async def cancel(key: str):
