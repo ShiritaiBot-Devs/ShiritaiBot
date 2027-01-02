@@ -82,7 +82,7 @@ export function ContextGauge({
   );
 }
 
-export function Composer(props: ComposerProps) {
+export function Composer(props: ComposerProps & { target?: React.ReactNode }) {
   const { t } = useTranslation(["composer", "permissions"]);
   const state = useComposer(props);
   const source = state.catalog?.policy_source;
@@ -169,6 +169,7 @@ export function Composer(props: ComposerProps) {
         else state.send();
       }}
     >
+      {props.target}
       <ChatAttachments
         client={props.client}
         session={props.session}

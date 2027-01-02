@@ -155,6 +155,16 @@ class WebChatUpdate(Model):
     pinned: bool | None = None
 
 
+class DirectRunInput(Model):
+    instance: str = Field(min_length=1, max_length=200)
+    prompt: str = Field(min_length=1, max_length=16000, pattern=r"\S")
+    workspace: str | None = Field(default=None, max_length=4096)
+
+
+class SubagentReply(Model):
+    message: str = Field(min_length=1, max_length=4000, pattern=r"\S")
+
+
 class WebWorkspaceInput(Model):
     path: str = Field(max_length=4096)
     create: bool = False
@@ -769,6 +779,8 @@ def create_app(
         kind: str,
         page: int | None = Query(default=None, ge=1),
         page_size: int = Query(default=20, ge=1, le=100),
+        mode: Literal["", "direct", "delegated"] = "",
+        status: str = Query(default="", max_length=32),
         approval_filter: str = Query(default="", pattern=r"^(pending|history)?$"),
     ):
         if kind not in {
@@ -791,7 +803,7 @@ def create_app(
         }:
             raise HTTPException(404)
         if page is not None:
-            return await runtime.store.page(kind, page, page_size, approval_filter)
+            return await runtime.store.page(kind, page, page_size, approval_filter, mode=mode, status=status)
         return await runtime.store.list(kind)
 
     @api.get("/api/logs/raw", dependencies=protected)
@@ -1192,10 +1204,10 @@ def create_app(
                     if body.create:
                         await require_idle_workspace(session)
                         await asyncio.to_thread(path.mkdir, parents=True, exist_ok=True)
-                    path = await asyncio.to_thread(path.resolve, strict=True)
-                    if not await asyncio.to_thread(path.is_dir):
-                        raise HTTPException(422, t("web.workspaceUnavailable"))
-                except (OSError, RuntimeError) as exc:
+                    from shiritaibot.subagent import checked_workspace
+
+                    path = await checked_workspace(path)
+                except (OSError, PublicError) as exc:
                     raise HTTPException(422, t("web.workspaceUnavailable")) from exc
             # A subagent can be resumed by another session or wake its parent goal.
             async with runtime.subagents.enqueue_lock, runtime.runtime.goals.lock(session):
@@ -1800,6 +1812,34 @@ def create_app(
     async def reconnect_mcp(key: str):
         async with runtime.configure_lock:
             return await runtime.mcp.reconnect(key)
+
+    @api.get("/api/subagents/instances", dependencies=protected)
+    async def subagent_instances():
+        from shiritaibot.subagent import STREAMED
+
+        return [
+            {"id": item["id"], "kind": item["kind"], "permissions": item["permissions"],
+             "resumable": item["kind"] != "generic", "streaming": item["kind"] in STREAMED,
+             "tool_progress": item["kind"] in STREAMED or item["kind"] == "shiritaibot"}
+            for item in runtime.subagents.instances()
+        ]
+
+    @api.post("/api/subagents/runs", dependencies=protected)
+    async def direct_run(body: DirectRunInput):
+        ctx = replace(web_owner_context(), session="web:" + uid())
+        ctx = runtime.permissions.context(replace(ctx, memory_profile=runtime.config.value.context_memory(ctx)))
+        return await runtime.subagents.start(
+            ctx, body.instance, body.prompt, direct=True,
+            workspace=Path(body.workspace) if body.workspace else None,
+        )
+
+    @api.post("/api/subagents/{key}/send", dependencies=protected)
+    async def subagent_reply(key: str, body: SubagentReply):
+        return await runtime.subagents.send(runtime.permissions.context(web_owner_context()), key, body.message)
+
+    @api.get("/api/subagents/{key}/messages", dependencies=protected)
+    async def subagent_messages(key: str, from_round: int = Query(default=0, ge=0, le=2147483647)):
+        return await runtime.subagents.messages(runtime.permissions.context(web_owner_context()), key, from_round)
 
     @api.post("/api/subagents/{key}/cancel", dependencies=protected)
     async def cancel(key: str):

@@ -1067,7 +1067,33 @@ export interface RoutineRecord {
   next_fire: number | null;
 }
 
+export interface AgentInstance {
+  id: string;
+  kind: string;
+  permissions: Record<string, unknown>;
+  resumable: boolean;
+  streaming: boolean;
+  tool_progress: boolean;
+}
+export interface AgentRound {
+  round: number;
+  prompt: string;
+  result?: string;
+  error?: string;
+  question?: string;
+  status: string;
+  events?: { kind: string; text: string }[];
+  denied?: string[];
+  stderr?: string;
+  elapsed_ms?: number;
+  exit_code?: number;
+  events_truncated?: boolean;
+  truncated?: boolean;
+}
 export interface SubagentRunRecord {
+  custom_workspace?: boolean;
+  mode?: "direct" | "delegated";
+  kind?: string;
   id: string;
   scope?: string;
   instance: string;

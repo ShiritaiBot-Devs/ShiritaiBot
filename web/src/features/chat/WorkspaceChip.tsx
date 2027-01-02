@@ -13,10 +13,12 @@ export function WorkspaceChip({
   session,
   disabled,
   data,
+  onPick,
 }: PageProps & {
   session: string;
   disabled: boolean;
   data?: ChatWorkspaceInfo;
+  onPick?: (value: string) => void;
 }) {
   const { t } = useTranslation(["composer", "common"]);
   const { mutateAsync, isPending: saving } = useWorkspaceChange(client);
@@ -26,6 +28,11 @@ export function WorkspaceChip({
 
   async function save(value: string, create = false) {
     if (saving || disabled) return;
+    if (onPick) {
+      onPick(value);
+      setOpen(false);
+      return;
+    }
     await act(async () => {
       const result = await mutateAsync({ session, path: value, create });
       if ("missing" in result) {

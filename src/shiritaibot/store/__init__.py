@@ -364,6 +364,27 @@ class Store:
         self.bus.emit({"kind": kind, "id": key})
         return body
 
+    async def finish_subagent(self, row: dict, record: dict) -> None:
+        """Publish the terminal state only after both records are durable."""
+        key = row["id"]
+        turn = f"{key}:{record['round']}"
+        stamp = now().timestamp()
+        async with self.transaction() as db:
+            await db.executemany(PUT_RECORD, [
+                ("subagent_round", turn, key, canonical({**record, "id": turn, "scope": key}), stamp, stamp),
+                ("subagent_run", key, row["scope"], canonical(row), stamp, stamp),
+            ])
+        self.bus.emit({"kind": "subagent_round", "id": turn})
+        self.bus.emit({"kind": "subagent_run", "id": key})
+
+    async def subagent_rounds(self, key: str, start: int) -> list[dict]:
+        rows = await self.query(
+            "SELECT data FROM records WHERE kind='subagent_round' AND scope=? "
+            "AND json_extract(data, '$.round') >= ? ORDER BY json_extract(data, '$.round')",
+            (key, start),
+        )
+        return [json.loads(row["data"]) for row in rows]
+
     @asynccontextmanager
     async def transaction(self):
         async with self.lock:
@@ -400,8 +421,19 @@ class Store:
     async def delete(self, kind: str, key: str) -> None:
         await self.execute("DELETE FROM records WHERE kind=? AND id=?", (kind, key))
 
-    async def page(self, kind: str, page: int, page_size: int, approval_filter: str = "") -> dict:
+    async def page(
+        self, kind: str, page: int, page_size: int, approval_filter: str = "", *,
+        mode: str = "", status: str = "",
+    ) -> dict:
         where = "kind=?"
+        args = [kind]
+        if kind == "subagent_run":
+            if mode:
+                where += " AND COALESCE(json_extract(data,'$.mode'),'delegated')=?"
+                args.append(mode)
+            if status:
+                where += " AND json_extract(data,'$.status')=?"
+                args.append(status)
         if kind == "approval":
             # Pending self-reviews must never appear as actions in the owner's inbox.
             where += " AND NOT (json_extract(data,'$.status')='pending' AND COALESCE(json_extract(data,'$.boundary'),'')='workspace')"
@@ -412,7 +444,7 @@ class Store:
         # Count and read under one lock so a concurrent approval cannot empty the last page.
         async with self.lock:
             async with self.db.execute(
-                f"SELECT COUNT(*) FROM records WHERE {where}", (kind,)
+                f"SELECT COUNT(*) FROM records WHERE {where}", args
             ) as cursor:
                 count_row = await cursor.fetchone()
                 assert count_row is not None
@@ -420,7 +452,7 @@ class Store:
             page = min(page, max(1, (total + page_size - 1) // page_size))
             async with self.db.execute(
                 f"SELECT data FROM records WHERE {where} ORDER BY updated DESC,id DESC LIMIT ? OFFSET ?",
-                (kind, page_size, (page - 1) * page_size),
+                (*args, page_size, (page - 1) * page_size),
             ) as cursor:
                 items = [json.loads(row[0]) for row in await cursor.fetchall()]
         return {"items": items, "total": total, "page": page, "page_size": page_size}

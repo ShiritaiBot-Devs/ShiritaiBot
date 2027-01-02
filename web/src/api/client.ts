@@ -1,4 +1,7 @@
 import type {
+  AgentInstance,
+  AgentRound,
+  SubagentRunRecord,
   ApprovalGrantMode,
   AccessDirectory,
   AccessDraft,
@@ -241,6 +244,7 @@ export interface ApiClient {
     page: number,
     pageSize: number,
     approvalFilter?: "pending" | "history",
+    filters?: { mode: string; status: string },
   ): Promise<Paginated<RecordMap[K]>>;
   stats(hours: number, session?: string): Promise<Statistics>;
   statsSessions(): Promise<string[]>;
@@ -374,6 +378,17 @@ export interface ApiClient {
   routines(): Promise<RoutineRecord[]>;
   createRoutine(draft: RoutineDraft): Promise<RoutineRecord>;
   setRoutineStatus(id: string, status: string): Promise<RoutineRecord>;
+  agentInstances(): Promise<AgentInstance[]>;
+  startAgent(
+    instance: string,
+    prompt: string,
+    workspace: string,
+  ): Promise<SubagentRunRecord>;
+  sendAgent(id: string, message: string): Promise<SubagentRunRecord>;
+  agentMessages(
+    id: string,
+    fromRound?: number,
+  ): Promise<{ run: SubagentRunRecord; rounds: AgentRound[] }>;
   cancelSubagent(id: string): Promise<unknown>;
   detectSubagent(id: string): Promise<unknown>;
   plugins(): Promise<PluginInfo[]>;
@@ -628,6 +643,7 @@ export function createClient(getToken: () => string): ApiClient {
       page: number,
       pageSize: number,
       approvalFilter = "",
+      filters = {},
     ) =>
       request<Paginated<RecordMap[K]>>(
         "/records/" +
@@ -637,6 +653,7 @@ export function createClient(getToken: () => string): ApiClient {
             page: String(page),
             page_size: String(pageSize),
             approval_filter: approvalFilter,
+            ...filters,
           }),
       ),
     stats: (hours, session) => {
@@ -925,6 +942,26 @@ export function createClient(getToken: () => string): ApiClient {
       request<RoutineRecord>(
         "/routines/" + encodeURIComponent(id) + "/" + status,
         "POST",
+      ),
+    agentInstances: () => request<AgentInstance[]>("/subagents/instances"),
+    startAgent: (instance, prompt, workspace) =>
+      request<SubagentRunRecord>("/subagents/runs", "POST", {
+        instance,
+        prompt,
+        workspace,
+      }),
+    sendAgent: (id, message) =>
+      request<SubagentRunRecord>(
+        "/subagents/" + encodeURIComponent(id) + "/send",
+        "POST",
+        { message },
+      ),
+    agentMessages: (id, fromRound = 0) =>
+      request<{ run: SubagentRunRecord; rounds: AgentRound[] }>(
+        "/subagents/" +
+          encodeURIComponent(id) +
+          "/messages?from_round=" +
+          fromRound,
       ),
     cancelSubagent: (id) =>
       request("/subagents/" + encodeURIComponent(id) + "/cancel", "POST"),
