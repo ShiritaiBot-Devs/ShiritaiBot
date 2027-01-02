@@ -45,7 +45,7 @@ HOME_INTERNAL_DIRS = SENSITIVE_DIRS | frozenset({"profiles"})
 # workspace 相对路径保护名单（保持严格的读/发文件限制）
 WORKSPACE_PROTECTED_PARTS = UNIVERSAL_SENSITIVE_FILES | UNIVERSAL_SENSITIVE_DIRS | HOME_INTERNAL_DIRS
 
-# 含凭据/状态的文件或目录特征；shell 命中时必须强制走单次人工审批
+# 含凭据/状态的文件或目录特征；普通策略下 shell 命中时触发敏感资源守卫
 SENSITIVE_FILE = re.compile(
     r"config\.toml|master\.key|web\.token|\.credentials|state\.sqlite3|state-pre-cleanup-"
     r"|\.git-credentials|\.npmrc|\.netrc|\.pypirc|\.pgpass|\.claude\.json|\.vault-token"
@@ -157,8 +157,15 @@ def is_sensitive(home: Path, path: Path) -> bool:
 class FileAccess:
     """工具共享的路径授权。文件格式、大小、设备类型和打开后的完整性由读写方检查。"""
 
+    full_access: bool = False
+
+    def protected_name(self, path: Path) -> bool:
+        if self.full_access:
+            return any(_is_windows_unsafe(part) for part in _path_parts(path))
+        return bool(is_sensitive_relative(path))
+
     def workspace_denied(self, root: Path, path: Path) -> bool:
-        return not path.is_relative_to(root) or bool(is_sensitive_relative(path.relative_to(root)))
+        return not path.is_relative_to(root) or self.protected_name(path.relative_to(root))
 
     def outside(self, path: Path, roots: tuple[Path, ...] | list[Path]) -> bool:
         return not any(path.is_relative_to(root.resolve()) for root in roots)
@@ -167,6 +174,8 @@ class FileAccess:
         return is_sensitive(home, path)
 
     def probe_denied(self, path: Path, workspace: Path, home: Path) -> bool:
+        if self.full_access and path.resolve().is_relative_to(workspace.resolve()):
+            return self.protected_name(path)
         return bool(is_sensitive_path(path, home=home, workspace=workspace))
 
     def request_denied(self, workspace: Path, value: str) -> bool:
@@ -189,7 +198,7 @@ class FileAccess:
 
     def listable(self, item: os.DirEntry[str]) -> bool:
         return not (
-            is_sensitive_relative(Path(item.name)) or item.is_symlink() or os.path.isjunction(item.path)
+            self.protected_name(Path(item.name)) or item.is_symlink() or os.path.isjunction(item.path)
         )
 
     def read_regular(
@@ -258,9 +267,17 @@ class SessionFiles:
 
         return await asyncio.to_thread(read)
 
+    def _sensitive(self, path: Path) -> bool:
+        if self.ctx.full_access and any(
+            path.is_relative_to(root.absolute()) and root.resolve() == root.absolute()
+            for root in (self.workspace, self.downloads)
+        ):
+            return self.access.protected_name(path)
+        return self.access.sensitive(self.home, path)
+
     def install_path(self, value: str) -> Path:
         path = (self.workspace / Path(value).expanduser()).resolve()
-        if self.access.sensitive(self.home, path):
+        if self._sensitive(path):
             raise PublicError("skills.sensitiveFile")
         return path
 
@@ -270,7 +287,7 @@ class SessionFiles:
             path = self.access.workspace_path(self.workspace, value, "knowledge.tools.importPath")
             if path.is_file() and path.stat().st_nlink != 1:
                 raise PublicError("knowledge.tools.importPath")
-        if self.access.sensitive(self.home, path) or self.access.outside(path, (self.workspace, self.downloads)):
+        if self._sensitive(path) or self.access.outside(path, (self.workspace, self.downloads)):
             raise PublicError("knowledge.tools.importPath")
         if not path.is_file():
             raise PublicError("knowledge.tools.fileMissing")
@@ -288,7 +305,7 @@ class SessionFiles:
         path = (roots[0] / value).resolve()
         if self.access.outside(path, roots):
             raise PublicError("tools.qq.sendPathDenied" if account else "tools.qq.sendSessionPathDenied")
-        if self.access.sensitive(self.home, path):
+        if self._sensitive(path):
             raise PublicError("tools.qq.sensitiveFile")
         try:
             return path, self.access.read_regular(

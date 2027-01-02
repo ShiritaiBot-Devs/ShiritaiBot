@@ -141,7 +141,7 @@ class SessionAccess:
 
     @property
     def files(self) -> FileAccess:
-        return FileAccess()
+        return FileAccess(full_access=self.ctx.full_access)
 
     @property
     def skills(self) -> tuple[str, ...] | None:
