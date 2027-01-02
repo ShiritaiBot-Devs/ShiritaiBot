@@ -48,6 +48,7 @@
     "grant_role": "The role blocks this tool. Change the role preset or grant individual access.",
     "grant_default": "Off by default. Enable it for the user or their role.",
     "isolation": "Commands require workspace isolation.",
+    "desktop_isolation": "Desktop access is unavailable in an isolated workspace.",
     "chat_mode": "This chat is in Chat mode. The tool needs Agent mode.",
     "background_interactive": "This tool needs an interactive conversation.",
     "not_in_allowed_tools": "This task does not include the tool in its allowed list.",
