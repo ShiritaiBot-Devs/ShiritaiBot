@@ -733,13 +733,14 @@ class Permissions:
                 )
 
         # L4：敏感资源守卫与强制单次人工审批
+        can_escalate = not ctx.full_access and decision in {"allow", "auto"}
         if guard:
             if self._command(tool, assessment) and ctx.owner and not ctx.collaborative:
-                if decision in {"allow", "auto"}:
+                if can_escalate:
                     decision, layer, rule_id, reason = "approve", "guard", "", guard
             else:
                 decision, layer, rule_id, reason = "deny", "guard", "", guard
-        if ctx.require_manual_approval and decision in {"allow", "auto"}:
+        elif ctx.require_manual_approval and can_escalate:
             decision, layer, rule_id, reason = (
                 "approve",
                 "guard",
